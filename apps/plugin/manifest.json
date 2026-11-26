@@ -1,0 +1,14 @@
+{
+  "name": "9design",
+  "id": "9design-dev",
+  "api": "1.0.0",
+  "main": "dist/code.js",
+  "ui": "dist/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["none"],
+    "devAllowedDomains": ["http://localhost:7777", "ws://localhost:7777"],
+    "reasoning": "The plugin talks to the 9design companion app running on the user's own machine."
+  }
+}
