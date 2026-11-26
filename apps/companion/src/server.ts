@@ -1,29 +1,39 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
+  type MemoryScope,
   type PromptContext,
   type ServerMessage,
   type ToolName,
+  type Usage,
+  type Workspace,
 } from "@9design/shared";
-import { resolveApiKey, saveConfig, type Config } from "./config";
-import { runTurn, validateApiKey } from "./agent";
-import { buildSystem, formatUserMessage } from "./prompt";
+import { runTurn, summarizeSession, validateApiKey } from "./agent";
+import { resolveAssets } from "./assets";
+import { HOME, readOptional, resolveApiKey, storeApiKey, writePrivate, type Config } from "./config";
+import { DEFAULT_LOCAL_TOOLS, type LocalToolName } from "./localTools";
+import { addMemory, deleteMemory, readMemory } from "./memory";
+import { buildSystem, formatUserMessage, INIT_PROMPT } from "./prompt";
 import {
   createSession,
   isSafeId,
   listSessions,
   loadSession,
+  projectDir,
   saveSession,
   toHistory,
   type Session,
 } from "./sessions";
+import { loadSkills } from "./skills";
 
 const AUTH_TIMEOUT_MS = 10_000;
 const TOOL_TIMEOUT_MS = 120_000;
 const MAX_PAYLOAD = 32 * 1024 * 1024; // screenshots come back through here
+const MAX_DOC_CHARS = 50_000;
 
 /**
  * Figma plugin iframes have an opaque ("null") origin. Real websites send their
@@ -31,6 +41,8 @@ const MAX_PAYLOAD = 32 * 1024 * 1024; // screenshots come back through here
  * The pairing token is still the actual security boundary.
  */
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
+
+export const COMMANDS_HELP = "/init (write the project brief), /compact (summarize into a new session), /remember <text>, /clear, /help";
 
 export function startServer(config: Config): WebSocketServer {
   const wss = new WebSocketServer({
@@ -43,10 +55,13 @@ export function startServer(config: Config): WebSocketServer {
   return wss;
 }
 
+type TurnEnd = Extract<ServerMessage, { type: "turn_end" }>;
+const zeroUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+const endWith = (stopReason: string, usage = zeroUsage()): TurnEnd => ({ type: "turn_end", stopReason, usage });
+
 class Connection {
   private authed = false;
   private projectId = "";
-  private session: Session | null = null;
   private turn: AbortController | null = null;
   private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
 
@@ -86,7 +101,7 @@ class Connection {
       case "set_api_key":
         return this.setApiKey(msg.key);
       case "prompt":
-        return this.prompt(msg.sessionId, msg.text, msg.context);
+        return this.send(await this.prompt(msg.sessionId, msg.text, msg.context));
       case "tool_result": {
         const p = this.pending.get(msg.callId);
         if (!p) return;
@@ -102,14 +117,24 @@ class Connection {
       case "load_session": {
         const s = await loadSession(this.projectId, msg.sessionId);
         if (!s) return this.send({ type: "error", message: "Session not found" });
-        this.session = s;
         this.send({ type: "session", session: summary(s) });
         return this.send({ type: "history", sessionId: s.id, items: toHistory(s.messages) });
       }
+      case "get_workspace":
+        return this.sendWorkspace();
+      case "save_brief":
+        await writePrivate(join(projectDir(this.projectId), "PROJECT.md"), clipDoc(msg.text));
+        return this.sendWorkspace();
+      case "save_instructions":
+        await writePrivate(join(HOME, "INSTRUCTIONS.md"), clipDoc(msg.text));
+        return this.sendWorkspace();
+      case "delete_memory":
+        await deleteMemory(checkScope(msg.scope), this.projectId, msg.index);
+        return this.sendWorkspace();
     }
   }
 
-  private hello(token: string, projectId: string, protocol: number) {
+  private async hello(token: string, projectId: string, protocol: number) {
     const ok =
       typeof token === "string" &&
       token.length === this.config.token.length &&
@@ -128,7 +153,8 @@ class Connection {
     }
     this.authed = true;
     this.projectId = projectId;
-    this.send({ type: "hello_ok", hasApiKey: !!resolveApiKey(this.config), model: this.config.model, protocol: PROTOCOL_VERSION });
+    const hasApiKey = !!(await resolveApiKey(this.config));
+    this.send({ type: "hello_ok", hasApiKey, model: this.config.model, protocol: PROTOCOL_VERSION });
     log(`plugin connected (project ${projectId})`);
   }
 
@@ -141,44 +167,86 @@ class Connection {
         err instanceof Anthropic.AuthenticationError ? "That API key was rejected by Anthropic." : `Could not verify key: ${errorMessage(err)}`;
       return this.send({ type: "error", message });
     }
-    this.config.apiKey = trimmed;
-    await saveConfig(this.config);
-    this.send({ type: "api_key_saved" });
-    log("API key saved");
+    const storage = await storeApiKey(this.config, trimmed);
+    this.send({ type: "api_key_saved", storage });
+    log(`API key saved (${storage})`);
   }
 
-  private async prompt(sessionId: string | null, text: string, context: PromptContext) {
-    if (this.turn) return this.send({ type: "error", message: "A turn is already running" });
-    const apiKey = resolveApiKey(this.config);
-    if (!apiKey) return this.send({ type: "error", message: "No API key configured" });
+  // ---------- prompts and commands ----------
+
+  private async prompt(sessionId: string | null, text: string, context: PromptContext): Promise<TurnEnd> {
+    if (this.turn) {
+      this.send({ type: "error", message: "A turn is already running" });
+      return endWith("busy");
+    }
+    const trimmed = text.trim();
+    if (!trimmed.startsWith("/")) return this.modelTurn(sessionId, trimmed, trimmed, context, DEFAULT_LOCAL_TOOLS);
+
+    const command = trimmed.split(/\s+/, 1)[0]!.toLowerCase();
+    const arg = trimmed.slice(command.length).trim();
+    switch (command) {
+      case "/init":
+        return this.modelTurn(sessionId, "/init", INIT_PROMPT, context, [...DEFAULT_LOCAL_TOOLS, "write_project_brief"]);
+      case "/compact":
+        return this.compact(sessionId);
+      case "/remember": {
+        if (!arg) {
+          this.send({ type: "error", message: "Usage: /remember <something to keep in mind for this project>" });
+          return endWith("error");
+        }
+        await addMemory("project", this.projectId, arg);
+        this.send({ type: "notice", text: `Remembered (project): ${arg}` });
+        await this.sendWorkspace();
+        return endWith("command");
+      }
+      default:
+        this.send({ type: "error", message: `Unknown command ${command}. Available: ${COMMANDS_HELP}` });
+        return endWith("error");
+    }
+  }
+
+  private async modelTurn(
+    sessionId: string | null,
+    title: string,
+    modelText: string,
+    context: PromptContext,
+    localTools: LocalToolName[],
+  ): Promise<TurnEnd> {
+    const apiKey = await resolveApiKey(this.config);
+    if (!apiKey) {
+      this.send({ type: "error", message: "No API key configured" });
+      return endWith("error");
+    }
 
     let session = sessionId ? await loadSession(this.projectId, sessionId) : null;
-    if (!session) session = createSession(this.projectId, text);
-    this.session = session;
+    if (!session) session = createSession(this.projectId, title);
     this.send({ type: "session", session: summary(session) });
 
     const turn = new AbortController();
     this.turn = turn;
-    let end: ServerMessage = { type: "turn_end", stopReason: "error", usage: zeroUsage() };
+    let end = endWith("error");
     try {
       const result = await runTurn({
         apiKey,
         config: this.config,
         session,
         system: await buildSystem(this.projectId),
-        userText: formatUserMessage(text, context),
+        localTools,
+        localContext: {
+          projectId: this.projectId,
+          notify: (text) => this.send({ type: "notice", text }),
+          workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
+        },
+        userText: formatUserMessage(modelText, context),
         signal: turn.signal,
         io: {
           sendText: (delta) => this.send({ type: "text_delta", text: delta }),
           callTool: (name, input) => this.callTool(name, input),
         },
       });
-      if (result.stopReason === "refusal") {
-        this.send({ type: "error", message: "The model declined this request." });
-      } else if (result.stopReason === "max_steps") {
-        this.send({ type: "error", message: "Stopped after the maximum number of steps." });
-      }
-      end = { type: "turn_end", stopReason: result.stopReason, usage: result.usage };
+      if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
+      else if (result.stopReason === "max_steps") this.send({ type: "error", message: "Stopped after the maximum number of steps." });
+      end = endWith(result.stopReason, result.usage);
       log(`turn ${result.stopReason}: in ${result.usage.inputTokens}, cached ${result.usage.cacheReadTokens}, out ${result.usage.outputTokens}`);
     } catch (err) {
       this.send({ type: "error", message: errorMessage(err) });
@@ -188,10 +256,46 @@ class Connection {
       // Persist before announcing the end so an immediate load_session sees this turn.
       await saveSession(session);
     }
-    this.send(end);
+    return end;
   }
 
-  private callTool(name: ToolName, input: unknown): Promise<unknown> {
+  /** /compact: summarize the session into a new one (history stays append-only). */
+  private async compact(sessionId: string | null): Promise<TurnEnd> {
+    const old = sessionId ? await loadSession(this.projectId, sessionId) : null;
+    if (!old || old.messages.length < 2) {
+      this.send({ type: "error", message: "Nothing to compact yet." });
+      return endWith("error");
+    }
+    const apiKey = await resolveApiKey(this.config);
+    if (!apiKey) {
+      this.send({ type: "error", message: "No API key configured" });
+      return endWith("error");
+    }
+    this.turn = new AbortController();
+    try {
+      const summaryText = await summarizeSession(apiKey, this.config, old.messages);
+      const next: Session = createSession(this.projectId, `${old.title} (continued)`);
+      next.messages.push({
+        role: "user",
+        content: `<previous_session_summary>\n${summaryText}\n</previous_session_summary>\n\nThis session continues the work summarized above.`,
+      });
+      await saveSession(next);
+      this.send({ type: "session", session: summary(next) });
+      this.send({ type: "history", sessionId: next.id, items: [{ role: "assistant", text: `Summary of the previous session:\n\n${summaryText}` }] });
+      this.send({ type: "sessions", items: await listSessions(this.projectId) });
+      return endWith("command");
+    } catch (err) {
+      this.send({ type: "error", message: errorMessage(err) });
+      return endWith("error");
+    } finally {
+      this.turn = null;
+    }
+  }
+
+  // ---------- canvas tools ----------
+
+  private async callTool(name: ToolName, input: unknown): Promise<unknown> {
+    const assets = await resolveAssets(name, input);
     const callId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -199,7 +303,7 @@ class Connection {
         reject(new Error(`Tool ${name} timed out`));
       }, TOOL_TIMEOUT_MS);
       this.pending.set(callId, { resolve, reject, timer });
-      this.send({ type: "tool_call", callId, name, input });
+      this.send({ type: "tool_call", callId, name, input, assets });
     });
   }
 
@@ -210,10 +314,36 @@ class Connection {
       this.pending.delete(id);
     }
   }
+
+  // ---------- workspace (Project panel) ----------
+
+  private async sendWorkspace() {
+    const [brief, instructions, user, project, skills] = await Promise.all([
+      readOptional(join(projectDir(this.projectId), "PROJECT.md")),
+      readOptional(join(HOME, "INSTRUCTIONS.md")),
+      readMemory("user", this.projectId),
+      readMemory("project", this.projectId),
+      loadSkills(this.projectId),
+    ]);
+    const workspace: Workspace = {
+      projectId: this.projectId,
+      brief: brief ?? "",
+      instructions: instructions ?? "",
+      memory: { user, project },
+      skills: skills.map(({ name, description, source }) => ({ name, description, source })),
+      paths: { home: HOME, project: projectDir(this.projectId) },
+    };
+    this.send({ type: "workspace", workspace });
+  }
 }
 
 const summary = (s: Session) => ({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt });
-const zeroUsage = () => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+const clipDoc = (text: string) => (text.trim() ? text.trim().slice(0, MAX_DOC_CHARS) + "\n" : "");
+
+function checkScope(scope: MemoryScope): MemoryScope {
+  if (scope !== "user" && scope !== "project") throw new Error("Invalid memory scope");
+  return scope;
+}
 
 /** Error text for the UI. Never includes request headers, so the key cannot leak. */
 function errorMessage(err: unknown): string {
