@@ -1,0 +1,19 @@
+{
+  "name": "@9design/plugin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node build.mjs --watch",
+    "build": "node build.mjs",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.143.0",
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@9design/shared": "workspace:*",
+    "preact": "^11.2.0",
+    "zod": "^4.6.7"
+  }
+}

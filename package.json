@@ -1,0 +1,15 @@
+{
+  "name": "9design",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:companion": "pnpm --filter @9design/companion dev",
+    "dev:plugin": "pnpm --filter @9design/plugin dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@10.14.0",
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
