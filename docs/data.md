@@ -45,7 +45,8 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 
 | Destination | When | What is sent |
 | --- | --- | --- |
-| `api.anthropic.com` | every model turn | prompts, canvas data, screenshots, with your key |
+| `api.anthropic.com` | every built-in agent turn | prompts, canvas data, screenshots, with your key |
+| your Claude Code (local) | when you drive 9design from Claude Code | tool results over `localhost` MCP. Claude Code then talks to Anthropic with your own login |
 | `api.iconify.design` | renders with icon nodes | icon names only |
 | image hosts (e.g. `picsum.photos`) | renders with image nodes | an HTTPS GET to the URL |
 

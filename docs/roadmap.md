@@ -25,6 +25,12 @@
 - `/init` drafts `PROJECT.md` from the file. `/compact` summarizes into a new session. `/clear`, `/help`
 - Project panel: brief, personal instructions, memories, skills
 
+## Claude subscription support ✅
+
+- MCP endpoint on the companion (`POST /mcp`, bearer token, origin/host checks) so users can drive 9design from their own Claude Code signed in with their Claude plan, without an API key
+- The plugin's "Use my Claude subscription via Claude Code" mode with a copyable `claude mcp add` command, and MCP activity shown in the log
+- Routing to the most recently focused file. `get_project_context` for brief, memory and skills
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
@@ -42,6 +48,7 @@
 - **Library components:** instances from enabled team libraries (`importComponentByKeyAsync`)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Optional providers** (OpenAI, Gemini) behind a provider interface
+- **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
 - **Smaller UI bundle:** `zod/mini` in the plugin UI (~460 KB today)
 
 ## Known limitations

@@ -6,7 +6,7 @@
 - **Bring your own key.** Users enter their own LLM key. There is no hosted 9design backend.
 - **Local, Claude Code-style state.** Per-project briefs, memory, skills and sessions are files on the user's machine, which a plugin sandbox cannot write by itself.
 
-Those three constraints lead to two processes: a thin **plugin** inside Figma and a **companion** on the user's machine.
+Those three constraints lead to two processes: a thin **plugin** inside Figma and a **companion** on the user's machine. The companion can be driven by its own agent loop (API key) or by an external agent over MCP (the user's own Claude Code, using their Claude subscription).
 
 ## Components
 
@@ -24,8 +24,9 @@ Figma
       connection.ts   WebSocket client
          ▲ ws://localhost:7777
          ▼
-Companion (apps/companion, Node)
+Companion (apps/companion, Node)                     one port: WebSocket (plugin) + POST /mcp (Claude Code)
       server.ts       auth, commands, workspace, tool round-trips
+      mcp.ts          MCP endpoint, PluginHub (routes to the focused file)
       agent.ts        streaming tool-use loop (@anthropic-ai/sdk)
       localTools.ts   load_skill, remember, write_project_brief
       assets.ts       Iconify icons, images (SSRF-guarded)
@@ -63,6 +64,22 @@ api.anthropic.com · api.iconify.design · image hosts
 5. The loop repeats (max 20 steps) until the model ends its turn. The session is saved, then `turn_end` reports token usage.
 
 The system prompt steers the model toward this order: read selection/context → load a matching skill → `render`/`update` → `screenshot` → at most two corrections → short summary.
+
+## Two ways to drive the canvas
+
+| | Built-in agent (API key) | Claude Code (Claude subscription) |
+| --- | --- | --- |
+| Who runs the model | the companion (`agent.ts`, Anthropic SDK) | the user's own Claude Code |
+| Billing | the user's API key | the user's Claude plan, via Claude Code |
+| Chat UI | the plugin | the Claude Code terminal (the plugin shows tool activity) |
+| Guidance | `BASE_SYSTEM` + workspace system block | `MCP_INSTRUCTIONS` (sent at MCP initialize) + `get_project_context` |
+| Tools | canvas + `load_skill`, `remember` (+ `write_project_brief` in `/init`) | the same, plus `get_project_context` |
+
+Both paths share `DESIGN_GUIDE` (DSL rules, quality bar), the Zod tool schemas, the asset pipeline and the plugin executor.
+
+**Policy.** Anthropic's [legal and compliance terms](https://code.claude.com/docs/en/legal-and-compliance.md) forbid third-party developers to offer Claude.ai login or to route requests through Free/Pro/Max/Ultra credentials for their users. The same applies to products built on the Agent SDK. The terms explicitly allow an end user to sign in to the **unmodified** Claude Code binary with their own subscription, and to connect local MCP servers they register themselves. 9design therefore never reads Claude Code credentials and never spawns `claude`. The user registers `http://localhost:7777/mcp` in Claude Code with the pairing token.
+
+**MCP endpoint.** Stateless Streamable HTTP (a fresh `McpServer` + transport per POST, JSON responses). Requests need `Authorization: Bearer <pairing token>`, must not carry an `Origin` header (browsers), and must use a `localhost`/`127.0.0.1` `Host` (DNS rebinding). Tool calls go to the plugin the user touched last (`focus` messages on selection or page change). With no plugin connected, tools return an error asking the user to open the plugin. Pending tool calls are tagged by source, so an ending built-in turn never cancels Claude Code's calls.
 
 ## Commands
 

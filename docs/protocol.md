@@ -1,6 +1,6 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **2**.
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **3**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
@@ -34,6 +34,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `save_brief` | `text` | Writes `PROJECT.md`. Replies `workspace` |
 | `save_instructions` | `text` | Writes `~/.9design/INSTRUCTIONS.md`. Replies `workspace` |
 | `delete_memory` | `scope` (`user` \| `project`), `index` | Replies `workspace` |
+| `focus` | `context` | Sent on connect and whenever selection or page changes. Routes MCP tool calls to this file |
 
 `context` = `{ fileName, pageName, selection: [{ id, name, type }] }`.
 
@@ -41,14 +42,14 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 
 | Message | Fields |
 | --- | --- |
-| `hello_ok` | `hasApiKey`, `model`, `protocol` |
+| `hello_ok` | `hasApiKey`, `model`, `protocol`, `mcpUrl` |
 | `auth_error` | `message` |
 | `api_key_saved` | `storage`: `keychain` \| `file` |
 | `session` | `session: { id, title, createdAt, updatedAt }` (current session) |
 | `sessions` | `items: SessionSummary[]` (newest first, max 50) |
 | `history` | `sessionId`, `items: ({role: "user"\|"assistant", text} \| {role: "tool", name})[]` |
 | `text_delta` | `text` (streamed assistant text) |
-| `tool_call` | `callId`, `name`, `input` (validated), `assets?` (downloaded icons/images) |
+| `tool_call` | `callId`, `name`, `input` (validated), `assets?` (downloaded icons/images), `source` (`agent` \| `mcp`) |
 | `turn_end` | `stopReason`, `usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }` |
 | `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths }` |
 | `notice` | `text`: short user-visible notification (memory saved, brief written) |
@@ -75,11 +76,25 @@ The UI validates `input` again with the shared Zod schema before forwarding it. 
 | image URL | `{ kind: "image", base64, mime }` |
 | either | `{ kind: "error", message }`. The plugin renders a placeholder and a warning |
 
+## MCP endpoint
+
+`POST http://localhost:7777/mcp`: MCP Streamable HTTP, stateless, JSON responses. For external agents such as the user's own Claude Code.
+
+| Requirement | Failure |
+| --- | --- |
+| `Authorization: Bearer <pairing token>` | 401 |
+| no `Origin` header | 403 |
+| `Host` is `localhost:<port>` or `127.0.0.1:<port>` | 403 |
+| method `POST` | 405 |
+
+Tools: `render`, `update`, `get_selection`, `screenshot`, `get_design_context`, `get_page_overview` (executed in the most recently focused plugin, `source: "mcp"`), `get_project_context` (file/page/selection, brief, instructions, memory, skills index), `load_skill`, `remember`, `write_project_brief`. Screenshots are returned as MCP image content. The server's `instructions` carry the 9design workflow and DSL guide.
+
 ## UI ⇄ main thread (inside the plugin)
 
 Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `ready`, `save_token`, `run_tool` (with `assets`), `notify` (UI → main), and `init`, `context`, `tool_done` (main → UI). The pairing token is kept in `figma.clientStorage`, which only the main thread can access.
 
 ## Changelog
 
+- **v3**: `focus` message, `tool_call.source`, `hello_ok.mcpUrl`, MCP endpoint on the same port.
 - **v2**: `update` and `get_page_overview` tools, `instance`/`icon`/`image` nodes, `assets` on `tool_call`, workspace messages, `notice`, commands, `api_key_saved.storage`.
 - **v1**: initial protocol.
