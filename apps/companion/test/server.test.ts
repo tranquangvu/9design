@@ -1,6 +1,9 @@
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { WebSocket, type WebSocketServer } from "ws";
+import type { Server } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
 import { readMemory } from "../src/memory";
@@ -10,7 +13,7 @@ import { startMockAnthropic, type MockAnthropic } from "./mockAnthropic";
 /** End-to-end: fake plugin (WebSocket client) ⇄ companion ⇄ scripted Anthropic API. */
 
 let api: MockAnthropic;
-let wss: WebSocketServer;
+let wss: Server;
 let config: Config;
 let url: string;
 
@@ -19,8 +22,7 @@ beforeAll(async () => {
   process.env.ANTHROPIC_BASE_URL = api.url;
   process.env.ANTHROPIC_API_KEY = "sk-ant-test";
   config = await loadConfig();
-  wss = startServer({ ...config, port: 0 });
-  await new Promise<void>((r) => wss.once("listening", () => r()));
+  wss = await listen(config);
   url = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`;
 });
 
@@ -29,19 +31,29 @@ afterAll(async () => {
   await api.close();
 });
 
+async function listen(cfg: Config): Promise<Server> {
+  const server = startServer({ ...cfg, port: 0 });
+  await new Promise<void>((r) => server.once("listening", () => r()));
+  return server;
+}
+
 /** A scripted plugin: records every message and answers tool calls with `onTool`. */
 class FakePlugin {
   ws: WebSocket;
   received: ServerMessage[] = [];
   private waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
 
-  constructor(origin = "null", private onTool: (name: string, input: any) => unknown = () => ({ ok: true })) {
-    this.ws = new WebSocket(url, { origin });
+  constructor(
+    origin = "null",
+    private onTool: (name: string, input: any, source: string) => unknown = () => ({ ok: true }),
+    target = url,
+  ) {
+    this.ws = new WebSocket(target, { origin });
     this.ws.on("message", (d) => {
       const msg = JSON.parse(d.toString()) as ServerMessage;
       this.received.push(msg);
       if (msg.type === "tool_call") {
-        this.send({ type: "tool_result", callId: msg.callId, ok: true, result: this.onTool(msg.name, msg.input) });
+        this.send({ type: "tool_result", callId: msg.callId, ok: true, result: this.onTool(msg.name, msg.input, msg.source) });
       }
       for (const w of [...this.waiters]) {
         if (w.pred(msg)) {
@@ -53,6 +65,7 @@ class FakePlugin {
   }
   open() {
     return new Promise<void>((resolve, reject) => {
+      if (this.ws.readyState === WebSocket.OPEN) return resolve();
       this.ws.once("open", () => resolve());
       this.ws.once("error", reject);
     });
@@ -103,13 +116,13 @@ describe("pairing", () => {
 
     const q = new FakePlugin();
     await q.open();
-    q.send({ type: "hello", token: config.token, projectId: "proj", protocol: 1 });
+    q.send({ type: "hello", token: config.token, projectId: "proj", protocol: PROTOCOL_VERSION - 1 });
     expect((await q.next("auth_error")).message).toMatch(/Protocol mismatch/);
   });
 
   it("accepts the right token", async () => {
     const p = new FakePlugin();
-    expect(await p.pair()).toMatchObject({ hasApiKey: true, protocol: PROTOCOL_VERSION });
+    expect(await p.pair()).toMatchObject({ hasApiKey: true, protocol: PROTOCOL_VERSION, mcpUrl: expect.stringMatching(/^http:\/\/localhost:\d+\/mcp$/) });
     p.close();
   });
 });
@@ -255,5 +268,84 @@ describe("commands and workspace", () => {
     p.prompt("/nope");
     expect((await p.next("error")).message).toMatch(/Unknown command/);
     p.close();
+  });
+});
+
+describe("MCP endpoint (external agents such as Claude Code)", () => {
+  let server: Server;
+  let base: string;
+  beforeAll(async () => {
+    server = await listen(config); // separate server: no plugin connected yet
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => void server.close());
+
+  async function mcpClient(token = config.token) {
+    const client = new Client({ name: "test", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    await client.connect(transport);
+    return client;
+  }
+
+  it("requires the bearer token and rejects browser origins", async () => {
+    const init = { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{}" };
+    expect((await fetch(`${base}/mcp`, init)).status).toBe(401);
+    const wrong = await fetch(`${base}/mcp`, { ...init, headers: { ...init.headers, authorization: "Bearer nope" } });
+    expect(wrong.status).toBe(401);
+    const browser = await fetch(`${base}/mcp`, { ...init, headers: { ...init.headers, authorization: `Bearer ${config.token}`, origin: "https://evil.example" } });
+    expect(browser.status).toBe(403);
+    await expect(mcpClient("wrong-token")).rejects.toThrow();
+  });
+
+  it("lists canvas and workspace tools with instructions", async () => {
+    const client = await mcpClient();
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["render", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief"]));
+    expect(client.getInstructions()).toContain("get_project_context");
+    await client.close();
+  });
+
+  it("explains when no Figma file is connected", async () => {
+    const client = await mcpClient();
+    const res = await client.callTool({ name: "get_selection", arguments: {} });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toContain("open the 9design plugin");
+    await client.close();
+  });
+
+  it("routes tool calls to the plugin the user worked in last", async () => {
+    const wsUrl = base.replace("http", "ws");
+    const calls: string[] = [];
+    const a = new FakePlugin("null", (name, _i, source) => (calls.push(`a:${name}:${source}`), { rootId: "1:1" }), wsUrl);
+    const b = new FakePlugin("null", (name, _i, source) => (calls.push(`b:${name}:${source}`), { rootId: "2:2" }), wsUrl);
+    await a.pair("proj-mcp-a");
+    await b.pair("proj-mcp-b");
+    a.send({ type: "focus", context: { fileName: "File A", pageName: "Home", selection: [{ id: "1:5", name: "Hero", type: "FRAME" }] } });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const client = await mcpClient();
+    const ctx = await client.callTool({ name: "get_project_context", arguments: {} });
+    expect(JSON.stringify(ctx.content)).toContain("File A");
+    expect(JSON.stringify(ctx.content)).toContain("Hero (FRAME, id 1:5)");
+
+    const res = await client.callTool({ name: "render", arguments: { nodes: [{ id: "root", type: "frame", width: 390 }] } });
+    expect(res.isError).toBeFalsy();
+    expect(JSON.stringify(res.content)).toContain("1:1");
+    expect(calls).toEqual(["a:render:mcp"]);
+
+    const bad = await client.callTool({ name: "render", arguments: { nodes: [] } });
+    expect(bad.isError).toBe(true);
+    expect(calls).toHaveLength(1);
+
+    const remembered = await client.callTool({ name: "remember", arguments: { scope: "project", text: "Use 12px radius on cards" } });
+    expect(remembered.isError).toBeFalsy();
+    expect((await a.next("notice")).text).toContain("12px radius");
+    expect(await readMemory("project", "proj-mcp-a")).toEqual([expect.stringMatching(/^Use 12px radius on cards/)]);
+
+    await client.close();
+    a.close();
+    b.close();
   });
 });
