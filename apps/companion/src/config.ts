@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DEFAULT_PORT } from "@9design/shared";
+import { readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
 export const HOME = process.env.NINEDESIGN_HOME ?? join(homedir(), ".9design");
@@ -13,7 +14,7 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface Config {
   /** Pairing token the plugin must present. Generated on first run. */
   token: string;
-  /** Anthropic API key entered from the plugin. ANTHROPIC_API_KEY env wins if set. */
+  /** Fallback storage for the API key when no OS keychain is available. */
   apiKey?: string;
   model: string;
   effort: Effort;
@@ -49,8 +50,35 @@ export async function saveConfig(config: Config): Promise<void> {
   await chmod(CONFIG_PATH, 0o600); // tighten perms if the file already existed
 }
 
-export function resolveApiKey(config: Config): string | undefined {
-  return process.env.ANTHROPIC_API_KEY || config.apiKey || undefined;
+/** Env var wins, then the OS keychain, then the legacy/fallback config file. */
+export async function resolveApiKey(config: Config): Promise<string | undefined> {
+  return process.env.ANTHROPIC_API_KEY || (await readKeychain()) || config.apiKey || undefined;
+}
+
+/** Store the key in the keychain when possible, otherwise in config.json (0600). */
+export async function storeApiKey(config: Config, key: string): Promise<"keychain" | "file"> {
+  if (await writeKeychain(key)) {
+    delete config.apiKey;
+    await saveConfig(config);
+    return "keychain";
+  }
+  config.apiKey = key;
+  await saveConfig(config);
+  return "file";
+}
+
+/** One-time move of a key saved by older versions from config.json into the keychain. */
+export async function migrateApiKey(config: Config): Promise<void> {
+  if (config.apiKey && (await writeKeychain(config.apiKey))) {
+    delete config.apiKey;
+    await saveConfig(config);
+  }
+}
+
+/** Write a text file inside the data dir with private permissions. */
+export async function writePrivate(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await writeFile(path, text, { mode: 0o600 });
 }
 
 /** Read an optional text file (instructions / project brief). Missing → undefined. */
