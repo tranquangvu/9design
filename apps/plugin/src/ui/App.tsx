@@ -1,20 +1,33 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   TOOL_INPUTS,
+  type AssetMap,
+  type ClientMessage,
   type PromptContext,
   type ServerMessage,
   type SessionSummary,
   type ToolName,
   type Usage,
+  type Workspace,
 } from "@9design/shared";
 import type { MainToUi, UiToMain } from "../messages";
 import { CompanionConnection, type ConnStatus } from "./connection";
+import { ProjectPanel } from "./ProjectPanel";
+import { ApiKeyForm, Pairing, WaitingForCompanion } from "./Setup";
 
 type ChatItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string }
   | { kind: "tool"; callId: string; name: string; detail: string; state: "running" | "ok" | "error" }
-  | { kind: "error"; text: string };
+  | { kind: "error" | "info"; text: string };
+
+const COMMANDS = [
+  { name: "/init", help: "Inspect the file and write the project brief" },
+  { name: "/compact", help: "Summarize this session into a fresh one" },
+  { name: "/remember", help: "/remember <text>: save to project memory" },
+  { name: "/clear", help: "Start a new session" },
+  { name: "/help", help: "List commands" },
+];
 
 const toMain = (msg: UiToMain) => parent.postMessage({ pluginMessage: msg }, "*");
 
@@ -24,6 +37,7 @@ export function App() {
   const [projectId, setProjectId] = useState("");
   const [context, setContext] = useState<PromptContext>({ fileName: "", pageName: "", selection: [] });
   const [status, setStatus] = useState<ConnStatus>("offline");
+  const [connectKey, setConnectKey] = useState(0);
   const [hasApiKey, setHasApiKey] = useState(false);
   const [model, setModel] = useState("");
   const [session, setSession] = useState<SessionSummary | null>(null);
@@ -32,11 +46,14 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [notice, setNotice] = useState("");
-  const [connectKey, setConnectKey] = useState(0);
+  const [toast, setToast] = useState("");
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [showProject, setShowProject] = useState(false);
 
   const conn = useRef<CompanionConnection | null>(null);
   const handler = useRef<(msg: ServerMessage) => void>(() => {});
   const logRef = useRef<HTMLDivElement>(null);
+  const send = (msg: ClientMessage) => conn.current?.send(msg);
 
   // ----- messages from the plugin main thread -----
   useEffect(() => {
@@ -52,7 +69,7 @@ export function App() {
         setContext(msg.context);
       } else if (msg.type === "tool_done") {
         updateTool(msg.callId, msg.ok ? "ok" : "error");
-        conn.current?.send(
+        send(
           msg.ok
             ? { type: "tool_result", callId: msg.callId, ok: true, result: msg.result }
             : { type: "tool_result", callId: msg.callId, ok: false, error: msg.error },
@@ -74,14 +91,21 @@ export function App() {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [items]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const push = (item: ChatItem) => setItems((prev) => [...prev, item]);
+
   // The connection outlives renders, so route messages through a ref to the latest handler.
-  handler.current = onServerMessage;
-  function onServerMessage(msg: ServerMessage) {
+  handler.current = (msg: ServerMessage) => {
     switch (msg.type) {
       case "hello_ok":
         setHasApiKey(msg.hasApiKey);
         setModel(msg.model);
-        conn.current?.send({ type: "list_sessions" });
+        send({ type: "list_sessions" });
         break;
       case "auth_error":
         setNotice(msg.message);
@@ -89,6 +113,7 @@ export function App() {
       case "api_key_saved":
         setHasApiKey(true);
         setNotice("");
+        setToast(msg.storage === "keychain" ? "API key saved to the OS keychain" : "API key saved to ~/.9design/config.json");
         break;
       case "session":
         setSession(msg.session);
@@ -112,30 +137,35 @@ export function App() {
         });
         break;
       case "tool_call":
-        handleToolCall(msg.callId, msg.name, msg.input);
+        handleToolCall(msg.callId, msg.name, msg.input, msg.assets ?? {});
         break;
       case "turn_end":
         setBusy(false);
-        setUsage(msg.usage);
+        if (msg.usage.inputTokens || msg.usage.outputTokens) setUsage(msg.usage);
+        break;
+      case "workspace":
+        setWorkspace(msg.workspace);
+        break;
+      case "notice":
+        setToast(msg.text);
         break;
       case "error":
-        setItems((prev) => [...prev, { kind: "error", text: msg.message }]);
         if (!hasApiKey) setNotice(msg.message);
+        else push({ kind: "error", text: msg.message });
         break;
     }
-  }
+  };
 
-  function handleToolCall(callId: string, name: string, input: unknown) {
+  function handleToolCall(callId: string, name: string, input: unknown, assets: AssetMap) {
     const schema = TOOL_INPUTS[name as ToolName];
-    const detail = name === "render" && input && typeof input === "object" && "nodes" in input ? `${(input as { nodes: unknown[] }).nodes.length} nodes` : "";
-    setItems((prev) => [...prev, { kind: "tool", callId, name, detail, state: "running" }]);
+    push({ kind: "tool", callId, name, detail: describeTool(name, input), state: "running" });
     const parsed = schema?.safeParse(input);
     if (!parsed?.success) {
       updateTool(callId, "error");
-      conn.current?.send({ type: "tool_result", callId, ok: false, error: parsed ? parsed.error.message : `Unknown tool ${name}` });
+      send({ type: "tool_result", callId, ok: false, error: parsed ? parsed.error.message : `Unknown tool ${name}` });
       return;
     }
-    toMain({ type: "run_tool", callId, name: name as ToolName, input: parsed.data });
+    toMain({ type: "run_tool", callId, name: name as ToolName, input: parsed.data, assets });
   }
 
   function updateTool(callId: string, state: "ok" | "error") {
@@ -151,51 +181,31 @@ export function App() {
     setConnectKey((k) => k + 1);
   }
 
-  function sendPrompt(text: string) {
-    if (!text.trim() || busy) return;
-    setItems((prev) => [...prev, { kind: "user", text }]);
-    setBusy(true);
-    setUsage(null);
-    conn.current?.send({ type: "prompt", sessionId: session?.id ?? null, text, context });
-  }
-
   function newSession() {
     setSession(null);
     setItems([]);
     setUsage(null);
   }
 
+  function sendPrompt(text: string) {
+    if (busy) return;
+    const command = text.split(/\s+/, 1)[0]!.toLowerCase();
+    if (command === "/clear") return newSession();
+    if (command === "/help") return push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
+    push({ kind: "user", text });
+    setBusy(true);
+    setUsage(null);
+    send({ type: "prompt", sessionId: session?.id ?? null, text, context });
+  }
+
   // ----- screens -----
   if (!ready) return <div class="center muted">Loading…</div>;
-
   if (!token || status === "unauthorized") {
-    return (
-      <Pairing
-        error={status === "unauthorized" ? notice || "Pairing failed." : ""}
-        onSubmit={savePairToken}
-      />
-    );
+    return <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={savePairToken} />;
   }
-
-  if (status !== "authed") {
-    return (
-      <div class="center">
-        <div class="card">
-          <h2>Waiting for companion</h2>
-          <p class="muted">
-            Start it with <code>pnpm dev:companion</code>. Retrying on <code>ws://localhost:7777</code>…
-          </p>
-          <button class="ghost" onClick={() => setToken("")}>
-            Use a different pairing token
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!hasApiKey) {
-    return <ApiKeyForm error={notice} onSubmit={(key) => conn.current?.send({ type: "set_api_key", key })} />;
-  }
+  if (status !== "authed") return <WaitingForCompanion onReset={() => setToken("")} />;
+  if (!hasApiKey) return <ApiKeyForm error={notice} onSubmit={(key) => send({ type: "set_api_key", key })} />;
+  if (showProject) return <ProjectPanel workspace={workspace} send={send} onClose={() => setShowProject(false)} />;
 
   return (
     <div class="app">
@@ -205,7 +215,7 @@ export function App() {
           value={session?.id ?? ""}
           onChange={(e) => {
             const id = (e.target as HTMLSelectElement).value;
-            if (id) conn.current?.send({ type: "load_session", sessionId: id });
+            if (id) send({ type: "load_session", sessionId: id });
             else newSession();
           }}
           disabled={busy}
@@ -218,6 +228,9 @@ export function App() {
         <button class="ghost" onClick={newSession} disabled={busy} title="New session">
           +
         </button>
+        <button class="ghost" onClick={() => setShowProject(true)} title="Project brief, memory and skills">
+          Project
+        </button>
       </header>
 
       <div class="log" ref={logRef}>
@@ -227,6 +240,9 @@ export function App() {
             <br />
             <br />
             e.g. “A pricing page for a note-taking app with 3 tiers”
+            <br />
+            <br />
+            New project? Run <code>/init</code> so the agent learns your file.
           </div>
         )}
         {items.map((it) =>
@@ -246,60 +262,18 @@ export function App() {
         )}
       </div>
 
-      <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => conn.current?.send({ type: "abort" })} />
+      {toast && <div class="toast">{toast}</div>}
+      <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => send({ type: "abort" })} />
     </div>
   );
 }
 
-function Pairing({ error, onSubmit }: { error: string; onSubmit: (token: string) => void }) {
-  const [value, setValue] = useState("");
-  return (
-    <div class="center">
-      <form
-        class="card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit(value);
-        }}
-      >
-        <h2>Pair with the companion</h2>
-        <p class="muted">
-          Run <code>pnpm dev:companion</code> and paste the pairing token it prints.
-        </p>
-        <input value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} placeholder="Pairing token" autoFocus />
-        {error && <p class="error">{error}</p>}
-        <button type="submit" disabled={!value.trim()}>
-          Connect
-        </button>
-      </form>
-    </div>
-  );
-}
-
-function ApiKeyForm({ error, onSubmit }: { error: string; onSubmit: (key: string) => void }) {
-  const [value, setValue] = useState("");
-  const [sending, setSending] = useState(false);
-  useEffect(() => setSending(false), [error]);
-  return (
-    <div class="center">
-      <form
-        class="card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSending(true);
-          onSubmit(value);
-        }}
-      >
-        <h2>Anthropic API key</h2>
-        <p class="muted">Stored only on this machine in ~/.9design/config.json. Requests go straight from the companion to Anthropic.</p>
-        <input type="password" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} placeholder="sk-ant-..." autoFocus />
-        {error && <p class="error">{error}</p>}
-        <button type="submit" disabled={!value.trim() || sending}>
-          {sending ? "Verifying…" : "Save key"}
-        </button>
-      </form>
-    </div>
-  );
+function describeTool(name: string, input: unknown): string {
+  const i = (input ?? {}) as { nodes?: unknown[]; changes?: unknown[]; delete?: unknown[]; name?: string };
+  if (name === "render" && Array.isArray(i.nodes)) return `${i.nodes.length} nodes`;
+  if (name === "update") return `${i.changes?.length ?? 0} changes${i.delete?.length ? `, ${i.delete.length} deleted` : ""}`;
+  if (name === "load_skill" && i.name) return i.name;
+  return "";
 }
 
 function Composer({
@@ -320,14 +294,22 @@ function Composer({
     setText("");
   };
   const sel = context.selection;
+  const suggestions = text.startsWith("/") && !text.includes(" ") ? COMMANDS.filter((c) => c.name.startsWith(text.toLowerCase())) : [];
   return (
     <footer>
-      <div class="selection muted">
-        {sel.length ? `Selected: ${sel.map((s) => s.name).join(", ")}` : `Page: ${context.pageName}`}
-      </div>
+      {suggestions.length > 0 && (
+        <div class="suggestions">
+          {suggestions.map((c) => (
+            <button class="ghost suggestion" onClick={() => setText(c.name === "/remember" ? "/remember " : c.name)}>
+              <strong>{c.name}</strong> <span class="muted">{c.help}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="selection muted">{sel.length ? `Selected: ${sel.map((s) => s.name).join(", ")}` : `Page: ${context.pageName}`}</div>
       <textarea
         value={text}
-        placeholder={sel.length ? "Describe changes to the selection…" : "Describe what to design…"}
+        placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
