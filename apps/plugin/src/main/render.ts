@@ -1,9 +1,18 @@
 import type { DslNode, RenderInput } from "@9design/shared";
+import { iconAssetKey, type AssetMap } from "@9design/shared/constants";
 import { solid } from "./color";
-import { fontKey, loadFonts } from "./fonts";
-
-type Size = number | "fill" | "hug";
-type FrameSpec = Extract<DslNode, { type: "frame" }>;
+import {
+  applyCommon,
+  applyFrame,
+  applyInstanceProps,
+  applyLayoutPlacement,
+  applyShape,
+  applyText,
+  isAutoLayout,
+  type Ctx,
+  type Props,
+} from "./props";
+import { Tokens } from "./tokens";
 
 export interface RenderResult {
   rootId: string;
@@ -14,32 +23,35 @@ export interface RenderResult {
 
 let lastRenderedId: string | null = null;
 export const getLastRenderedId = () => lastRenderedId;
+export const setLastRenderedId = (id: string) => void (lastRenderedId = id);
 
-const MAIN_ALIGN = { start: "MIN", center: "CENTER", end: "MAX", "space-between": "SPACE_BETWEEN" } as const;
-const CROSS_ALIGN = { start: "MIN", center: "CENTER", end: "MAX" } as const;
-const TEXT_ALIGN = { left: "LEFT", center: "CENTER", right: "RIGHT" } as const;
+const FIT = { fill: "FILL", fit: "FIT", crop: "CROP" } as const;
 
-export async function render(input: RenderInput): Promise<RenderResult> {
-  const warnings: string[] = [];
-  const { nodes } = input;
-  const rootSpec = validateTree(nodes);
-  const fonts = await loadFonts(nodes, warnings);
+export async function render(input: RenderInput, assets: AssetMap = {}): Promise<RenderResult> {
+  const ctx: Ctx = { warnings: [], tokens: new Tokens(), assets };
+  validateTree(input.nodes);
 
   const created = new Map<string, SceneNode>();
   let root: SceneNode | null = null;
   try {
     // 1. Create every node and build the hierarchy.
-    for (const spec of nodes) {
-      const node = create(spec, fonts, warnings);
+    for (const spec of input.nodes) {
+      const node = await create(spec, ctx);
       created.set(spec.id, node);
       if (spec.parent) (created.get(spec.parent) as FrameNode).appendChild(node);
       else root = node;
     }
-    // 2. Put the root in place (replacing or next to existing content) so
-    //    sizing below can see whether it sits in an auto-layout parent.
-    await place(root!, input.replaceId, warnings);
-    // 3. Sizing must run after nodes are attached to their auto-layout parents.
-    for (const spec of nodes) applySizing(created.get(spec.id)!, spec, warnings);
+    // 2. Put the root in place so sizing can see whether it sits in auto layout.
+    await place(root!, input.replaceId, ctx);
+    // 3. Sizing only works once nodes are attached to their auto-layout parents.
+    for (const spec of input.nodes) {
+      const node = created.get(spec.id)!;
+      const auto = spec.type === "frame" && (spec.layout ?? "vertical") !== "none";
+      applyLayoutPlacement(node, spec as Props & { width?: never }, ctx, {
+        width: spec.type === "text" ? "hug" : auto ? "hug" : undefined,
+        height: auto ? "hug" : undefined,
+      });
+    }
   } catch (err) {
     root?.remove();
     throw err;
@@ -53,137 +65,131 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   return {
     rootId: root!.id,
     created: Object.fromEntries([...created].map(([id, n]) => [id, n.id])),
-    warnings,
+    warnings: ctx.warnings,
   };
 }
 
-function validateTree(nodes: DslNode[]): DslNode {
+const CONTAINERS = new Set(["frame"]);
+
+function validateTree(nodes: DslNode[]) {
   const seen = new Map<string, DslNode>();
-  const roots: DslNode[] = [];
+  let roots = 0;
   for (const n of nodes) {
     if (seen.has(n.id)) throw new Error(`Duplicate id "${n.id}"`);
     if (n.parent) {
       const parent = seen.get(n.parent);
       if (!parent) throw new Error(`Parent "${n.parent}" of "${n.id}" must appear earlier in the list`);
-      if (parent.type !== "frame") throw new Error(`Parent "${n.parent}" of "${n.id}" must be a frame`);
+      if (!CONTAINERS.has(parent.type)) throw new Error(`Parent "${n.parent}" of "${n.id}" must be a frame`);
     } else {
-      roots.push(n);
+      roots++;
     }
     seen.set(n.id, n);
   }
-  if (roots.length !== 1) throw new Error(`Expected exactly one root node, got ${roots.length}`);
-  return roots[0]!;
+  if (roots !== 1) throw new Error(`Expected exactly one root node, got ${roots}`);
 }
 
-function create(spec: DslNode, fonts: Map<string, FontName>, warnings: string[]): SceneNode {
+async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
+  const p = spec as Props;
   let node: SceneNode;
   switch (spec.type) {
-    case "frame":
-      node = createFrame(spec, warnings);
+    case "frame": {
+      const f = figma.createFrame();
+      await applyFrame(f, p, ctx, true);
+      node = f;
       break;
+    }
     case "text": {
       const t = figma.createText();
-      t.fontName = fonts.get(fontKey(spec.fontFamily ?? "Inter", spec.fontWeight ?? 400))!;
-      t.characters = spec.text;
-      t.fontSize = spec.fontSize ?? 16;
-      t.fills = paints(spec.color ?? "#111111", spec.id, warnings);
-      if (spec.align) t.textAlignHorizontal = TEXT_ALIGN[spec.align];
-      if (spec.lineHeight) t.lineHeight = { value: spec.lineHeight, unit: "PIXELS" };
-      if (spec.letterSpacing !== undefined) t.letterSpacing = { value: spec.letterSpacing, unit: "PIXELS" };
+      await applyText(t, p, ctx, true);
       node = t;
       break;
     }
     case "rect":
     case "ellipse": {
       const s = spec.type === "rect" ? figma.createRectangle() : figma.createEllipse();
-      s.resize(typeof spec.width === "number" ? spec.width : 100, typeof spec.height === "number" ? spec.height : 100);
-      s.fills = spec.fill ? paints(spec.fill, spec.id, warnings) : [];
-      if (spec.radius !== undefined && s.type === "RECTANGLE") s.cornerRadius = spec.radius;
-      if (spec.stroke) applyStroke(s, spec.stroke, spec.id, warnings);
+      s.resize(num(spec.width, 100), num(spec.height, 100));
+      await applyShape(s, p, ctx, true);
       node = s;
       break;
     }
+    case "image": {
+      const r = figma.createRectangle();
+      r.resize(num(spec.width, 200), num(spec.height, 150));
+      const asset = ctx.assets[spec.url];
+      if (asset?.kind === "image") {
+        const image = figma.createImage(figma.base64Decode(asset.base64));
+        r.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[spec.fit ?? "fill"] }];
+      } else {
+        r.fills = [solid("#E5E7EB")!];
+        ctx.warnings.push(`Image for "${spec.id}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
+      }
+      if (spec.radius !== undefined) r.cornerRadius = spec.radius;
+      node = r;
+      break;
+    }
     case "svg":
-      node = createSvg(spec, warnings);
+      node = createSvg(spec.svg, spec.width, spec.height, spec.color, spec.id, ctx);
+      break;
+    case "icon": {
+      const size = spec.size ?? 24;
+      const asset = ctx.assets[iconAssetKey(spec.icon)];
+      if (asset?.kind === "svg") node = createSvg(asset.svg, size, size, spec.color, spec.id, ctx);
+      else {
+        ctx.warnings.push(`Icon "${spec.icon}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
+        const r = figma.createRectangle();
+        r.resize(size, size);
+        r.fills = [solid("#D1D5DB")!];
+        r.cornerRadius = 4;
+        node = r;
+      }
+      break;
+    }
+    case "instance":
+      node = await createInstance(spec.componentId, p, ctx);
       break;
   }
   node.name = spec.name ?? spec.id;
-  if (spec.opacity !== undefined && "opacity" in node) node.opacity = spec.opacity;
+  await applyCommon(node, { ...p, name: undefined }, ctx);
   return node;
 }
 
-function createFrame(spec: FrameSpec, warnings: string[]): FrameNode {
-  const f = figma.createFrame();
-  f.fills = spec.fill ? paints(spec.fill, spec.id, warnings) : [];
-  f.clipsContent = spec.clip ?? false;
-  const layout = spec.layout ?? "vertical";
-  if (layout !== "none") {
-    f.layoutMode = layout === "vertical" ? "VERTICAL" : "HORIZONTAL";
-    f.itemSpacing = spec.gap ?? 0;
-    if (spec.mainAlign) f.primaryAxisAlignItems = MAIN_ALIGN[spec.mainAlign];
-    if (spec.crossAlign) f.counterAxisAlignItems = CROSS_ALIGN[spec.crossAlign];
-    const p = spec.padding ?? 0;
-    const [top, right, bottom, left] = typeof p === "number" ? [p, p, p, p] : p;
-    Object.assign(f, { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left });
-  }
-  if (spec.radius !== undefined) f.cornerRadius = spec.radius;
-  if (spec.stroke) applyStroke(f, spec.stroke, spec.id, warnings);
-  if (spec.shadow) {
-    const c = solid(spec.shadow.color);
-    if (c) {
-      f.effects = [
-        {
-          type: "DROP_SHADOW",
-          color: { ...c.color, a: c.opacity ?? 1 },
-          offset: { x: spec.shadow.x, y: spec.shadow.y },
-          radius: spec.shadow.blur,
-          spread: spec.shadow.spread ?? 0,
-          visible: true,
-          blendMode: "NORMAL",
-        },
-      ];
-    }
-  }
-  return f;
+async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<SceneNode> {
+  const comp = await figma.getNodeByIdAsync(componentId);
+  let main: ComponentNode | null = null;
+  if (comp?.type === "COMPONENT") main = comp;
+  else if (comp?.type === "COMPONENT_SET") main = comp.defaultVariant;
+  if (!main) throw new Error(`"${p.id}": componentId ${componentId} is not a component. Use ids from get_design_context.`);
+  const inst = main.createInstance();
+  await applyInstanceProps(inst, p, ctx);
+  return inst;
 }
 
-function createSvg(spec: Extract<DslNode, { type: "svg" }>, warnings: string[]): SceneNode {
+function createSvg(markup: string, width: number | undefined, height: number | undefined, color: string | undefined, id: string, ctx: Ctx): SceneNode {
   let node: FrameNode;
   try {
-    node = figma.createNodeFromSvg(spec.svg);
+    node = figma.createNodeFromSvg(markup);
   } catch {
-    warnings.push(`Invalid SVG in "${spec.id}"; inserted a placeholder.`);
+    ctx.warnings.push(`Invalid SVG in "${id}"; inserted a placeholder.`);
     const r = figma.createRectangle();
-    r.resize(spec.width ?? 24, spec.height ?? 24);
+    r.resize(width ?? 24, height ?? 24);
     return r;
   }
   node.fills = [];
-  if (spec.color) {
-    const paint = solid(spec.color);
-    if (paint) {
+  if (color) {
+    const paint = color.startsWith("#") ? solid(color) : null;
+    if (!paint) ctx.warnings.push(`"${id}": icon/svg color must be hex`);
+    else {
       for (const v of node.findAll((n) => "fills" in n) as (SceneNode & GeometryMixin)[]) {
         if (Array.isArray(v.fills) && v.fills.length) v.fills = [paint];
         if (v.strokes.length) v.strokes = [paint];
       }
     }
   }
-  if (spec.width || spec.height) node.resize(spec.width ?? node.width, spec.height ?? node.height);
+  if (width || height) node.resize(width ?? node.width, height ?? node.height);
   return node;
 }
 
-function applyStroke(node: GeometryMixin & MinimalStrokesMixin, stroke: { color: string; width: number }, id: string, warnings: string[]) {
-  node.strokes = paints(stroke.color, id, warnings);
-  node.strokeWeight = stroke.width;
-  if ("strokeAlign" in node) (node as RectangleNode).strokeAlign = "INSIDE";
-}
-
-function paints(hex: string, id: string, warnings: string[]): Paint[] {
-  const p = solid(hex);
-  if (!p) warnings.push(`Invalid color "${hex}" on "${id}"`);
-  return p ? [p] : [];
-}
-
-async function place(root: SceneNode, replaceId: string | undefined, warnings: string[]) {
+async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx) {
   if (replaceId) {
     const old = await figma.getNodeByIdAsync(replaceId);
     if (old && old.type !== "DOCUMENT" && old.type !== "PAGE" && old.parent) {
@@ -197,12 +203,11 @@ async function place(root: SceneNode, replaceId: string | undefined, warnings: s
       old.remove();
       return;
     }
-    warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
+    ctx.warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
   }
 
   // New design: to the right of everything on the page, aligned to the top.
-  const page = figma.currentPage;
-  const others = page.children.filter((c) => c.id !== root.id);
+  const others = figma.currentPage.children.filter((c) => c.id !== root.id);
   if (others.length) {
     root.x = Math.max(...others.map((c) => c.x + c.width)) + 120;
     root.y = Math.min(...others.map((c) => c.y));
@@ -212,64 +217,4 @@ async function place(root: SceneNode, replaceId: string | undefined, warnings: s
   }
 }
 
-function isAutoLayout(node: BaseNode | null): boolean {
-  return !!node && "layoutMode" in node && (node as FrameNode).layoutMode !== "NONE";
-}
-
-function applySizing(node: SceneNode, spec: DslNode, warnings: string[]) {
-  const parentAuto = isAutoLayout(node.parent);
-  if (!parentAuto && node.parent && node.parent.type !== "PAGE" && (spec.x !== undefined || spec.y !== undefined)) {
-    node.x = spec.x ?? node.x;
-    node.y = spec.y ?? node.y;
-  }
-
-  if (spec.type === "text") {
-    const t = node as TextNode;
-    const width: Size = spec.width ?? "hug";
-    if (width === "hug") t.textAutoResize = "WIDTH_AND_HEIGHT";
-    else {
-      setAxis(t, "width", width, parentAuto, spec.id, warnings);
-      t.textAutoResize = "HEIGHT";
-    }
-    return;
-  }
-
-  if (spec.type === "frame") {
-    const auto = (spec.layout ?? "vertical") !== "none";
-    setAxis(node, "width", spec.width ?? (auto ? "hug" : undefined), parentAuto, spec.id, warnings);
-    setAxis(node, "height", spec.height ?? (auto ? "hug" : undefined), parentAuto, spec.id, warnings);
-    return;
-  }
-
-  if (spec.type === "rect" || spec.type === "ellipse") {
-    setAxis(node, "width", spec.width, parentAuto, spec.id, warnings);
-    setAxis(node, "height", spec.height, parentAuto, spec.id, warnings);
-  }
-}
-
-function setAxis(node: SceneNode, axis: "width" | "height", value: Size | undefined, parentAuto: boolean, id: string, warnings: string[]) {
-  if (value === undefined) return;
-  const prop = axis === "width" ? "layoutSizingHorizontal" : "layoutSizingVertical";
-  const n = node as FrameNode; // layoutSizing* exists on frames, text and shapes in auto layout
-  try {
-    if (typeof value === "number") {
-      if (axis === "width") n.resize(value, n.height);
-      else n.resize(n.width, value);
-      if (parentAuto || isAutoLayout(node)) n[prop] = "FIXED";
-    } else if (value === "fill") {
-      if (!parentAuto) {
-        warnings.push(`"${id}" uses ${axis} "fill" but its parent is not auto layout; kept its size.`);
-        return;
-      }
-      n[prop] = "FILL";
-    } else {
-      if (!isAutoLayout(node) && node.type !== "TEXT") {
-        warnings.push(`"${id}" uses ${axis} "hug" but has no auto layout; kept its size.`);
-        return;
-      }
-      n[prop] = "HUG";
-    }
-  } catch (err) {
-    warnings.push(`Could not set ${axis}=${value} on "${id}": ${err instanceof Error ? err.message : err}`);
-  }
-}
+const num = (v: unknown, fallback: number) => (typeof v === "number" ? v : fallback);

@@ -1,22 +1,29 @@
-import type { RenderInput, ScreenshotInput, ScreenshotResult, ToolName } from "@9design/shared";
+import type { GetDesignContextInput, RenderInput, ScreenshotInput, ScreenshotResult, ToolName, UpdateInput } from "@9design/shared";
+import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
 import { getLastRenderedId, render } from "./render";
 import { serializeSelection } from "./serialize";
+import { update } from "./update";
 
 /** Long edge of screenshots sent to the model (Claude vision works best ≤ 1568px). */
 const SCREENSHOT_MAX = 1568;
+const MAX_COMPONENTS = 150;
 
 /** Execute a tool on the canvas. Inputs were already validated with Zod in the UI. */
-export async function runTool(name: ToolName, input: unknown): Promise<unknown> {
+export async function runTool(name: ToolName, input: unknown, assets: AssetMap): Promise<unknown> {
   switch (name) {
     case "render":
-      return render(input as RenderInput);
+      return render(input as RenderInput, assets);
+    case "update":
+      return update(input as UpdateInput, assets);
     case "get_selection":
       return serializeSelection();
     case "screenshot":
       return screenshot(input as ScreenshotInput);
     case "get_design_context":
-      return designContext();
+      return designContext(input as GetDesignContextInput);
+    case "get_page_overview":
+      return pageOverview();
   }
 }
 
@@ -38,11 +45,11 @@ async function screenshot({ nodeId }: ScreenshotInput): Promise<ScreenshotResult
   };
 }
 
-async function designContext() {
+async function designContext({ includeComponents = true }: GetDesignContextInput) {
   const paintStyles = (await figma.getLocalPaintStylesAsync())
     .map((s) => {
       const p = s.paints[0];
-      return p?.type === "SOLID" ? { name: s.name, color: toHex(p.color, p.opacity ?? 1) } : null;
+      return p?.type === "SOLID" ? { token: `$${s.name}`, color: toHex(p.color, p.opacity ?? 1) } : null;
     })
     .filter(Boolean)
     .slice(0, 200);
@@ -55,14 +62,63 @@ async function designContext() {
     lineHeight: s.lineHeight.unit === "PIXELS" ? s.lineHeight.value : undefined,
   }));
 
-  const colorVariables: { name: string; color: string }[] = [];
-  for (const v of (await figma.variables.getLocalVariablesAsync("COLOR")).slice(0, 200)) {
+  const colorVariables: { token: string; color?: string }[] = [];
+  for (const v of (await figma.variables.getLocalVariablesAsync("COLOR")).slice(0, 300)) {
     const collection = await figma.variables.getVariableCollectionByIdAsync(v.variableCollectionId);
     const value = collection && v.valuesByMode[collection.defaultModeId];
-    if (value && typeof value === "object" && "r" in value) {
-      colorVariables.push({ name: v.name, color: toHex(value, "a" in value ? value.a : 1) });
-    }
+    const color = value && typeof value === "object" && "r" in value ? toHex(value, "a" in value ? value.a : 1) : undefined;
+    colorVariables.push({ token: `$${v.name}`, color });
   }
 
-  return { paintStyles, textStyles, colorVariables };
+  return {
+    colorVariables,
+    paintStyles,
+    textStyles,
+    components: includeComponents ? await components() : undefined,
+    hint: "Use tokens as color values (e.g. fill: \"$color/primary\"), textStyle names on text nodes, and component ids in instance nodes.",
+  };
+}
+
+async function components() {
+  await figma.loadAllPagesAsync(); // dynamic-page access: other pages are not loaded by default
+  const found = figma.root.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] });
+  const out: unknown[] = [];
+  for (const c of found) {
+    if (c.type === "COMPONENT" && c.parent?.type === "COMPONENT_SET") continue; // variants are listed via their set
+    if (c.name.startsWith(".") || c.name.startsWith("_")) continue; // conventionally private
+    let properties: Record<string, unknown> = {};
+    try {
+      properties = Object.fromEntries(
+        Object.entries(c.componentPropertyDefinitions).map(([key, def]) => [
+          key,
+          def.type === "VARIANT" ? { type: def.type, options: def.variantOptions, default: def.defaultValue } : { type: def.type, default: def.defaultValue },
+        ]),
+      );
+    } catch {
+      // definitions can throw on broken component sets; list it without properties
+    }
+    out.push({ id: c.id, name: c.name, page: pageOf(c)?.name, width: Math.round(c.width), height: Math.round(c.height), properties });
+    if (out.length >= MAX_COMPONENTS) break;
+  }
+  return out;
+}
+
+function pageOf(node: BaseNode): PageNode | null {
+  let n: BaseNode | null = node;
+  while (n && n.type !== "PAGE") n = n.parent;
+  return n as PageNode | null;
+}
+
+/** Pages and their top-level frames: a cheap map of the whole file (used by /init). */
+async function pageOverview() {
+  const pages = [];
+  for (const page of figma.root.children.slice(0, 30)) {
+    await page.loadAsync();
+    const frames = page.children
+      .filter((n) => n.type === "FRAME" || n.type === "SECTION" || n.type === "COMPONENT" || n.type === "COMPONENT_SET")
+      .slice(0, 40)
+      .map((n) => ({ id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height) }));
+    pages.push({ name: page.name, current: page.id === figma.currentPage.id, topLevelCount: page.children.length, frames });
+  }
+  return { fileName: figma.root.name, pages };
 }

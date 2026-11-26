@@ -4,11 +4,15 @@
   "api": "1.0.0",
   "main": "dist/code.js",
   "ui": "dist/ui.html",
-  "editorType": ["figma"],
+  "editorType": [
+    "figma"
+  ],
   "documentAccess": "dynamic-page",
   "networkAccess": {
-    "allowedDomains": ["none"],
-    "devAllowedDomains": ["http://localhost:7777", "ws://localhost:7777"],
-    "reasoning": "The plugin talks to the 9design companion app running on the user's own machine."
+    "allowedDomains": [
+      "http://localhost:7777",
+      "ws://localhost:7777"
+    ],
+    "reasoning": "9design only talks to its companion app running on the user's own machine (localhost:7777). All AI requests and asset downloads happen in the companion, not in the plugin."
   }
 }

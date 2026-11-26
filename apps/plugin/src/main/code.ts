@@ -52,7 +52,7 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       break;
     case "run_tool":
       try {
-        const result = await runTool(msg.name, msg.input);
+        const result = await runTool(msg.name, msg.input, msg.assets ?? {});
         post({ type: "tool_done", callId: msg.callId, ok: true, result });
       } catch (err) {
         post({ type: "tool_done", callId: msg.callId, ok: false, error: err instanceof Error ? err.message : String(err) });

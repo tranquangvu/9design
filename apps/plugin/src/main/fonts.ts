@@ -1,5 +1,3 @@
-import type { DslNode } from "@9design/shared";
-
 const STYLE_BY_WEIGHT: Record<number, string> = {
   100: "Thin",
   200: "Extra Light",
@@ -12,16 +10,18 @@ const STYLE_BY_WEIGHT: Record<number, string> = {
   900: "Black",
 };
 
-export const WEIGHT_BY_STYLE: Record<string, number> = Object.fromEntries(
-  Object.entries(STYLE_BY_WEIGHT).map(([w, s]) => [normalize(s), Number(w)]),
-);
+export const normalizeStyle = (style: string) => style.replace(/[\s_-]/g, "").toLowerCase();
 
-function normalize(style: string): string {
-  return style.replace(/[\s_-]/g, "").toLowerCase();
-}
+export const WEIGHT_BY_STYLE: Record<string, number> = {
+  ...Object.fromEntries(Object.entries(STYLE_BY_WEIGHT).map(([w, s]) => [normalizeStyle(s), Number(w)])),
+  normal: 400,
+  book: 400,
+  demibold: 600,
+  heavy: 800,
+};
 
 let available: Font[] | null = null;
-const loaded = new Map<string, FontName>();
+const resolved = new Map<string, FontName>();
 
 async function stylesFor(family: string): Promise<FontName[]> {
   available ??= await figma.listAvailableFontsAsync();
@@ -29,7 +29,7 @@ async function stylesFor(family: string): Promise<FontName[]> {
   return available.filter((x) => x.fontName.family.toLowerCase() === f).map((x) => x.fontName);
 }
 
-/** Pick the closest installed style for family + weight, ignoring italics. */
+/** Closest installed upright style of family for weight, or null if the family is missing. */
 async function pickFont(family: string, weight: number): Promise<FontName | null> {
   const styles = (await stylesFor(family)).filter((s) => !/italic|oblique/i.test(s.style));
   if (!styles.length) return null;
@@ -37,7 +37,7 @@ async function pickFont(family: string, weight: number): Promise<FontName | null
   let best: FontName | null = null;
   let bestDist = Infinity;
   for (const s of styles) {
-    const w = WEIGHT_BY_STYLE[normalize(s.style)] ?? (normalize(s.style) === "normal" ? 400 : undefined);
+    const w = WEIGHT_BY_STYLE[normalizeStyle(s.style)];
     if (w === undefined) continue;
     const d = Math.abs(w - want);
     if (d < bestDist) [best, bestDist] = [s, d];
@@ -45,29 +45,28 @@ async function pickFont(family: string, weight: number): Promise<FontName | null
   return best ?? styles[0]!;
 }
 
-/** Resolve and load every font a render needs. Key = `${family}|${weight}`. */
-export async function loadFonts(nodes: DslNode[], warnings: string[]): Promise<Map<string, FontName>> {
-  const out = new Map<string, FontName>();
-  for (const n of nodes) {
-    if (n.type !== "text") continue;
-    const family = n.fontFamily ?? "Inter";
-    const weight = n.fontWeight ?? 400;
-    const key = fontKey(family, weight);
-    if (out.has(key)) continue;
-
-    let font = loaded.get(key) ?? null;
+/** Resolve family + weight to an installed font and load it. Falls back to Inter. */
+export async function resolveFont(family: string, weight: number, warnings: string[]): Promise<FontName> {
+  const key = `${family.toLowerCase()}|${Math.round(weight / 100) * 100}`;
+  let font = resolved.get(key);
+  if (!font) {
+    font = (await pickFont(family, weight)) ?? undefined;
     if (!font) {
-      font = await pickFont(family, weight);
-      if (!font) {
-        warnings.push(`Font "${family}" is not available; used Inter instead.`);
-        font = (await pickFont("Inter", weight)) ?? { family: "Inter", style: "Regular" };
-      }
-      await figma.loadFontAsync(font);
-      loaded.set(key, font);
+      warnings.push(`Font "${family}" is not available; used Inter instead.`);
+      font = (await pickFont("Inter", weight)) ?? { family: "Inter", style: "Regular" };
     }
-    out.set(key, font);
+    resolved.set(key, font);
   }
-  return out;
+  await figma.loadFontAsync(font);
+  return font;
 }
 
-export const fontKey = (family: string, weight: number) => `${family}|${Math.round(weight / 100) * 100}`;
+/** Load every font already used in a text node (required before editing it). */
+export async function loadNodeFonts(t: TextNode): Promise<void> {
+  const fonts = t.characters.length ? t.getRangeAllFontNames(0, t.characters.length) : [t.fontName as FontName];
+  await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
+}
+
+export function weightOf(font: FontName): number {
+  return WEIGHT_BY_STYLE[normalizeStyle(font.style)] ?? 400;
+}
