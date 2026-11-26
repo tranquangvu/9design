@@ -73,3 +73,11 @@ h3 { font-size: 12px; margin: 0; }
 .row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .tag { font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
 button.icon { padding: 0 8px; line-height: 20px; }
+
+.divider { text-align: center; font-size: 11px; }
+.command { display: flex; flex-direction: column; gap: 4px; }
+.command textarea { font-family: ui-monospace, Menlo, monospace; font-size: 10px; }
+.command button { align-self: flex-end; }
+.steps { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 6px; }
+footer.claude-code { gap: 8px; }
+footer.claude-code > button { align-self: stretch; }

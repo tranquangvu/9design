@@ -41,7 +41,15 @@ export function WaitingForCompanion({ onReset }: { onReset: () => void }) {
   );
 }
 
-export function ApiKeyForm({ error, onSubmit }: { error: string; onSubmit: (key: string) => void }) {
+export function ApiKeyForm({
+  error,
+  onSubmit,
+  onUseClaudeCode,
+}: {
+  error: string;
+  onSubmit: (key: string) => void;
+  onUseClaudeCode: () => void;
+}) {
   const [value, setValue] = useState("");
   const [sending, setSending] = useState(false);
   useEffect(() => setSending(false), [error]);
@@ -65,6 +73,13 @@ export function ApiKeyForm({ error, onSubmit }: { error: string; onSubmit: (key:
         <button type="submit" disabled={!value.trim() || sending}>
           {sending ? "Verifying…" : "Save key"}
         </button>
+        <div class="divider muted">or</div>
+        <button type="button" class="ghost" onClick={onUseClaudeCode}>
+          Use my Claude subscription via Claude Code
+        </button>
+        <p class="muted small">
+          No API key needed: you chat in your own Claude Code, and 9design gives it tools to draw in this file.
+        </p>
       </form>
     </div>
   );

@@ -1,15 +1,19 @@
 import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import type { ClientMessage, MemoryScope, Workspace } from "@9design/shared";
+import { ClaudeCodeSteps } from "./ClaudeCode";
 
 /** Claude Code-style project files: brief (PROJECT.md), instructions, memory, skills. */
 export function ProjectPanel({
   workspace,
   send,
   onClose,
+  claudeCode,
 }: {
   workspace: Workspace | null;
   send: (msg: ClientMessage) => void;
   onClose: () => void;
+  claudeCode: ComponentChildren;
 }) {
   useEffect(() => send({ type: "get_workspace" }), []);
   if (!workspace) return <div class="center muted">Loading project…</div>;
@@ -51,6 +55,11 @@ export function ProjectPanel({
             Add your own as <code>skills/&lt;name&gt;/SKILL.md</code> in {workspace.paths.home} (all projects) or{" "}
             {workspace.paths.project} (this project).
           </p>
+        </section>
+        <section>
+          <h3>Use with Claude Code</h3>
+          <p class="muted small">Drive 9design from your own Claude Code with your Claude subscription, no API key needed.</p>
+          <ClaudeCodeSteps command={claudeCode} />
         </section>
       </div>
     </div>

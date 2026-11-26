@@ -13,6 +13,7 @@ import {
 import type { MainToUi, UiToMain } from "../messages";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { ProjectPanel } from "./ProjectPanel";
+import { ClaudeCodeCard, CopyCommand } from "./ClaudeCode";
 import { ApiKeyForm, Pairing, WaitingForCompanion } from "./Setup";
 
 type ChatItem =
@@ -49,6 +50,10 @@ export function App() {
   const [toast, setToast] = useState("");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [showProject, setShowProject] = useState(false);
+  const [mcpUrl, setMcpUrl] = useState("");
+  /** "claude-code": the user drives 9design from their own Claude Code (their subscription), no API key needed. */
+  const [mode, setMode] = useState<"chat" | "claude-code">("chat");
+  const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
   const handler = useRef<(msg: ServerMessage) => void>(() => {});
@@ -67,6 +72,8 @@ export function App() {
         setReady(true);
       } else if (msg.type === "context") {
         setContext(msg.context);
+        // Tell the companion this file is the one being worked on (routes Claude Code's tool calls).
+        send({ type: "focus", context: msg.context });
       } else if (msg.type === "tool_done") {
         updateTool(msg.callId, msg.ok ? "ok" : "error");
         send(
@@ -105,6 +112,8 @@ export function App() {
       case "hello_ok":
         setHasApiKey(msg.hasApiKey);
         setModel(msg.model);
+        setMcpUrl(msg.mcpUrl);
+        send({ type: "focus", context });
         send({ type: "list_sessions" });
         break;
       case "auth_error":
@@ -137,6 +146,11 @@ export function App() {
         });
         break;
       case "tool_call":
+        if (msg.source === "mcp") {
+          // Announce Claude Code once per burst of activity.
+          if (Date.now() - lastMcpCall.current > 60_000) push({ kind: "info", text: "Claude Code is working on this file…" });
+          lastMcpCall.current = Date.now();
+        }
         handleToolCall(msg.callId, msg.name, msg.input, msg.assets ?? {});
         break;
       case "turn_end":
@@ -150,7 +164,7 @@ export function App() {
         setToast(msg.text);
         break;
       case "error":
-        if (!hasApiKey) setNotice(msg.message);
+        if (!hasApiKey && mode === "chat") setNotice(msg.message);
         else push({ kind: "error", text: msg.message });
         break;
     }
@@ -204,8 +218,19 @@ export function App() {
     return <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={savePairToken} />;
   }
   if (status !== "authed") return <WaitingForCompanion onReset={() => setToken("")} />;
-  if (!hasApiKey) return <ApiKeyForm error={notice} onSubmit={(key) => send({ type: "set_api_key", key })} />;
-  if (showProject) return <ProjectPanel workspace={workspace} send={send} onClose={() => setShowProject(false)} />;
+  if (!hasApiKey && mode === "chat") {
+    return (
+      <ApiKeyForm
+        error={notice}
+        onSubmit={(key) => send({ type: "set_api_key", key })}
+        onUseClaudeCode={() => setMode("claude-code")}
+      />
+    );
+  }
+  const connectCommand = mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null;
+  if (showProject) {
+    return <ProjectPanel workspace={workspace} send={send} onClose={() => setShowProject(false)} claudeCode={connectCommand} />;
+  }
 
   return (
     <div class="app">
@@ -234,7 +259,13 @@ export function App() {
       </header>
 
       <div class="log" ref={logRef}>
-        {items.length === 0 && (
+        {items.length === 0 && !hasApiKey && (
+          <div class="empty muted">
+            Ask Claude Code to design in Figma, e.g. “Use 9design to make a pricing page in my open Figma file”. Its
+            changes appear here and on the canvas.
+          </div>
+        )}
+        {items.length === 0 && hasApiKey && (
           <div class="empty muted">
             Describe a screen or component. Select a frame first to edit it.
             <br />
@@ -263,7 +294,11 @@ export function App() {
       </div>
 
       {toast && <div class="toast">{toast}</div>}
-      <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => send({ type: "abort" })} />
+      {hasApiKey ? (
+        <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => send({ type: "abort" })} />
+      ) : (
+        <ClaudeCodeCard command={connectCommand} onUseApiKey={() => setMode("chat")} />
+      )}
     </div>
   );
 }
