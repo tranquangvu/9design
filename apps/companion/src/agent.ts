@@ -20,7 +20,7 @@ const MAX_JSON_RETRIES = 2;
 /** On a policy decline, let the API retry the request on its default fallback model. */
 const FALLBACK = () => ({ betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const });
 
-const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
+export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   render:
     "Create a design on the Figma canvas from a flat list of DSL nodes, or replace an existing node in place (replaceId). Returns the Figma ids of created nodes and any warnings.",
   update:

@@ -6,7 +6,7 @@ import type { AssetMap } from "./constants";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export interface SessionSummary {
   id: string;
@@ -23,6 +23,11 @@ export interface Usage {
 }
 
 export type MemoryScope = "user" | "project";
+export type ToolSource = "agent" | "mcp";
+
+/** Claude Code command that registers the companion's MCP endpoint (user scope, all directories). */
+export const claudeMcpAddCommand = (mcpUrl: string, token: string) =>
+  `claude mcp add --transport http --scope user 9design ${mcpUrl} --header "Authorization: Bearer ${token}"`;
 
 export interface SkillSummary {
   name: string;
@@ -60,19 +65,25 @@ export type ClientMessage =
   | { type: "get_workspace" }
   | { type: "save_brief"; text: string }
   | { type: "save_instructions"; text: string }
-  | { type: "delete_memory"; scope: MemoryScope; index: number };
+  | { type: "delete_memory"; scope: MemoryScope; index: number }
+  /** The user is working in this file (selection/page changed). Routes MCP tool calls here. */
+  | { type: "focus"; context: PromptContext };
 
 // ---------- companion -> plugin ----------
 export type ServerMessage =
-  | { type: "hello_ok"; hasApiKey: boolean; model: string; protocol: number }
+  /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
+  | { type: "hello_ok"; hasApiKey: boolean; model: string; protocol: number; mcpUrl: string }
   | { type: "auth_error"; message: string }
   | { type: "api_key_saved"; storage: "keychain" | "file" }
   | { type: "session"; session: SessionSummary }
   | { type: "sessions"; items: SessionSummary[] }
   | { type: "history"; sessionId: string; items: HistoryItem[] }
   | { type: "text_delta"; text: string }
-  /** assets: icons/images the companion already downloaded for this call. */
-  | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap }
+  /**
+   * assets: icons/images the companion already downloaded for this call.
+   * source: "agent" = the companion's own agent loop, "mcp" = an external agent (e.g. Claude Code).
+   */
+  | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap; source: ToolSource }
   | { type: "turn_end"; stopReason: string; usage: Usage }
   | { type: "workspace"; workspace: Workspace }
   /** Short, user-visible notification (e.g. "Remembered: …"). */

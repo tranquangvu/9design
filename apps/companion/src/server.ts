@@ -1,4 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { WebSocket, WebSocketServer } from "ws";
@@ -9,6 +11,7 @@ import {
   type PromptContext,
   type ServerMessage,
   type ToolName,
+  type ToolSource,
   type Usage,
   type Workspace,
 } from "@9design/shared";
@@ -28,6 +31,7 @@ import {
   toHistory,
   type Session,
 } from "./sessions";
+import { handleMcpRequest, PluginHub } from "./mcp";
 import { loadSkills } from "./skills";
 
 const AUTH_TIMEOUT_MS = 10_000;
@@ -44,30 +48,53 @@ const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "ht
 
 export const COMMANDS_HELP = "/init (write the project brief), /compact (summarize into a new session), /remember <text>, /clear, /help";
 
-export function startServer(config: Config): WebSocketServer {
+/**
+ * One port, two endpoints:
+ *  - WebSocket for the Figma plugin
+ *  - POST /mcp (Streamable HTTP) for external agents such as the user's own Claude Code
+ */
+export function startServer(config: Config): Server {
+  const hub = new PluginHub();
+  const http = createServer();
+  const port = () => (http.address() as AddressInfo | null)?.port ?? config.port;
+  http.on("request", (req, res) => {
+    if (req.url?.split("?")[0] === "/mcp") return void handleMcpRequest(req, res, { config, hub, port: port() });
+    res.writeHead(404).end();
+  });
   const wss = new WebSocketServer({
-    host: "127.0.0.1",
-    port: config.port,
+    server: http,
     maxPayload: MAX_PAYLOAD,
     verifyClient: ({ origin }: { origin?: string }) => ALLOWED_ORIGINS.has(origin),
   });
-  wss.on("connection", (ws) => new Connection(ws, config));
-  return wss;
+  wss.on("connection", (ws) => new Connection(ws, config, hub, port));
+  http.listen(config.port, "127.0.0.1");
+  return http;
 }
 
 type TurnEnd = Extract<ServerMessage, { type: "turn_end" }>;
 const zeroUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
 const endWith = (stopReason: string, usage = zeroUsage()): TurnEnd => ({ type: "turn_end", stopReason, usage });
 
-class Connection {
+interface PendingCall {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer: NodeJS.Timeout;
+  source: ToolSource;
+}
+
+export class Connection {
   private authed = false;
-  private projectId = "";
+  projectId = "";
+  /** Latest file/page/selection reported by the plugin. */
+  context: PromptContext = { fileName: "", pageName: "", selection: [] };
   private turn: AbortController | null = null;
-  private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private pending = new Map<string, PendingCall>();
 
   constructor(
     private ws: WebSocket,
     private config: Config,
+    private hub: PluginHub,
+    private port: () => number,
   ) {
     const authTimer = setTimeout(() => !this.authed && ws.close(4001, "auth timeout"), AUTH_TIMEOUT_MS);
     ws.on("message", (data) => {
@@ -82,11 +109,12 @@ class Connection {
     ws.on("close", () => {
       clearTimeout(authTimer);
       this.turn?.abort();
-      this.rejectPending("Plugin disconnected");
+      this.rejectPending("The Figma plugin disconnected");
+      this.hub.remove(this);
     });
   }
 
-  private send(msg: ServerMessage) {
+  send(msg: ServerMessage) {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
@@ -101,7 +129,12 @@ class Connection {
       case "set_api_key":
         return this.setApiKey(msg.key);
       case "prompt":
+        this.context = msg.context;
+        this.hub.touch(this);
         return this.send(await this.prompt(msg.sessionId, msg.text, msg.context));
+      case "focus":
+        this.context = msg.context;
+        return this.hub.touch(this);
       case "tool_result": {
         const p = this.pending.get(msg.callId);
         if (!p) return;
@@ -111,7 +144,7 @@ class Connection {
       }
       case "abort":
         this.turn?.abort();
-        return this.rejectPending("Aborted by the user");
+        return this.rejectPending("Aborted by the user", "agent");
       case "list_sessions":
         return this.send({ type: "sessions", items: await listSessions(this.projectId) });
       case "load_session": {
@@ -154,7 +187,14 @@ class Connection {
     this.authed = true;
     this.projectId = projectId;
     const hasApiKey = !!(await resolveApiKey(this.config));
-    this.send({ type: "hello_ok", hasApiKey, model: this.config.model, protocol: PROTOCOL_VERSION });
+    this.hub.add(this);
+    this.send({
+      type: "hello_ok",
+      hasApiKey,
+      model: this.config.model,
+      protocol: PROTOCOL_VERSION,
+      mcpUrl: `http://localhost:${this.port()}/mcp`,
+    });
     log(`plugin connected (project ${projectId})`);
   }
 
@@ -241,7 +281,7 @@ class Connection {
         signal: turn.signal,
         io: {
           sendText: (delta) => this.send({ type: "text_delta", text: delta }),
-          callTool: (name, input) => this.callTool(name, input),
+          callTool: (name, input) => this.callTool(name, input, "agent"),
         },
       });
       if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
@@ -252,7 +292,7 @@ class Connection {
       this.send({ type: "error", message: errorMessage(err) });
     } finally {
       this.turn = null;
-      this.rejectPending("Turn ended");
+      this.rejectPending("Turn ended", "agent");
       // Persist before announcing the end so an immediate load_session sees this turn.
       await saveSession(session);
     }
@@ -294,7 +334,8 @@ class Connection {
 
   // ---------- canvas tools ----------
 
-  private async callTool(name: ToolName, input: unknown): Promise<unknown> {
+  /** Run a canvas tool in this plugin. Used by the built-in agent and by MCP clients. */
+  async callTool(name: ToolName, input: unknown, source: ToolSource): Promise<unknown> {
     const assets = await resolveAssets(name, input);
     const callId = randomUUID();
     return new Promise((resolve, reject) => {
@@ -302,22 +343,28 @@ class Connection {
         this.pending.delete(callId);
         reject(new Error(`Tool ${name} timed out`));
       }, TOOL_TIMEOUT_MS);
-      this.pending.set(callId, { resolve, reject, timer });
-      this.send({ type: "tool_call", callId, name, input, assets });
+      this.pending.set(callId, { resolve, reject, timer, source });
+      this.send({ type: "tool_call", callId, name, input, assets, source });
     });
   }
 
-  private rejectPending(reason: string) {
+  /** Reject pending tool calls, optionally only those of one source (an agent turn ending must not cancel MCP calls). */
+  private rejectPending(reason: string, source?: ToolSource) {
     for (const [id, p] of this.pending) {
+      if (source && p.source !== source) continue;
       clearTimeout(p.timer);
       p.reject(new Error(reason));
       this.pending.delete(id);
     }
   }
 
+  notify(text: string) {
+    this.send({ type: "notice", text });
+  }
+
   // ---------- workspace (Project panel) ----------
 
-  private async sendWorkspace() {
+  async sendWorkspace() {
     const [brief, instructions, user, project, skills] = await Promise.all([
       readOptional(join(projectDir(this.projectId), "PROJECT.md")),
       readOptional(join(HOME, "INSTRUCTIONS.md")),
