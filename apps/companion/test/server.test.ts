@@ -1,0 +1,259 @@
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket, type WebSocketServer } from "ws";
+import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "@9design/shared";
+import { loadConfig, type Config } from "../src/config";
+import { readMemory } from "../src/memory";
+import { startServer } from "../src/server";
+import { startMockAnthropic, type MockAnthropic } from "./mockAnthropic";
+
+/** End-to-end: fake plugin (WebSocket client) ⇄ companion ⇄ scripted Anthropic API. */
+
+let api: MockAnthropic;
+let wss: WebSocketServer;
+let config: Config;
+let url: string;
+
+beforeAll(async () => {
+  api = await startMockAnthropic();
+  process.env.ANTHROPIC_BASE_URL = api.url;
+  process.env.ANTHROPIC_API_KEY = "sk-ant-test";
+  config = await loadConfig();
+  wss = startServer({ ...config, port: 0 });
+  await new Promise<void>((r) => wss.once("listening", () => r()));
+  url = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  wss.close();
+  await api.close();
+});
+
+/** A scripted plugin: records every message and answers tool calls with `onTool`. */
+class FakePlugin {
+  ws: WebSocket;
+  received: ServerMessage[] = [];
+  private waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
+
+  constructor(origin = "null", private onTool: (name: string, input: any) => unknown = () => ({ ok: true })) {
+    this.ws = new WebSocket(url, { origin });
+    this.ws.on("message", (d) => {
+      const msg = JSON.parse(d.toString()) as ServerMessage;
+      this.received.push(msg);
+      if (msg.type === "tool_call") {
+        this.send({ type: "tool_result", callId: msg.callId, ok: true, result: this.onTool(msg.name, msg.input) });
+      }
+      for (const w of [...this.waiters]) {
+        if (w.pred(msg)) {
+          this.waiters.splice(this.waiters.indexOf(w), 1);
+          w.resolve(msg);
+        }
+      }
+    });
+  }
+  open() {
+    return new Promise<void>((resolve, reject) => {
+      this.ws.once("open", () => resolve());
+      this.ws.once("error", reject);
+    });
+  }
+  send(msg: ClientMessage) {
+    this.ws.send(JSON.stringify(msg));
+  }
+  next<T extends ServerMessage["type"]>(type: T): Promise<Extract<ServerMessage, { type: T }>> {
+    const found = this.received.find((m) => m.type === type);
+    if (found) {
+      this.received.splice(this.received.indexOf(found), 1);
+      return Promise.resolve(found as Extract<ServerMessage, { type: T }>);
+    }
+    return new Promise((resolve) =>
+      this.waiters.push({
+        pred: (m) => m.type === type,
+        resolve: (m) => {
+          this.received.splice(this.received.indexOf(m), 1);
+          resolve(m as Extract<ServerMessage, { type: T }>);
+        },
+      }),
+    );
+  }
+  async pair(projectId = "proj-e2e") {
+    await this.open();
+    this.send({ type: "hello", token: config.token, projectId, protocol: PROTOCOL_VERSION });
+    return this.next("hello_ok");
+  }
+  prompt(text: string, sessionId: string | null = null) {
+    this.send({ type: "prompt", sessionId, text, context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+describe("pairing", () => {
+  it("rejects browser origins at the handshake", async () => {
+    const p = new FakePlugin("https://evil.example");
+    await expect(p.open()).rejects.toThrow(/401/);
+  });
+
+  it("rejects a wrong token and an old protocol", async () => {
+    const p = new FakePlugin();
+    await p.open();
+    p.send({ type: "hello", token: "wrong", projectId: "proj", protocol: PROTOCOL_VERSION });
+    expect((await p.next("auth_error")).message).toMatch(/token/i);
+
+    const q = new FakePlugin();
+    await q.open();
+    q.send({ type: "hello", token: config.token, projectId: "proj", protocol: 1 });
+    expect((await q.next("auth_error")).message).toMatch(/Protocol mismatch/);
+  });
+
+  it("accepts the right token", async () => {
+    const p = new FakePlugin();
+    expect(await p.pair()).toMatchObject({ hasApiKey: true, protocol: PROTOCOL_VERSION });
+    p.close();
+  });
+});
+
+describe("agent turn", () => {
+  it("streams text, runs canvas tools with downloaded assets and persists the session", async () => {
+    const toolCalls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      toolCalls.push({ name, input });
+      return { rootId: "1:2", created: { card: "1:2" }, warnings: [] };
+    });
+    await p.pair();
+
+    api.script(
+      {
+        blocks: [
+          { type: "text", text: "Drawing." },
+          { type: "tool_use", name: "render", input: { nodes: [{ id: "card", type: "frame", width: 320, fill: "$color/surface" }] } },
+        ],
+      },
+      { blocks: [{ type: "text", text: " Done." }] },
+    );
+    p.prompt("a card");
+
+    const session = await p.next("session");
+    const end = await p.next("turn_end");
+    expect(end.stopReason).toBe("end_turn");
+    expect(end.usage.inputTokens).toBe(200);
+    expect(toolCalls).toEqual([{ name: "render", input: { nodes: [{ id: "card", type: "frame", width: 320, fill: "$color/surface" }] } }]);
+
+    // Request shape: model settings, cache breakpoints, fallback, eager tool streaming.
+    const req = api.requests.at(-2)!;
+    expect(req).toMatchObject({ model: "claude-opus-5-5", thinking: { type: "adaptive" }, fallbacks: "default", cache_control: { type: "ephemeral" } });
+    expect(req.system[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(req.tools.map((t: any) => t.name)).toEqual(["render", "update", "get_selection", "screenshot", "get_design_context", "get_page_overview", "load_skill", "remember"]);
+    expect(req.tools.every((t: any) => t.eager_input_streaming)).toBe(true);
+    expect(req.system[1].text).toContain("- mobile-app:");
+
+    // Second request carries the tool result, appended after the assistant turn.
+    const followUp = api.requests.at(-1)!;
+    expect(followUp.messages.map((m: any) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(followUp.messages[2].content[0]).toMatchObject({ type: "tool_result", content: expect.stringContaining("1:2") });
+
+    p.send({ type: "load_session", sessionId: session.session.id });
+    const history = await p.next("history");
+    expect(history.items.map((i) => i.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+    p.close();
+  });
+
+  it("returns invalid tool input to the model as an error instead of running it", async () => {
+    let ran = false;
+    const p = new FakePlugin("null", () => (ran = true));
+    await p.pair();
+    api.script({ blocks: [{ type: "tool_use", name: "render", input: { nodes: [] } }] }, { blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("bad");
+    await p.next("turn_end");
+    expect(ran).toBe(false);
+    const result = api.requests.at(-1)!.messages.at(-1).content[0];
+    expect(result).toMatchObject({ type: "tool_result", is_error: true, content: expect.stringContaining("INVALID_INPUT") });
+    p.close();
+  });
+
+  it("runs local tools: load_skill and remember", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-local");
+    api.script(
+      {
+        blocks: [
+          { type: "tool_use", name: "load_skill", input: { name: "mobile-app" } },
+          { type: "tool_use", name: "remember", input: { scope: "project", text: "Primary color is teal" } },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Noted." }] },
+    );
+    p.prompt("Our brand is teal, remember that");
+    expect((await p.next("notice")).text).toMatch(/Remembered \(project\)/);
+    await p.next("turn_end");
+
+    const results = api.requests.at(-1)!.messages.at(-1).content;
+    expect(results[0].content).toContain("# Skill: mobile-app");
+    expect(await readMemory("project", "proj-local")).toEqual([expect.stringMatching(/^Primary color is teal/)]);
+
+    // Memory now appears in the system prompt of the next turn.
+    api.script({ blocks: [{ type: "text", text: "hi" }] });
+    p.prompt("next");
+    await p.next("turn_end");
+    expect(api.requests.at(-1)!.system[1].text).toContain("Primary color is teal");
+    p.close();
+  });
+});
+
+describe("commands and workspace", () => {
+  it("/remember writes project memory without calling the model", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-cmd");
+    const before = api.requests.length;
+    p.prompt("/remember Buttons use sentence case");
+    expect((await p.next("notice")).text).toContain("Buttons use sentence case");
+    expect((await p.next("workspace")).workspace.memory.project[0]).toMatch(/^Buttons use sentence case/);
+    expect((await p.next("turn_end")).stopReason).toBe("command");
+    expect(api.requests.length).toBe(before);
+    p.close();
+  });
+
+  it("/init exposes write_project_brief and saves PROJECT.md", async () => {
+    const p = new FakePlugin("null", () => ({ pages: [] }));
+    await p.pair("proj-init");
+    api.script(
+      { blocks: [{ type: "tool_use", name: "write_project_brief", input: { markdown: "# Demo app\nA note-taking app for students." } }] },
+      { blocks: [{ type: "text", text: "Brief written." }] },
+    );
+    p.prompt("/init");
+    await p.next("turn_end");
+    expect(api.requests.at(-2)!.tools.map((t: any) => t.name)).toContain("write_project_brief");
+
+    p.send({ type: "get_workspace" });
+    let ws = await p.next("workspace");
+    while (!ws.workspace.brief) ws = await p.next("workspace");
+    expect(ws.workspace.brief).toContain("note-taking app for students");
+    p.close();
+  });
+
+  it("/compact summarizes into a new session", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-compact");
+    api.script({ blocks: [{ type: "text", text: "Made a hero section." }] });
+    p.prompt("hero section");
+    const first = (await p.next("session")).session;
+    await p.next("turn_end");
+
+    api.script({ blocks: [{ type: "text", text: "Goal: landing page. Done: hero." }] });
+    p.prompt("/compact", first.id);
+    const next = (await p.next("session")).session;
+    expect(next.id).not.toBe(first.id);
+    expect((await p.next("history")).items[0]!.text).toContain("Goal: landing page");
+    expect(api.requests.at(-1)!.tools).toBeUndefined();
+    p.close();
+  });
+
+  it("rejects unknown commands", async () => {
+    const p = new FakePlugin();
+    await p.pair();
+    p.prompt("/nope");
+    expect((await p.next("error")).message).toMatch(/Unknown command/);
+    p.close();
+  });
+});
