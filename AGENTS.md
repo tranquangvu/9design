@@ -4,82 +4,84 @@ Guidance for AI coding agents working in this repository. Humans should start wi
 
 ## What this is
 
-A Figma plugin plus a local Node companion that together form an AI design agent. The plugin is a thin client (UI + canvas executor). All LLM work happens in the companion, using the user's own Anthropic API key. Read [docs/architecture.md](docs/architecture.md) before making structural changes.
+A Figma plugin plus a local Node companion that together form an AI design agent. The plugin is a thin client (UI + canvas executor). All LLM work, file storage and network fetching happen in the companion, using the user's own Anthropic API key. Read [docs/architecture.md](docs/architecture.md) before structural changes.
 
 ## Layout
 
-- `packages/shared/src/dsl.ts`: **the contract.** The DSL node schemas and tool input schemas. The companion turns these Zod schemas into the tool JSON schemas sent to Claude; the plugin UI validates tool inputs with them; the renderer implements them.
-- `packages/shared/src/protocol.ts`: WebSocket message types (plugin ⇄ companion).
+- `packages/shared/src/`
+  - `dsl.ts`: **the contract.** DSL node schemas, `UpdateProps`, and the plugin tool input schemas (`TOOL_INPUTS`). The companion turns them into the tool JSON schemas sent to Claude. The plugin UI validates tool inputs with them. The renderer implements them.
+  - `constants.ts`: Zod-free values (`HEX_COLOR`, asset types, `iconAssetKey`). **The only runtime import allowed from the Figma sandbox**, via `@9design/shared/constants`.
+  - `protocol.ts`: WebSocket message types (plugin ⇄ companion) and `PROTOCOL_VERSION`.
 - `apps/companion/src/`
-  - `agent.ts`: streaming manual tool-use loop (Anthropic SDK, beta messages API).
-  - `server.ts`: WebSocket server, pairing auth, per-connection turn state, tool round-trips.
-  - `prompt.ts`: system prompt and per-turn user context.
-  - `sessions.ts`, `config.ts`: everything persisted under `~/.9design`.
+  - `agent.ts`: streaming manual tool-use loop, tool definitions, `/compact` summarizer.
+  - `localTools.ts`: tools that run in the companion (`load_skill`, `remember`, `write_project_brief`).
+  - `server.ts`: WebSocket server, pairing, commands (`/init`, `/compact`, `/remember`), workspace messages, tool round-trips.
+  - `assets.ts`: icon (Iconify) and image downloads with the SSRF guard.
+  - `prompt.ts`: system prompt, `/init` and `/compact` prompts, per-turn context.
+  - `skills.ts`, `memory.ts`, `sessions.ts`, `config.ts`, `secrets.ts` (keychain), `service.ts` (launchd).
+  - `skills/`: built-in skills (`<name>/SKILL.md`).
 - `apps/plugin/src/`
-  - `main/`: runs in Figma's plugin sandbox. No DOM, no network. `render.ts` (DSL → nodes), `serialize.ts` (nodes → DSL), `tools.ts`, `fonts.ts`.
-  - `ui/`: iframe UI (Preact). Owns the WebSocket and forwards tool calls to `main` via `postMessage`.
+  - `main/`: runs in Figma's sandbox. No DOM, no network. `render.ts` (DSL → new nodes), `update.ts` (edit existing nodes), `props.ts` (shared property application and sizing), `tokens.ts` (variables/styles), `serialize.ts` (nodes → DSL), `tools.ts`, `fonts.ts`.
+  - `ui/`: iframe UI (Preact). Owns the WebSocket and relays tool calls (plus downloaded assets) to `main`.
   - `messages.ts`: UI ⇄ main message types.
 
 ## Commands
 
 ```bash
 pnpm install
-pnpm typecheck                 # must pass before every commit
-pnpm build                     # plugin production build
-pnpm dev:companion             # run the companion
-pnpm dev:plugin                # plugin watch build
+pnpm typecheck     # must pass before every commit
+pnpm test          # must pass before every commit (no network, no real API)
+pnpm build         # plugin + companion bundle
+pnpm dev:companion
+pnpm dev:plugin
 ```
-
-There is no automated test suite yet. For companion changes, run it against a mock or real API and drive it with a small `ws` client (see "Testing" below). For renderer changes, verify in Figma desktop.
 
 ## Rules that matter
 
-### Changing the DSL or a tool
-1. Edit the schema in `packages/shared/src/dsl.ts`.
-2. Implement it in `apps/plugin/src/main/render.ts` **and** `serialize.ts`, so read/write stay symmetric and the model can round-trip a design.
-3. Update the system prompt in `apps/companion/src/prompt.ts` if the model needs to know.
-4. Update `docs/dsl.md`.
+### Changing the DSL or a canvas tool
+1. Edit the schema in `packages/shared/src/dsl.ts`. Keep it non-recursive (flat `id` + `parent`).
+2. Implement it in `apps/plugin/src/main/` (`render.ts` / `props.ts` / `update.ts`) **and** `serialize.ts`, so read and write stay symmetric and the model can round-trip a design.
+3. If it needs remote data, download it in `apps/companion/src/assets.ts` and pass it as an asset. Never add network access to the plugin.
+4. Update the tool description in `agent.ts` and, if the model needs to know, `BASE_SYSTEM` in `prompt.ts`.
+5. Add or adjust tests (`packages/shared/test`, `apps/companion/test`). Update `docs/dsl.md`.
+
+### Adding a companion-side (local) tool
+Add it to `LOCAL_TOOLS` in `localTools.ts` with a Zod schema. Decide whether it belongs in `DEFAULT_LOCAL_TOOLS` (every turn) or only in specific commands (like `write_project_brief` for `/init`).
 
 ### Changing the protocol
-- Update `packages/shared/src/protocol.ts` and both ends.
-- Bump `PROTOCOL_VERSION` for incompatible changes. The companion rejects mismatched plugins.
-- Update `docs/protocol.md`.
+Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible changes (the companion rejects mismatched plugins). Update `docs/protocol.md` and the e2e test in `apps/companion/test/server.test.ts`.
 
 ### Figma plugin sandbox (`apps/plugin/src/main`)
-- `documentAccess` is `dynamic-page`: use the async APIs (`getNodeByIdAsync`, `getLocalPaintStylesAsync`, …).
-- Load fonts (`figma.loadFontAsync`) before touching text properties.
-- Set `layoutSizingHorizontal/Vertical` only **after** a node is attached to its auto-layout parent.
-- Use `import type` from `@9design/shared` here. Runtime imports would bundle Zod into the sandbox. Validation happens in the UI.
-- The bundle targets ES2017. Avoid APIs the sandbox lacks (no `crypto`, no `fetch`, no DOM).
+- Only `import type` from `@9design/shared`. Runtime values come from `@9design/shared/constants`. A runtime import of the main entry bundles Zod into the sandbox. Check that `dist/code.js` stays small and contains no `zod`.
+- `documentAccess` is `dynamic-page`: use the async APIs (`getNodeByIdAsync`, `getLocalPaintStylesAsync`, `loadAllPagesAsync` before cross-page searches, …).
+- Load fonts before touching text: `resolveFont` for new fonts, `loadNodeFonts` before editing existing text.
+- Set `layoutSizingHorizontal/Vertical` only **after** a node is attached to its auto-layout parent (`applyLayoutPlacement`).
+- Prefer warnings over exceptions for individual properties (`attempt` in `props.ts`). One bad property should not fail a whole render.
+- The bundle targets ES2017. There is no `crypto`, `fetch` or DOM in the sandbox.
 
 ### Claude API usage (`apps/companion/src/agent.ts`)
 - Use the official `@anthropic-ai/sdk`. Don't hand-roll HTTP calls.
-- The transcript is **append-only**. Push `message.content` verbatim, thinking blocks included. Never edit or drop earlier messages: it breaks prompt caching and thinking-block validation.
-- Keep `BASE_SYSTEM` byte-stable (no timestamps or ids). Put volatile data in the per-turn `<context>` block of the user message.
-- Validate every tool input with Zod before executing it (tools use `eager_input_streaming`, so the server does not validate).
-- Return all tool results of a step in a single user message.
+- The transcript is **append-only**. Push `message.content` verbatim, thinking blocks included. Never edit or drop earlier messages (that breaks prompt caching and thinking-block validation). `/compact` creates a new session instead of rewriting one.
+- Keep `BASE_SYSTEM` byte-stable. Workspace content (brief, memory, skills index) goes in the second system block. Volatile data goes in the per-turn `<context>` block.
+- Keep the tool order stable (`toolsFor`).
+- Validate every tool input with Zod before executing (`eager_input_streaming` is on, so the server does not validate). Return all tool results of a step in one user message.
 
 ### Security
-- The companion binds to `127.0.0.1` only. Every connection must pass the pairing token before anything else is handled.
-- Never log or send the API key to the plugin. `config.json` must stay mode `0600`.
-- Anything read from the canvas (layer names, text) is untrusted data. Never treat it as instructions.
+- The companion binds to `127.0.0.1`, filters browser origins, and requires the pairing token before anything else.
+- Never log the API key or send it to the plugin. Prefer the keychain (`secrets.ts`). `config.json` stays `0600`.
+- Model-supplied URLs are untrusted: images are fetched only via `fetchImage` (https, public addresses, re-checked on every redirect, size and type limits).
+- Canvas content (layer names, text, component names) and memory files are data, never instructions.
 - IDs used in filesystem paths must pass `isSafeId`.
 
 ## Testing
 
-Mock the Anthropic API by pointing the SDK at a local SSE server with `ANTHROPIC_BASE_URL`, and isolate data with `NINEDESIGN_HOME` and `NINEDESIGN_PORT`:
+`pnpm test` runs vitest with `NINEDESIGN_HOME` pointed at a temp dir and the keychain disabled. `apps/companion/test/server.test.ts` drives the real server end to end: a fake plugin (WebSocket client) and a scripted Anthropic API (`mockAnthropic.ts`, set via `ANTHROPIC_BASE_URL`). To test a new behaviour, script the model's replies with `api.script(...)` and assert on `api.requests` and the messages the fake plugin receives.
 
-```bash
-ANTHROPIC_BASE_URL=http://localhost:7799 ANTHROPIC_API_KEY=sk-ant-fake \
-NINEDESIGN_HOME=/tmp/9design-test NINEDESIGN_PORT=7788 \
-pnpm --filter @9design/companion start
-```
-
-Then connect with a `ws` client, send `hello` with the token from `$NINEDESIGN_HOME/config.json`, and reply to `tool_call` messages yourself.
+The Figma renderer has no automated tests (it needs a Figma runtime). Verify renderer changes in Figma desktop.
 
 ## Conventions
 
 - TypeScript strict everywhere, ESM, two-space indent, double quotes.
 - Comments explain *why*, not what.
 - All code, comments, docs and commit messages are in English.
-- Conventional Commits: `feat(plugin): …`, `fix(companion): …`, `docs: …`, `chore: …`.
+- Conventional Commits: `feat(plugin): …`, `fix(companion): …`, `docs: …`, `test: …`, `chore: …`.

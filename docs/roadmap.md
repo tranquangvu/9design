@@ -3,43 +3,50 @@
 ## Phase 0: vertical slice ✅
 
 - Monorepo: plugin, companion, shared schemas
-- Pairing token + origin check, BYOK key verified and stored locally
+- Pairing token + origin check. BYOK key verified and stored locally
 - Streaming agent loop (Claude Opus 5.5, adaptive thinking, prompt caching, server-side fallback)
-- Tools: `render`, `get_selection`, `screenshot`, `get_design_context`
-- Flat auto-layout DSL with in-place replace
-- Per-project sessions on disk, session list and resume in the UI
-- Optional `INSTRUCTIONS.md` / `PROJECT.md`
+- Flat auto-layout DSL with in-place replace. Selection, screenshot and design-context tools
+- Per-project sessions on disk, session list and resume
 
-## Phase 1: quality and editing
+## Phase 1: quality and editing ✅
 
-- Bind to the file's paint/text styles and variables instead of raw hex values
-- Insert component instances (`createInstance`) from the file's library
-- Images: `image` node type (Unsplash search or user-provided URLs)
-- Icon library lookup (Iconify / Lucide) instead of model-written SVG
-- Granular `patch` tool (change properties of existing nodes without re-rendering a subtree)
-- Render progressively while the tool input streams
-- Design variants: N options side by side
-- Few-shot reference frames ("save as example")
+- Color tokens (`$name`) bound to local variables and paint styles. Text styles on text nodes. Bindings survive round trips
+- Component instances with variant/text/boolean properties. Components listed by `get_design_context`
+- Icon nodes (Iconify, downloaded and cached by the companion)
+- Image nodes (https URLs fetched by the companion with an SSRF guard)
+- `update` tool for in-place property edits and deletions
+- `get_page_overview` tool
+- Variants guidance (separate renders placed side by side), wrap support, skill-aware prompting
 
-## Phase 2: Claude Code-style project tooling
+## Phase 2: Claude Code-style project tooling ✅
 
-- Skills: `SKILL.md` folders under `~/.9design/skills` and `projects/<id>/skills`, loaded on demand via a `load_skill` tool
-- Memory: `remember` tool writing to user/project memory files, with a review UI
-- `/init` to draft `PROJECT.md` from the file's pages, styles and components
-- `/compact` with summaries, and pruning of old screenshots from long sessions
-- Edit `PROJECT.md` / `INSTRUCTIONS.md` from the plugin
+- Skills: built-in (`mobile-app`, `landing-page`, `dashboard`, `forms`) plus user and project `SKILL.md` folders, loaded on demand with `load_skill`
+- Memory: `remember` tool and `/remember`, user and project scopes, shown in the system prompt and editable in the Project panel
+- `/init` drafts `PROJECT.md` from the file. `/compact` summarizes into a new session. `/clear`, `/help`
+- Project panel: brief, personal instructions, memories, skills
 
-## Phase 3: distribution
+## Phase 3: distribution (in progress)
 
-- Store the API key in the OS keychain
-- Packaged companion (single binary or npm `npx 9design`), autostart, tray icon
-- Signed and notarized macOS build, Windows build
-- Confirm Figma Community rules for localhost `networkAccess` and publish the plugin
-- Optional providers (OpenAI, Gemini) behind a provider interface
+- ✅ API key in the OS keychain, with automatic migration and file fallback
+- ✅ Bundled companion CLI (`dist/9design.mjs`) with `start`, `token`, `service install|uninstall` (macOS login item)
+- ✅ `networkAccess` limited to `localhost:7777`, with a reasoning for review
+- ⬜ Publish the companion to npm (`npx 9design`) and the plugin to Figma Community
+- ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
+- ⬜ Tray icon with status and quick actions
+
+## Next
+
+- **Progressive rendering:** draw nodes while the render input streams (parse `input_json_delta` incrementally on the companion and send partial node batches)
+- **Renderer tests:** a mocked `figma` global to unit-test `render`/`update`/`serialize`
+- **Token-aware spacing:** bind number variables (spacing, radius) to auto-layout fields
+- **Library components:** instances from enabled team libraries (`importComponentByKeyAsync`)
+- **Reference frames:** "save as example" to keep few-shot DSL samples per project
+- **Optional providers** (OpenAI, Gemini) behind a provider interface
+- **Smaller UI bundle:** `zod/mini` in the plugin UI (~460 KB today)
 
 ## Known limitations
 
-- No automated tests for the renderer. It needs a Figma environment (consider a mocked `figma` global).
-- The plugin UI bundle includes full Zod (~460 KB). Switch to `zod/mini` if size matters.
-- One running turn per plugin connection.
+- Only one running turn per plugin connection.
 - `fill` on the primary axis of a `hug` parent depends on Figma's resolution behaviour. Such cases surface as warnings.
+- Image fetching does not prevent DNS rebinding between the address check and the request.
+- `9design service install` run from `pnpm dev:companion` records the dev (tsx) command line. Run it from the built bundle instead.

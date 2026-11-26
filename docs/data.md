@@ -6,18 +6,27 @@
 
 ```
 ~/.9design/                         mode 0700
-├── config.json                     mode 0600: token, apiKey, model, effort, port
-├── INSTRUCTIONS.md                 optional: your preferences for every project (≈ ~/.claude/CLAUDE.md)
+├── config.json                     mode 0600: token, model, effort, port (+ apiKey only without a keychain)
+├── INSTRUCTIONS.md                 your preferences for every project   (≈ ~/.claude/CLAUDE.md)
+├── MEMORY.md                       what the agent remembered about you
+├── skills/<name>/SKILL.md          your skills, available in every project
+├── companion.log                   when installed as a login item
 └── projects/
     └── <projectId>/
-        ├── PROJECT.md              optional: brief for this Figma file
-        └── sessions/
-            └── <sessionId>.json    full API transcript + title + timestamps
+        ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
+        ├── MEMORY.md               decisions for this project
+        ├── skills/<name>/SKILL.md  project-only skills
+        └── sessions/<sessionId>.json   full API transcript + title + timestamps
 ```
 
-- Sessions are written atomically (temp file + rename).
-- Session files hold the verbatim transcript, including thinking blocks, so a resumed session continues exactly where it stopped.
-- Screenshots are part of tool results and are therefore stored in the session file. Long sessions with many screenshots can get large (see roadmap).
+- All of these are plain files. Edit them by hand, sync them, or put them in git.
+- Memory files are Markdown bullet lists (`- item (YYYY-MM-DD)`), capped at 100 entries each.
+- Skills follow the Claude Code shape: a folder with `SKILL.md` carrying frontmatter `name` (lowercase, dashes) and `description`. Precedence: built-in → user → project (same name overrides).
+- Sessions are written atomically (temp file + rename) and hold the verbatim transcript, thinking blocks included, so a resumed session continues exactly where it stopped. Screenshots are part of tool results, so image-heavy sessions get large. `/compact` starts a smaller one.
+
+## OS keychain
+
+The Anthropic API key is stored under service `9design`, account `anthropic-api-key` (macOS Keychain, Windows Credential Manager, Linux Secret Service). Keys saved by older versions in `config.json` move there automatically on start. Without a keychain (or with `NINEDESIGN_KEYCHAIN=off`) the key stays in `config.json` (mode `0600`).
 
 ## In the Figma file
 
@@ -30,9 +39,14 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 
 ## In Figma's client storage
 
-`figma.clientStorage` (per user, per machine) holds only the **pairing token**. It is never synced and never written to the file.
+`figma.clientStorage` (per user, per machine) holds only the **pairing token**.
 
-## Not stored anywhere by 9design
+## Network traffic
 
-- Your API key never leaves `config.json` except in requests to `api.anthropic.com`.
-- 9design runs no server and collects no telemetry.
+| Destination | When | What is sent |
+| --- | --- | --- |
+| `api.anthropic.com` | every model turn | prompts, canvas data, screenshots, with your key |
+| `api.iconify.design` | renders with icon nodes | icon names only |
+| image hosts (e.g. `picsum.photos`) | renders with image nodes | an HTTPS GET to the URL |
+
+9design runs no server and collects no telemetry.
