@@ -1,10 +1,12 @@
+import type { AssetMap } from "./constants";
+
 /**
  * WebSocket protocol between the Figma plugin UI and the local companion.
  * Plugin = client, companion = server on ws://localhost:<port>.
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export interface SessionSummary {
   id: string;
@@ -20,16 +22,23 @@ export interface Usage {
   cacheWriteTokens: number;
 }
 
-// ---------- plugin -> companion ----------
-export type ClientMessage =
-  | { type: "hello"; token: string; projectId: string; protocol: number }
-  | { type: "set_api_key"; key: string }
-  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext }
-  | { type: "tool_result"; callId: string; ok: true; result: unknown }
-  | { type: "tool_result"; callId: string; ok: false; error: string }
-  | { type: "abort" }
-  | { type: "list_sessions" }
-  | { type: "load_session"; sessionId: string };
+export type MemoryScope = "user" | "project";
+
+export interface SkillSummary {
+  name: string;
+  description: string;
+  source: "builtin" | "user" | "project";
+}
+
+/** Everything the "Project" panel shows: the Claude Code-style per-project files. */
+export interface Workspace {
+  projectId: string;
+  brief: string;
+  instructions: string;
+  memory: Record<MemoryScope, string[]>;
+  skills: SkillSummary[];
+  paths: { home: string; project: string };
+}
 
 export interface PromptContext {
   fileName: string;
@@ -37,17 +46,37 @@ export interface PromptContext {
   selection: { id: string; name: string; type: string }[];
 }
 
+// ---------- plugin -> companion ----------
+export type ClientMessage =
+  | { type: "hello"; token: string; projectId: string; protocol: number }
+  | { type: "set_api_key"; key: string }
+  /** Text starting with "/" is a command: /init, /compact, /remember <text>. */
+  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext }
+  | { type: "tool_result"; callId: string; ok: true; result: unknown }
+  | { type: "tool_result"; callId: string; ok: false; error: string }
+  | { type: "abort" }
+  | { type: "list_sessions" }
+  | { type: "load_session"; sessionId: string }
+  | { type: "get_workspace" }
+  | { type: "save_brief"; text: string }
+  | { type: "save_instructions"; text: string }
+  | { type: "delete_memory"; scope: MemoryScope; index: number };
+
 // ---------- companion -> plugin ----------
 export type ServerMessage =
   | { type: "hello_ok"; hasApiKey: boolean; model: string; protocol: number }
   | { type: "auth_error"; message: string }
-  | { type: "api_key_saved" }
+  | { type: "api_key_saved"; storage: "keychain" | "file" }
   | { type: "session"; session: SessionSummary }
   | { type: "sessions"; items: SessionSummary[] }
   | { type: "history"; sessionId: string; items: HistoryItem[] }
   | { type: "text_delta"; text: string }
-  | { type: "tool_call"; callId: string; name: string; input: unknown }
+  /** assets: icons/images the companion already downloaded for this call. */
+  | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap }
   | { type: "turn_end"; stopReason: string; usage: Usage }
+  | { type: "workspace"; workspace: Workspace }
+  /** Short, user-visible notification (e.g. "Remembered: …"). */
+  | { type: "notice"; text: string }
   | { type: "error"; message: string };
 
 /** Simplified transcript entry for displaying a past session in the UI. */
