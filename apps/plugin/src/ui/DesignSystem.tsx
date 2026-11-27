@@ -8,6 +8,7 @@ import {
   DEFAULT_DESIGN_SYSTEM,
   FONTS,
   ICON_LIBRARIES,
+  MOBILE_PLATFORMS,
   RADII,
   STYLE_PRESETS,
   contrastIssues,
@@ -235,6 +236,20 @@ export function DesignSystemPanel({ state, send, error, onClose }: { state: Desi
 
       <Section title="Icons">
         <Choices options={ICON_LIBRARIES.map((i) => [i.id, i.title] as const)} value={ds.icons} onChange={(v) => set("icons", v as DesignSystem["icons"])} />
+      </Section>
+
+      <Section title="App platforms">
+        <div className="flex flex-wrap gap-1.5">
+          {MOBILE_PLATFORMS.map((p) => {
+            const on = ds.platforms?.includes(p.id) ?? false;
+            return (
+              <Choice key={p.id} on={on} onClick={() => set("platforms", on ? (ds.platforms ?? []).filter((x) => x !== p.id) : [...(ds.platforms ?? []), p.id])} className="h-8 px-3">
+                {p.title}
+              </Choice>
+            );
+          })}
+        </div>
+        <p className="text-xs text-muted-foreground">Adds native components (navigation and tab bars, lists, buttons, switches) in your colors for app screens.</p>
       </Section>
 
       <Section title="Appearance">

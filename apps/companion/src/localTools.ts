@@ -417,6 +417,10 @@ export const LOCAL_TOOLS = {
       radius: z.number().min(0).max(1.5).optional().describe("rem, e.g. 0.625"),
       icons: z.enum(ICON_LIBRARIES.map((i) => i.id) as [string, ...string[]]).optional(),
       mode: z.enum(["light", "dark"]).optional(),
+      platforms: z
+        .array(z.enum(["ios", "android"]))
+        .optional()
+        .describe("Native app components to add (iOS, Material 3) when the product has iOS or Android apps"),
     }),
     async run(changes, ctx) {
       if (!ctx.setDesignSystem) throw new Error("Not available here.");

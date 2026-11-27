@@ -1,5 +1,6 @@
 import type { CreatedComponent, DesignSystem } from "@9design/shared";
 import type { InstanceInfo } from "../html/convert";
+import { mobileComponentsHtml, resolveMobile } from "./mobileKit";
 import { iconName } from "./system";
 
 /**
@@ -135,6 +136,7 @@ export function componentsHtml(ds: DesignSystem, style: string): string {
   ${section("Tooltip, Progress, Skeleton", feedback)}
   ${section("Toast", toasts)}
   ${section("Dialog", dialog)}
+  ${mobileComponentsHtml(ds, section)}
 </div>`;
 }
 
@@ -148,6 +150,8 @@ export function instanceResolver(components: CreatedComponent[]) {
   const byName = new Map(components.map((c) => [c.name, c]));
   return ({ classes, text, field }: InstanceInfo): { componentId: string; properties: Record<string, string | boolean> } | null => {
     const has = (c: string) => classes.includes(c);
+    const mobile = resolveMobile(byName, has, text);
+    if (mobile !== undefined) return mobile;
     /** `optional` props are set only when the component has them (sets made before they existed). */
     const make = (name: string, props: Record<string, string>, texts: Record<string, string> = {}, optional: Record<string, string> = {}) => {
       const c = byName.get(name);

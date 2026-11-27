@@ -13,6 +13,7 @@ import {
   resolveColors,
   type DesignSystem,
 } from "@9design/shared";
+import { componentsHtml, instanceResolver } from "../src/design/components";
 import { applyPayload, designCss, designSystemPrompt, htmlDesign, iconName, loadDesignSystem, radiusScale, saveDesignSystem, styleGuideHtml } from "../src/design/system";
 import { browserPool, findBrowser } from "../src/html/browser";
 import { convert } from "../src/html/convert";
@@ -129,6 +130,35 @@ describe("design system: choices and tokens", () => {
       expect(css, s.id).toContain(".ds-btn-outline");
       expect(css, s.id).toContain("--primary: #171717");
     }
+  });
+
+  it("adds native iOS and Material 3 components for the chosen app platforms", async () => {
+    const mobile = ds({ platforms: ["ios", "android"], brandColor: "#0A84FF" });
+    const css = await tailwindCss(
+      `<nav class="ios-tabbar"><a class="ios-tab ios-tab-active">Home</a></nav><button class="ios-btn ios-btn-tinted"></button><nav class="md-navbar"><a class="md-nav-item md-nav-item-active"><span class="md-nav-indicator"></span></a></nav><span class="md-switch md-switch-on"><span class="md-switch-thumb"></span></span>`,
+      [designCss(mobile)],
+    );
+    for (const c of [".ios-tabbar", ".ios-tab-active", ".ios-btn-tinted", ".md-navbar", ".md-nav-item-active .md-nav-indicator", ".md-switch-on .md-switch-thumb"]) expect(css).toContain(c);
+    expect(css.slice(css.indexOf(".ios-tabbar {"), css.indexOf(".ios-tabbar {") + 700)).toContain("padding-bottom: var(--safe-bottom)");
+    const prompt = designSystemPrompt(mobile);
+    expect(prompt).toContain('class="ios-navbar"');
+    expect(prompt).toContain('class="md-appbar"');
+    expect(designSystemPrompt(ds())).not.toContain("ios-navbar");
+    const sheet = componentsHtml(mobile, "vega");
+    for (const name of ["iOS Button", "iOS Switch", "iOS List row", "M3 Button", "M3 Chip", "M3 Switch", "M3 FAB"]) expect(sheet).toContain(`data-component="${name}"`);
+    expect(componentsHtml(ds(), "vega")).not.toContain("iOS Button");
+    expect(parseDesignSystem({ ...mobile, platforms: ["ios", "windows"] })?.platforms).toEqual(["ios"]);
+
+    const prop = (opts: string[]) => ({ type: "VARIANT", options: opts });
+    const resolve = instanceResolver([
+      { name: "iOS Button", id: "1:1", properties: { Style: prop(["Filled", "Tinted", "Gray", "Plain"]), "Label#1:0": { type: "TEXT" } } },
+      { name: "M3 Chip", id: "2:1", properties: { Selected: prop(["False", "True"]), "Label#2:0": { type: "TEXT" } } },
+      { name: "M3 Switch", id: "3:1", properties: { Selected: prop(["False", "True"]) } },
+    ] as any);
+    expect(resolve({ classes: ["ios-btn", "ios-btn-tinted"], text: "Next" } as any)).toEqual({ componentId: "1:1", properties: { Style: "Tinted", "Label#1:0": "Next" } });
+    expect(resolve({ classes: ["md-chip", "md-chip-selected"], text: "Open now" } as any)).toEqual({ componentId: "2:1", properties: { Selected: "True", "Label#2:0": "Open now" } });
+    expect(resolve({ classes: ["md-switch"], text: "" } as any)).toEqual({ componentId: "3:1", properties: { Selected: "False" } });
+    expect(resolve({ classes: ["ios-switch"], text: "" } as any)).toBeNull(); // no iOS Switch in the file
   });
 
   it("stores the design system per project", async () => {

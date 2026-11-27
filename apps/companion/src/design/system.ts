@@ -23,6 +23,7 @@ import { writePrivate } from "../config";
 import { projectDir } from "../sessions";
 import { instanceResolver } from "./components";
 import { KIT_REFERENCE, KITS, kitCss } from "./kit";
+import { mobileKitCss, mobileKitReference } from "./mobileKit";
 
 /**
  * A project's design system: stored in design-system.json, written into the
@@ -103,7 +104,8 @@ ${radii}
   body { @apply bg-background text-foreground font-sans; }
   h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading); }
 }
-${kitCss(ds.style)}`;
+${kitCss(ds.style)}
+${mobileKitCss()}`;
 }
 
 export interface TextStyleSpec {
@@ -286,7 +288,9 @@ With render_html (the theme and kit are preloaded):
 - Colors: only semantic classes: bg-background text-foreground, bg-card text-card-foreground, bg-primary text-primary-foreground, bg-secondary text-secondary-foreground, bg-muted text-muted-foreground, bg-accent text-accent-foreground, text-destructive, border-border, border-input, ring-ring, bg-chart-1…5, bg-sidebar…; opacity modifiers are fine (bg-primary/10). No palette colors (bg-blue-500) or hex, except inside imagery. They become variable-bound fills.
 - Radius: rounded-sm/md/lg/xl/2xl/3xl/4xl follow the theme radius. Type: font-sans, font-heading (h1–h6 use it), Tailwind sizes (text-4xl font-bold maps to Heading/H1, text-sm to Body/Small).
 - Components: use the kit classes, already styled for ${style.title}:
-${kit}
+${kit}${ds.platforms?.length ? `
+App screens use the native kit of their platform instead of the web controls (same theme colors):
+${mobileKitReference(ds)}` : ""}
 - Spacing follows the Tailwind scale only (gap-*, p-*, m-*, space-*: 1 = 4px, 2 = 8px, 3 = 12px, 4 = 16px, 6 = 24px, 8 = 32px, 12 = 48px, 16 = 64px, 24 = 96px); no arbitrary values like p-[18px]. Gaps and padding snap to the scale and bind to the file's spacing/* variables.
 ${components.length ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Plain kit markup becomes instances of them automatically (keep a button's or badge's content to its text label; icon buttons and composed alerts stay drawn).
 ` : ""}With render (DSL): use $tokens ($primary, $background, $muted-foreground, …), textStyle names, gap/padding on the Tailwind scale (4, 8, 12, 16, 24, 32, 48, 64…)${components.length ? `, and instance nodes of the components (ids: ${components.map((c) => `${c.name} ${c.id}`).join(", ")}; properties as listed by get_design_context)` : ""}.

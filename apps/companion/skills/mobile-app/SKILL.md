@@ -11,6 +11,14 @@ description: Native and mobile-web app screens for iOS, Android and iPad: device
 - One screen is one device tall. Longer content scrolls in the prototype, so keep writing it top to bottom. Tab bars, bottom action bars and FABs that stay put: `fixed` (they are lifted to the screen and fixed while scrolling). Pad the scrolling content (`pb-28`) so the last item clears them.
 - Inner scrolling regions: `overflow-y-auto` with a fixed height or `flex-1 min-h-0`. Carousels: `flex gap-3 overflow-x-auto` with fixed-width items (`w-64 shrink-0`), showing part of the next card.
 
+## Native kit
+When the design system lists iOS or Android components (`ios-*`, `md-*` classes), build app screens from them: navigation and tab bars, grouped lists, buttons, switches, segmented controls, chips, FABs, text fields and sheets. They follow the guidelines below, use the project's colors, and buttons, switches and chips become instances of the file's components. Without them, draw the same patterns with Tailwind.
+
+## Navigation in the prototype
+- Back buttons and close buttons: data-link="back".
+- Pickers, filters, share menus: plan them as pages with presentation "sheet" (they slide up over the screen); confirmations as "modal".
+- Tab bar items link to each tab's page; they switch in place. Other links push (iOS) or slide (Android) automatically.
+
 ## iOS (Apple Human Interface Guidelines)
 - Navigation bar: 44px tall under the status bar. Back is a chevron (`lucide:chevron-left`, 24) plus the previous title in the tint color; the title is centered, 17px semibold. Root screens use a large title (34px bold, left, `px-4 pb-2`) that sits under a compact bar.
 - Tab bar: 49px plus the home indicator area, 3–5 tabs, icon 24–28 over a 10px medium label, the active tab in the tint color, a hairline top border, translucent background (`bg-white/80 backdrop-blur`).

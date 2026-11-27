@@ -66,6 +66,13 @@ export const ICON_LIBRARIES = [
 ] as const;
 export type IconLibraryId = (typeof ICON_LIBRARIES)[number]["id"];
 
+/** App platforms whose native components the design system adds (besides the web kit). */
+export type MobilePlatform = "ios" | "android";
+export const MOBILE_PLATFORMS: { id: MobilePlatform; title: string }[] = [
+  { id: "ios", title: "iOS" },
+  { id: "android", title: "Android (Material 3)" },
+];
+
 export interface DesignSystem {
   version: 1;
   style: StyleId;
@@ -82,6 +89,8 @@ export interface DesignSystem {
   radius: number;
   icons: IconLibraryId;
   mode: "light" | "dark";
+  /** Native app components (iOS, Material 3) in the kit and the component sheet. */
+  platforms?: MobilePlatform[];
 }
 
 /** What the companion stores per project and reports to the plugin. */
@@ -234,6 +243,7 @@ export function parseDesignSystem(value: unknown): DesignSystem | null {
     radius: v.radius as number,
     icons: v.icons as IconLibraryId,
     mode: v.mode as "light" | "dark",
+    ...(Array.isArray(v.platforms) ? { platforms: MOBILE_PLATFORMS.map((p) => p.id).filter((id) => (v.platforms as unknown[]).includes(id)) } : {}),
   };
 }
 
