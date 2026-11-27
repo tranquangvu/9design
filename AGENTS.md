@@ -12,7 +12,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `dsl.ts`: **the contract.** DSL node schemas, `UpdateProps`, and the plugin tool input schemas (`TOOL_INPUTS`). The companion turns them into the tool JSON schemas sent to Claude. The plugin UI validates tool inputs with them. The renderer implements them.
   - `constants.ts`: Zod-free values (`HEX_COLOR`, asset types, `iconAssetKey`). **The only runtime import allowed from the Figma sandbox**, via `@9design/shared/constants`.
   - `protocol.ts`: WebSocket message types (plugin ⇄ companion) and `PROTOCOL_VERSION`.
-  - `design.ts`: design-system choices (style presets with preview metrics, fonts, radii, icon libraries), `resolveColors`, `parseDesignSystem`. `themes.ts`: shadcn theme colors as hex, **generated** by `scripts/gen-themes.ts` (do not edit by hand).
+  - `design.ts`: design-system choices (style presets with preview metrics, fonts, radii, icon libraries), `resolveColors` (base → brand color or accent → overrides), `brandColors`, `contrastIssues`, `parseDesignSystem`. `oklch.ts`: hex ⇄ OKLCH with gamut mapping, WCAG contrast. `themes.ts`: shadcn theme colors as hex, **generated** by `scripts/gen-themes.ts` (do not edit by hand).
 - `apps/companion/src/`
   - `tools.ts`: provider-neutral tool layer: descriptions, JSON schemas (`toolSpecs`), validated execution (`executeTool`).
   - `providers/`: `index.ts` (`Catalog`: status, model lists, key verification, default model; adapter and driver registries), `anthropic.ts`, `openai.ts` (OpenAI and OpenAI-compatible, Chat Completions), `gemini.ts` (Gen AI SDK). Every adapter runs the same loop: stream, validate and run tools, repeat.

@@ -57,6 +57,7 @@
 ## Design system setup ✅
 
 - Design panel modelled on shadcn/ui's project builder: 8 styles, 7 base colors, 17 accents, 26 fonts, 6 radii, 5 icon libraries, light/dark, live preview
+- Custom brand color (OKLCH-generated primary, foreground, ring, charts, sidebar for light and dark), per-token overrides, WCAG contrast warnings
 - Applying writes a `Theme` collection (Light/Dark color tokens, radius scale), text styles and a style guide page
 - render_html compiles against the project's theme and a `ds-*` component kit per style; converted colors and type bind to the variables and text styles
 - The system prompt carries the design system for every provider and for MCP clients
