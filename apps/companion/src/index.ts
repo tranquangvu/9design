@@ -1,7 +1,6 @@
 import { claudeMcpAddCommand } from "@9design/shared";
-import type { Engine } from "@9design/shared";
-import { claudeCodeStatus } from "./claudeCode";
-import { HOME, loadConfig, migrateApiKey, saveConfig } from "./config";
+import { HOME, loadConfig, migrateApiKey } from "./config";
+import { Catalog } from "./providers";
 import { log, startServer } from "./server";
 import { service } from "./service";
 
@@ -10,7 +9,8 @@ const HELP = `9design companion
 Usage:
   9design [start]                      Run the companion (default)
   9design token                        Print the pairing token
-  9design engine [api|claude-code]     Show or set who answers chats in the plugin
+  9design models                       List providers and models you can use
+  9design model [<provider> <model>]   Show or set the default model (e.g. "model openai gpt-5", "model claude-code opus")
   9design claude-code                  Print the command that registers 9design in a Claude Code terminal
   9design service install [--dry-run]  Start the companion at login (macOS)
   9design service uninstall            Remove the login item
@@ -28,10 +28,9 @@ switch (command) {
     server.on("listening", () => {
       log(`companion listening on ws://localhost:${config.port} (plugin) and http://localhost:${config.port}/mcp (Claude Code)`);
       log(`data dir: ${HOME}`);
-      log(`engine: ${config.engine ?? "auto"} · API model ${config.model} (effort ${config.effort})`);
-      void claudeCodeStatus().then((s) =>
-        log(`Claude Code: ${s.installed ? `${s.version}, ${s.loggedIn ? `signed in${s.plan ? ` (${s.plan})` : ""}` : "not signed in"}` : "not found"}`),
-      );
+      void new Catalog(config).list().then((providers) => {
+        for (const p of providers) log(`${p.label}: ${p.status}`);
+      });
       console.log(`\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`);
     });
     server.on("error", (err) => {
@@ -43,17 +42,26 @@ switch (command) {
   case "token":
     console.log(config.token);
     break;
-  case "engine": {
-    const value = args[0] as Engine | undefined;
-    if (value) {
-      if (value !== "api" && value !== "claude-code") {
-        console.error('Engine must be "api" or "claude-code".');
-        process.exit(1);
+  case "models": {
+    const catalog = new Catalog(config);
+    const providers = await catalog.list(true);
+    const def = catalog.defaultModel(providers);
+    for (const p of providers) {
+      console.log(`${p.id.padEnd(12)} ${p.label} — ${p.status}`);
+      for (const m of p.ready ? p.models.slice(0, 15) : []) {
+        const mark = def && def.provider === p.id && def.model === m.id ? "*" : " ";
+        console.log(`   ${mark} ${m.id}${m.note ? `  (${m.note})` : ""}`);
       }
-      config.engine = value;
-      await saveConfig(config);
     }
-    console.log(`engine: ${config.engine ?? "auto (API key if saved, otherwise Claude Code)"}`);
+    break;
+  }
+  case "model": {
+    const catalog = new Catalog(config);
+    if (args[0]) {
+      await catalog.setDefault({ provider: args[0] as never, model: args[1] ?? "default" });
+    }
+    const def = catalog.defaultModel(await catalog.list());
+    console.log(def ? `default model: ${def.provider} ${def.model}` : "no model set up yet (add a key in the plugin, or sign in to Claude Code / Codex)");
     break;
   }
   case "claude-code":

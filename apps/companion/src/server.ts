@@ -4,13 +4,16 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   PROTOCOL_VERSION,
-  type ClaudeCodeStatus,
+  isApiProvider,
+  type ApiProviderId,
   type ClientMessage,
-  type Engine,
+  type HistoryItem,
   type MemoryScope,
+  type ModelRef,
   type PromptContext,
   type ServerMessage,
   type ToolName,
@@ -18,13 +21,13 @@ import {
   type Usage,
   type Workspace,
 } from "@9design/shared";
-import { runTurn, summarizeSession, validateApiKey } from "./agent";
 import { resolveAssets } from "./assets";
-import { claudeCodeStatus, findClaude, mcpConfigJson, runClaudeTurn } from "./claudeCode";
-import { HOME, readOptional, resolveApiKey, saveConfig, storeApiKey, writePrivate, type Config } from "./config";
+import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
 import { DEFAULT_LOCAL_TOOLS, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
-import { buildClaudeCodeSystem, buildSystem, COMPACT_REQUEST, formatUserMessage, INIT_PROMPT } from "./prompt";
+import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
+import { API_ADAPTERS, CLI_DRIVERS, Catalog, providerLabel } from "./providers";
+import type { TurnResult } from "./providers/types";
 import {
   createSession,
   isSafeId,
@@ -32,12 +35,15 @@ import {
   loadSession,
   projectDir,
   saveSession,
-  sessionEngine,
-  sessionHistory,
+  summary,
+  threadFor,
+  threadRecap,
   type Session,
+  type Thread,
 } from "./sessions";
 import { handleMcpRequest, PluginHub } from "./mcp";
 import { loadSkills } from "./skills";
+import { toolSpecs } from "./tools";
 
 const AUTH_TIMEOUT_MS = 10_000;
 const TOOL_TIMEOUT_MS = 120_000;
@@ -51,7 +57,8 @@ const MAX_DOC_CHARS = 50_000;
  */
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
-export const COMMANDS_HELP = "/init (write the project brief), /compact (summarize into a new session), /remember <text>, /clear, /help";
+export const COMMANDS_HELP = "/init (write the project brief), /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+const COMPACT_KEEP = 40;
 
 /**
  * One port, two endpoints:
@@ -60,6 +67,7 @@ export const COMMANDS_HELP = "/init (write the project brief), /compact (summari
  */
 export function startServer(config: Config): Server {
   const hub = new PluginHub();
+  const catalog = new Catalog(config);
   const http = createServer();
   const port = () => (http.address() as AddressInfo | null)?.port ?? config.port;
   http.on("request", (req, res) => {
@@ -71,7 +79,7 @@ export function startServer(config: Config): Server {
     maxPayload: MAX_PAYLOAD,
     verifyClient: ({ origin }: { origin?: string }) => ALLOWED_ORIGINS.has(origin),
   });
-  wss.on("connection", (ws) => new Connection(ws, config, hub, port));
+  wss.on("connection", (ws) => new Connection(ws, config, hub, catalog, port));
   http.listen(config.port, "127.0.0.1");
   return http;
 }
@@ -99,6 +107,7 @@ export class Connection {
     private ws: WebSocket,
     private config: Config,
     private hub: PluginHub,
+    private catalog: Catalog,
     private port: () => number,
   ) {
     const authTimer = setTimeout(() => !this.authed && ws.close(4001, "auth timeout"), AUTH_TIMEOUT_MS);
@@ -132,11 +141,20 @@ export class Connection {
 
     switch (msg.type) {
       case "set_api_key":
-        return this.setApiKey(msg.key);
+        return this.setApiKey(msg.provider, msg.key, msg.baseUrl);
+      case "remove_api_key":
+        if (!isApiProvider(msg.provider)) throw new Error("Unknown provider");
+        await this.catalog.removeKey(msg.provider);
+        return this.sendProviders();
+      case "set_default_model":
+        await this.catalog.setDefault(msg.model);
+        return this.sendProviders();
+      case "refresh_providers":
+        return this.sendProviders(true);
       case "prompt":
         this.context = msg.context;
         this.hub.touch(this);
-        return this.send(await this.prompt(msg.sessionId, msg.text, msg.context));
+        return this.send(await this.prompt(msg.sessionId, msg.text, msg.context, msg.model ?? null));
       case "focus":
         this.context = msg.context;
         return this.hub.touch(this);
@@ -156,7 +174,7 @@ export class Connection {
         const s = await loadSession(this.projectId, msg.sessionId);
         if (!s) return this.send({ type: "error", message: "Session not found" });
         this.send({ type: "session", session: summary(s) });
-        return this.send({ type: "history", sessionId: s.id, items: sessionHistory(s) });
+        return this.send({ type: "history", sessionId: s.id, items: s.log });
       }
       case "get_workspace":
         return this.sendWorkspace();
@@ -169,10 +187,6 @@ export class Connection {
       case "delete_memory":
         await deleteMemory(checkScope(msg.scope), this.projectId, msg.index);
         return this.sendWorkspace();
-      case "set_engine":
-        return this.setEngine(msg.engine);
-      case "check_claude_code":
-        return this.sendEngine(true);
     }
   }
 
@@ -195,55 +209,53 @@ export class Connection {
     }
     this.authed = true;
     this.projectId = projectId;
-    const { engine, hasApiKey, claudeCode } = await this.engineState();
+    const providers = await this.catalog.list();
     this.hub.add(this);
     this.send({
       type: "hello_ok",
-      hasApiKey,
-      model: this.config.model,
       protocol: PROTOCOL_VERSION,
       mcpUrl: `http://localhost:${this.port()}/mcp`,
-      engine,
-      claudeCode,
+      providers,
+      defaultModel: this.catalog.defaultModel(providers),
     });
     log(`plugin connected (project ${projectId})`);
   }
 
-  private async setApiKey(key: string) {
-    const trimmed = key.trim();
+  private async setApiKey(provider: ApiProviderId, key: string, baseUrl?: string) {
+    if (!isApiProvider(provider)) throw new Error("Unknown provider");
+    let storage: "keychain" | "file";
     try {
-      await validateApiKey(trimmed, this.config.model);
+      storage = await this.catalog.saveKey(provider, key, baseUrl);
     } catch (err) {
-      const message =
-        err instanceof Anthropic.AuthenticationError ? "That API key was rejected by Anthropic." : `Could not verify key: ${errorMessage(err)}`;
+      const rejected = err instanceof Anthropic.AuthenticationError || err instanceof OpenAI.AuthenticationError || /\b(401|403)\b|API key not valid|invalid api key/i.test(errorMessage(err));
+      const message = rejected ? `That key was rejected by ${providerLabel(provider)}.` : `Could not verify: ${errorMessage(err)}`;
       return this.send({ type: "error", message });
     }
-    const storage = await storeApiKey(this.config, trimmed);
-    if (this.config.engine !== "api") {
-      // Saving a key is an explicit choice of the built-in agent.
-      this.config.engine = "api";
-      await saveConfig(this.config);
-    }
-    this.send({ type: "api_key_saved", storage });
-    await this.sendEngine(false);
-    log(`API key saved (${storage})`);
+    this.send({ type: "api_key_saved", provider, storage });
+    log(`${provider} key saved (${storage})`);
+    await this.sendProviders();
+  }
+
+  private async sendProviders(force = false) {
+    const providers = await this.catalog.list(force);
+    this.send({ type: "providers", providers, defaultModel: this.catalog.defaultModel(providers) });
   }
 
   // ---------- prompts and commands ----------
 
-  private async prompt(sessionId: string | null, text: string, context: PromptContext): Promise<TurnEnd> {
+  private async prompt(sessionId: string | null, text: string, context: PromptContext, model: ModelRef | null): Promise<TurnEnd> {
     if (this.turn) {
       this.send({ type: "error", message: "A turn is already running" });
       return endWith("busy");
     }
     const trimmed = text.trim();
-    if (!trimmed.startsWith("/")) return this.modelTurn(sessionId, trimmed, trimmed, context, DEFAULT_LOCAL_TOOLS);
+    if (!trimmed.startsWith("/")) return this.modelTurn(sessionId, trimmed, trimmed, context, DEFAULT_LOCAL_TOOLS, model);
 
     const command = trimmed.split(/\s+/, 1)[0]!.toLowerCase();
     const arg = trimmed.slice(command.length).trim();
     switch (command) {
       case "/init":
-        return this.modelTurn(sessionId, "/init", INIT_PROMPT, context, [...DEFAULT_LOCAL_TOOLS, "write_project_brief"]);
+        return this.modelTurn(sessionId, "/init", INIT_PROMPT, context, [...DEFAULT_LOCAL_TOOLS, "write_project_brief"], model);
       case "/compact":
         return this.compact(sessionId);
       case "/remember": {
@@ -262,220 +274,168 @@ export class Connection {
     }
   }
 
+  /** One prompt on the chosen model. Every prompt may use another model; sessions keep one thread per model. */
   private async modelTurn(
     sessionId: string | null,
-    title: string,
+    displayText: string,
     modelText: string,
     context: PromptContext,
     localTools: LocalToolName[],
+    requested: ModelRef | null,
   ): Promise<TurnEnd> {
-    const { engine, hasApiKey, claudeCode } = await this.engineState();
-    const notReady = engine === "api" ? (hasApiKey ? "" : "No API key configured") : claudeCodeProblem(claudeCode);
-    if (notReady) {
-      this.send({ type: "error", message: notReady });
+    const ref = requested ?? this.catalog.defaultModel(await this.catalog.list());
+    if (!ref) {
+      this.send({ type: "error", message: "No model is set up yet. Add an API key or sign in to Claude Code or Codex (Project → Models)." });
+      return endWith("error");
+    }
+    try {
+      this.catalog.checkRef(ref);
+    } catch (err) {
+      this.send({ type: "error", message: errorMessage(err) });
+      return endWith("error");
+    }
+    const problem = await this.catalog.problem(ref.provider);
+    if (problem) {
+      this.send({ type: "error", message: problem });
       return endWith("error");
     }
 
     let session = sessionId ? await loadSession(this.projectId, sessionId) : null;
-    if (session && sessionEngine(session) !== engine) {
-      this.send({ type: "notice", text: `That chat used ${ENGINE_LABEL[sessionEngine(session)]}. Started a new one with ${ENGINE_LABEL[engine]}.` });
-      session = null;
-    }
-    if (!session) session = createSession(this.projectId, title, engine);
+    if (!session) session = createSession(this.projectId, displayText);
     this.send({ type: "session", session: summary(session) });
+
+    const thread = threadFor(session, ref);
+    const userText = [threadRecap(session, thread), formatUserMessage(modelText, context)].filter(Boolean).join("\n\n");
+    const recorder = new Recorder(session.log, modelLabel(ref));
+    session.log.push({ role: "user", text: displayText });
 
     const turn = new AbortController();
     this.turn = turn;
     let end = endWith("error");
     try {
-      const result =
-        engine === "api"
-          ? await this.apiTurn(session, modelText, context, localTools, turn.signal)
-          : await this.claudeCodeTurn(session, title, modelText, context, localTools, turn.signal);
+      const result = isApiProvider(ref.provider)
+        ? await this.apiTurn(ref.provider, thread, userText, localTools, recorder, turn.signal)
+        : await this.cliTurn(thread, userText, localTools, recorder, turn.signal);
       if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
       else if (result.stopReason === "max_steps") this.send({ type: "error", message: "Stopped after the maximum number of steps." });
-      end = endWith(result.stopReason, result.usage);
-      log(`${engine} turn ${result.stopReason}: in ${result.usage.inputTokens}, cached ${result.usage.cacheReadTokens}, out ${result.usage.outputTokens}`);
+      else if (result.stopReason === "max_tokens") this.send({ type: "error", message: "The reply hit the model's output limit." });
+      end = { ...endWith(result.stopReason, result.usage), model: ref };
+      log(`${ref.provider}/${ref.model} ${result.stopReason}: in ${result.usage.inputTokens}, cached ${result.usage.cacheReadTokens}, out ${result.usage.outputTokens}`);
     } catch (err) {
       this.send({ type: "error", message: errorMessage(err) });
     } finally {
       this.turn = null;
       this.rejectPending("Turn ended", "agent");
+      thread.logIndex = session.log.length;
+      session.lastModel = ref;
       // Persist before announcing the end so an immediate load_session sees this turn.
       await saveSession(session);
     }
     return end;
   }
 
-  /** Built-in agent loop with the user's API key. */
-  private async apiTurn(session: Session, modelText: string, context: PromptContext, localTools: LocalToolName[], signal: AbortSignal) {
-    const apiKey = await resolveApiKey(this.config);
-    if (!apiKey) throw new Error("No API key configured");
-    return runTurn({
-      apiKey,
-      config: this.config,
-      session,
-      system: await buildSystem(this.projectId),
-      localTools,
-      localContext: {
-        projectId: this.projectId,
-        notify: (text) => this.send({ type: "notice", text }),
-        workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
-      },
-      userText: formatUserMessage(modelText, context),
-      signal,
-      io: {
-        sendText: (delta) => this.send({ type: "text_delta", text: delta }),
+  private async apiTurn(
+    provider: ApiProviderId,
+    thread: Thread,
+    userText: string,
+    localTools: LocalToolName[],
+    recorder: Recorder,
+    signal: AbortSignal,
+  ): Promise<TurnResult> {
+    return API_ADAPTERS[provider]({
+      apiKey: (await resolveKey(this.config, provider)) ?? "",
+      ...(provider === "compatible" && this.config.compatibleBaseUrl ? { baseUrl: this.config.compatibleBaseUrl } : {}),
+      model: thread.model,
+      effort: this.config.effort,
+      system: await systemParts(this.projectId),
+      messages: thread.messages,
+      userText,
+      tools: toolSpecs(localTools),
+      toolContext: {
         callTool: (name, input) => this.callTool(name, input, "agent"),
+        local: this.localContext(),
+        allowedLocal: localTools,
+        signal,
+        onTool: (name) => recorder.tool(name),
       },
+      sendText: (delta) => {
+        this.send({ type: "text_delta", text: delta });
+        recorder.text(delta);
+      },
+      signal,
     });
   }
 
   /**
-   * The user's own Claude Code, run headless for this one turn. It reaches the
-   * canvas through our MCP endpoint with a token that only works for this turn
-   * and only routes to this plugin.
+   * An agent CLI the user signed in to (Claude Code, Codex, Gemini CLI), run
+   * headless for this one turn. It reaches the canvas through our MCP endpoint
+   * with a token that only works for this turn and only routes to this plugin.
    */
-  private async claudeCodeTurn(
-    session: Session,
-    displayText: string,
-    modelText: string,
-    context: PromptContext,
-    localTools: LocalToolName[],
-    signal: AbortSignal,
-  ) {
-    const turnToken = randomBytes(24).toString("base64url");
-    const files = await this.claudeRunFiles(turnToken);
-    this.hub.bindTurn(turnToken, { connection: this, localTools });
-    session.history ??= [];
-    session.history.push({ role: "user", text: displayText });
-    let prompt = formatUserMessage(modelText, context);
-    if (session.preamble && !session.claudeStarted) prompt = `${previousSummary(session.preamble)}\n\n${prompt}`;
+  private async cliTurn(thread: Thread, userText: string, localTools: LocalToolName[], recorder: Recorder, signal: AbortSignal): Promise<TurnResult> {
+    if (isApiProvider(thread.provider)) throw new Error("not a CLI provider");
+    const driver = CLI_DRIVERS[thread.provider];
+    const { bin } = await this.catalog.cliState(thread.provider);
+    if (!bin) throw new Error(`${driver.label} is not installed.`);
+    const cwd = projectDir(this.projectId);
+    await mkdir(cwd, { recursive: true, mode: 0o700 });
+    const runDir = join(HOME, "run", randomUUID());
+    await mkdir(runDir, { recursive: true, mode: 0o700 });
+    const token = randomBytes(24).toString("base64url");
+    this.hub.bindTurn(token, { connection: this, localTools, onTool: (name) => recorder.tool(name) });
     try {
-      const r = await runClaudeTurn({
-        bin: files.bin,
-        cwd: files.cwd,
-        mcpConfigPath: files.mcp,
-        systemPromptPath: files.system,
-        sessionId: session.id,
-        resume: !!session.claudeStarted,
-        prompt,
-        model: this.config.claudeCodeModel,
+      const r = await driver.run(bin, {
+        cwd,
+        runDir,
+        systemPrompt: await buildCliSystem(this.projectId),
+        mcp: { url: `http://127.0.0.1:${this.port()}/mcp`, token },
+        ...(thread.cliSessionId ? { resumeId: thread.cliSessionId } : {}),
+        ...(thread.model !== "default" ? { model: thread.model } : {}),
+        prompt: userText,
         signal,
-        onText: (delta) => this.send({ type: "text_delta", text: delta }),
+        onText: (delta) => {
+          this.send({ type: "text_delta", text: delta });
+          recorder.text(delta);
+        },
       });
-      if (r.started) session.claudeStarted = true;
-      session.history.push(...r.history);
+      if (r.sessionId) thread.cliSessionId = r.sessionId;
       if (r.error) this.send({ type: "error", message: r.error });
       return { stopReason: r.stopReason, usage: r.usage };
     } finally {
-      this.hub.unbindTurn(turnToken);
-      await files.cleanup();
+      this.hub.unbindTurn(token);
+      await rm(runDir, { recursive: true, force: true });
     }
   }
 
-  /** Per-turn files for Claude Code: MCP config (holds the turn token) and the system prompt. Both 0600, removed afterwards. */
-  private async claudeRunFiles(turnToken: string | null) {
-    const bin = await findClaude();
-    if (!bin) throw new Error(claudeCodeProblem({ installed: false, loggedIn: false }));
-    const cwd = projectDir(this.projectId);
-    await mkdir(cwd, { recursive: true, mode: 0o700 });
-    const base = join(HOME, "run", randomUUID());
-    const system = `${base}.system.md`;
-    await writePrivate(system, await buildClaudeCodeSystem(this.projectId));
-    let mcp: string | undefined;
-    if (turnToken) {
-      mcp = `${base}.mcp.json`;
-      await writePrivate(mcp, mcpConfigJson(`http://127.0.0.1:${this.port()}/mcp`, turnToken));
-    }
-    const cleanup = async () => {
-      await Promise.all([system, mcp].filter((f): f is string => !!f).map((f) => rm(f, { force: true })));
-    };
-    return { bin, cwd, system, mcp, cleanup };
-  }
-
-  /** /compact: summarize the session into a new one (the old session is not rewritten). */
+  /**
+   * /compact: start a new session that carries the conversation text over
+   * (user and assistant messages, no tool payloads or screenshots). Works the
+   * same for every model, without a model call; the first prompt in the new
+   * session gets it as a recap.
+   */
   private async compact(sessionId: string | null): Promise<TurnEnd> {
     const old = sessionId ? await loadSession(this.projectId, sessionId) : null;
-    const engine = old ? sessionEngine(old) : "api";
-    const empty = !old || (engine === "api" ? old.messages.length < 2 : !old.claudeStarted);
-    if (!old || empty) {
+    const carried = (old?.log ?? []).filter((i) => i.role !== "tool").slice(-COMPACT_KEEP);
+    if (!old || carried.length < 2) {
       this.send({ type: "error", message: "Nothing to compact yet." });
       return endWith("error");
     }
-    this.turn = new AbortController();
-    try {
-      const summaryText = engine === "api" ? await this.apiSummary(old) : await this.claudeCodeSummary(old, this.turn.signal);
-      const next: Session = createSession(this.projectId, `${old.title} (continued)`, engine);
-      if (engine === "api") {
-        next.messages.push({ role: "user", content: previousSummary(summaryText) });
-      } else {
-        next.preamble = summaryText;
-        next.history = [{ role: "assistant", text: `Summary of the previous session:\n\n${summaryText}` }];
-      }
-      await saveSession(next);
-      this.send({ type: "session", session: summary(next) });
-      this.send({ type: "history", sessionId: next.id, items: [{ role: "assistant", text: `Summary of the previous session:\n\n${summaryText}` }] });
-      this.send({ type: "sessions", items: await listSessions(this.projectId) });
-      return endWith("command");
-    } catch (err) {
-      this.send({ type: "error", message: errorMessage(err) });
-      return endWith("error");
-    } finally {
-      this.turn = null;
-    }
+    const next: Session = createSession(this.projectId, `${old.title} (continued)`);
+    next.log = carried;
+    if (old.lastModel) next.lastModel = old.lastModel;
+    await saveSession(next);
+    this.send({ type: "session", session: summary(next) });
+    this.send({ type: "history", sessionId: next.id, items: next.log });
+    this.send({ type: "sessions", items: await listSessions(this.projectId) });
+    this.send({ type: "notice", text: "Started a fresh session with the conversation carried over (tool data dropped)." });
+    return endWith("command");
   }
 
-  private async apiSummary(old: Session): Promise<string> {
-    const apiKey = await resolveApiKey(this.config);
-    if (!apiKey) throw new Error("No API key configured");
-    return summarizeSession(apiKey, this.config, old.messages);
-  }
-
-  /** Ask Claude Code itself (resuming the session, no tools) for the summary. */
-  private async claudeCodeSummary(old: Session, signal: AbortSignal): Promise<string> {
-    const files = await this.claudeRunFiles(null);
-    try {
-      const r = await runClaudeTurn({
-        bin: files.bin,
-        cwd: files.cwd,
-        systemPromptPath: files.system,
-        sessionId: old.id,
-        resume: true,
-        prompt: COMPACT_REQUEST,
-        model: this.config.claudeCodeModel,
-        signal,
-        onText: () => {},
-      });
-      if (r.error) throw new Error(r.error);
-      if (!r.text.trim()) throw new Error("Claude Code returned an empty summary.");
-      return r.text.trim();
-    } finally {
-      await files.cleanup();
-    }
-  }
-
-  // ---------- engine ----------
-
-  private async engineState(force = false) {
-    const [claudeCode, apiKey] = await Promise.all([claudeCodeStatus(force), resolveApiKey(this.config)]);
-    const hasApiKey = !!apiKey;
-    const engine: Engine =
-      this.config.engine ?? (hasApiKey ? "api" : claudeCode.installed && claudeCode.loggedIn ? "claude-code" : "api");
-    return { engine, hasApiKey, claudeCode };
-  }
-
-  private async setEngine(engine: Engine) {
-    if (engine !== "api" && engine !== "claude-code") throw new Error("Invalid engine");
-    this.config.engine = engine;
-    await saveConfig(this.config);
-    log(`engine: ${engine}`);
-    return this.sendEngine(true);
-  }
-
-  private async sendEngine(force: boolean) {
-    const { engine, claudeCode } = await this.engineState(force);
-    this.send({ type: "engine", engine, claudeCode });
+  private localContext() {
+    return {
+      projectId: this.projectId,
+      notify: (text: string) => this.send({ type: "notice", text }),
+      workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
+    };
   }
 
   // ---------- canvas tools ----------
@@ -530,28 +490,39 @@ export class Connection {
   }
 }
 
-const summary = (s: Session) => ({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, engine: sessionEngine(s) });
-const previousSummary = (text: string) =>
-  `<previous_session_summary>\n${text}\n</previous_session_summary>\n\nThis session continues the work summarized above.`;
-
-const ENGINE_LABEL: Record<Engine, string> = { api: "your API key", "claude-code": "Claude Code" };
-
-/** Why the claude-code engine can't run right now, or "" if it can. */
-function claudeCodeProblem(s: ClaudeCodeStatus): string {
-  if (!s.installed) return "Claude Code is not installed. Install it (https://claude.com/claude-code), sign in, then press Check again.";
-  if (!s.loggedIn) return s.error ?? "Claude Code is not signed in. Run `claude` in a terminal and use /login, then press Check again.";
-  return "";
-}
 const clipDoc = (text: string) => (text.trim() ? text.trim().slice(0, MAX_DOC_CHARS) + "\n" : "");
+
+const modelLabel = (ref: ModelRef) => (ref.model === "default" ? providerLabel(ref.provider) : `${ref.model}`);
+
+/** Writes the assistant side of a turn into the session log as it streams. */
+class Recorder {
+  private current: Extract<HistoryItem, { role: "assistant" }> | null = null;
+  constructor(
+    private log: HistoryItem[],
+    private model: string,
+  ) {}
+  text(delta: string) {
+    if (!this.current) {
+      this.current = { role: "assistant", text: "", model: this.model };
+      this.log.push(this.current);
+    }
+    this.current.text += delta;
+  }
+  tool(name: string) {
+    this.current = null;
+    this.log.push({ role: "tool", name });
+  }
+}
 
 function checkScope(scope: MemoryScope): MemoryScope {
   if (scope !== "user" && scope !== "project") throw new Error("Invalid memory scope");
   return scope;
 }
 
-/** Error text for the UI. Never includes request headers, so the key cannot leak. */
+/** Error text for the UI. Never includes request headers, so keys cannot leak. */
 function errorMessage(err: unknown): string {
   if (err instanceof Anthropic.APIError) return `Anthropic API error ${err.status ?? ""}: ${err.message}`;
+  if (err instanceof OpenAI.APIError) return `API error ${err.status ?? ""}: ${err.message}`;
   return err instanceof Error ? err.message : String(err);
 }
 

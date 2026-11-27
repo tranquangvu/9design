@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import type { BetaTextBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { PromptContext } from "@9design/shared";
 import { HOME, readOptional } from "./config";
 import { readMemory } from "./memory";
@@ -97,29 +96,22 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
   return sections;
 }
 
-/**
- * System blocks: [base prompt] [workspace: instructions, brief, memory, skills].
- * Two cache breakpoints, so editing memory or the brief keeps the base cached.
- */
-export async function buildSystem(projectId: string): Promise<BetaTextBlockParam[]> {
-  const sections = await workspaceSections(projectId);
-  const blocks: BetaTextBlockParam[] = [{ type: "text", text: BASE_SYSTEM, cache_control: { type: "ephemeral" } }];
-  if (sections.length) blocks.push({ type: "text", text: sections.join("\n\n"), cache_control: { type: "ephemeral" } });
-  return blocks;
+/** System prompt for API providers: stable base + workspace block (adapters cache what they can). */
+export async function systemParts(projectId: string): Promise<{ base: string; workspace: string }> {
+  return { base: BASE_SYSTEM, workspace: (await workspaceSections(projectId)).join("\n\n") };
 }
 
 /**
- * System prompt for the claude-code engine (replaces Claude Code's default
- * coding prompt via --system-prompt-file). Claude Code records it with the
- * session, so workspace changes apply to new sessions.
+ * System prompt for CLI providers (replaces the CLI's coding prompt). CLIs
+ * record it with their session, so workspace changes apply to new sessions.
  */
-export async function buildClaudeCodeSystem(projectId: string): Promise<string> {
+export async function buildCliSystem(projectId: string): Promise<string> {
   const sections = await workspaceSections(projectId);
-  return [BASE_SYSTEM, CLAUDE_CODE_NOTE, ...sections].join("\n\n") + "\n";
+  return [BASE_SYSTEM, CLI_NOTE, ...sections].join("\n\n") + "\n";
 }
 
-const CLAUDE_CODE_NOTE = `# Tools in this session
-The 9design tools appear with an mcp__9design__ prefix (mcp__9design__render, mcp__9design__screenshot, …). They are the only tools you have.`;
+const CLI_NOTE = `# Tools in this session
+The 9design tools may appear with a prefix (mcp__9design__render, 9design.render, …). They are the only tools you have: do not try to run shell commands or edit files.`;
 
 /** Volatile per-turn context goes in the user message, after the cached prefix. */
 export function formatUserMessage(text: string, ctx: PromptContext): string {
@@ -137,10 +129,3 @@ export const INIT_PROMPT = `Set up this project: write its PROJECT.md brief.
 4. Reply with a two-sentence summary and ask the user to correct any assumptions.
 
 Do not create or modify anything on the canvas.`;
-
-export const COMPACT_SYSTEM = `You summarize a design session between a user and 9design (an AI that designs on a Figma canvas) so the work can continue in a fresh session.
-Write a compact Markdown summary with: the goal, what was designed (frame names and Figma node ids when known), decisions and user preferences expressed, open issues and the next step the user expects. Max 300 words. Output only the summary.`;
-
-/** /compact for claude-code sessions: asked inside the session itself, with no tools available. */
-export const COMPACT_REQUEST = `Summarize our session so far so the work can continue in a fresh session. Do not call any tools.
-Write a compact Markdown summary with: the goal, what was designed (frame names and Figma node ids when known), decisions and user preferences expressed, open issues and the next step the user expects. Max 300 words. Output only the summary.`;

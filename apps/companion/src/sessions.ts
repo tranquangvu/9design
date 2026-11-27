@@ -2,30 +2,40 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import type { Engine, HistoryItem, SessionSummary } from "@9design/shared";
+import { isApiProvider, type HistoryItem, type ModelRef, type ProviderId, type SessionSummary } from "@9design/shared";
 import { HOME } from "./config";
 
 /**
  * Sessions live at ~/.9design/projects/<projectId>/sessions/<sessionId>.json
  * (mirrors how Claude Code keeps per-project sessions under ~/.claude/projects).
+ *
+ * A session can mix models: every prompt may pick another one.
+ *  - `log` is the provider-neutral conversation (what the chat shows).
+ *  - `threads` hold each model's native state: the verbatim API transcript
+ *    for API providers (append-only, keeps caching and reasoning valid), or
+ *    the CLI's own session id. One thread per provider+model for APIs and per
+ *    CLI (CLIs can switch models inside their own session).
+ *  - When a thread missed turns that other models answered, the next prompt
+ *    carries a recap of those turns (`threadRecap`).
  */
+
+export interface Thread {
+  provider: ProviderId;
+  model: string;
+  /** API providers: native transcript. */
+  messages: unknown[];
+  /** CLI providers: the CLI's session/thread id. */
+  cliSessionId?: string;
+  /** How much of `log` this thread has seen. */
+  logIndex: number;
+}
 
 export interface Session extends SessionSummary {
   projectId: string;
-  /** "api" sessions (default for older files): full API transcript, appended verbatim (thinking blocks included). */
-  messages: BetaMessageParam[];
-  /**
-   * "claude-code" sessions: the transcript lives in Claude Code's own session
-   * store (same id). We keep only what the chat UI shows.
-   */
-  history?: HistoryItem[];
-  /** Claude Code confirmed the session exists, so later turns use --resume. */
-  claudeStarted?: boolean;
-  /** Summary from /compact, sent ahead of the first prompt of a claude-code session. */
-  preamble?: string;
+  log: HistoryItem[];
+  threads: Record<string, Thread>;
+  version: 2;
 }
-
-export const sessionEngine = (s: Session): Engine => s.engine ?? "api";
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isSafeId = (id: string) => SAFE_ID.test(id);
@@ -36,18 +46,44 @@ export const projectDir = (projectId: string) => {
 };
 const sessionsDir = (projectId: string) => join(projectDir(projectId), "sessions");
 
-export function createSession(projectId: string, firstPrompt: string, engine: Engine = "api"): Session {
+export function createSession(projectId: string, firstPrompt: string): Session {
   const now = new Date().toISOString();
   const title = firstPrompt.replace(/\s+/g, " ").trim().slice(0, 60) || "Untitled";
-  const session: Session = { id: randomUUID(), projectId, title, createdAt: now, updatedAt: now, engine, messages: [] };
-  if (engine === "claude-code") session.history = [];
-  return session;
+  return { id: randomUUID(), projectId, title, createdAt: now, updatedAt: now, log: [], threads: {}, version: 2 };
+}
+
+export const threadKey = (ref: ModelRef) => (isApiProvider(ref.provider) ? `${ref.provider}:${ref.model}` : ref.provider);
+
+/** The thread for a model, created on first use. */
+export function threadFor(session: Session, ref: ModelRef): Thread {
+  const key = threadKey(ref);
+  const thread = (session.threads[key] ??= { provider: ref.provider, model: ref.model, messages: [], logIndex: 0 });
+  thread.model = ref.model; // CLI threads follow the latest model choice
+  return thread;
+}
+
+const RECAP_CHARS = 12_000;
+
+/**
+ * Turns this thread has not seen (answered by other models, or carried over
+ * by /compact), as text for the next prompt. Tool payloads are not included:
+ * the canvas holds the result, and the model can re-read it with tools.
+ */
+export function threadRecap(session: Session, thread: Thread): string {
+  const missed = session.log.slice(thread.logIndex);
+  if (!missed.length) return "";
+  const lines = missed.map((item) =>
+    item.role === "user" ? `User: ${item.text}` : item.role === "assistant" ? `Assistant${item.model ? ` (${item.model})` : ""}: ${item.text}` : `[tool: ${item.name}]`,
+  );
+  let text = lines.join("\n");
+  if (text.length > RECAP_CHARS) text = `…\n${text.slice(-RECAP_CHARS)}`;
+  return `<conversation_so_far>\nEarlier in this session (possibly with other models). The canvas reflects the result; re-read it with tools when needed.\n${text}\n</conversation_so_far>`;
 }
 
 export async function loadSession(projectId: string, sessionId: string): Promise<Session | null> {
   if (!isSafeId(sessionId)) return null;
   try {
-    return JSON.parse(await readFile(join(sessionsDir(projectId), `${sessionId}.json`), "utf8"));
+    return migrate(JSON.parse(await readFile(join(sessionsDir(projectId), `${sessionId}.json`), "utf8")));
   } catch {
     return null;
   }
@@ -73,17 +109,46 @@ export async function listSessions(projectId: string, limit = 50): Promise<Sessi
   const items: SessionSummary[] = [];
   for (const f of files) {
     const s = await loadSession(projectId, f.slice(0, -5));
-    if (s) items.push({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, engine: sessionEngine(s) });
+    if (s) items.push(summary(s));
   }
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
 }
 
-/** What the chat UI shows for a session. */
-export function sessionHistory(s: Session): HistoryItem[] {
-  return sessionEngine(s) === "claude-code" ? (s.history ?? []) : toHistory(s.messages);
+export const summary = (s: Session): SessionSummary => ({
+  id: s.id,
+  title: s.title,
+  createdAt: s.createdAt,
+  updatedAt: s.updatedAt,
+  ...(s.lastModel ? { lastModel: s.lastModel } : {}),
+});
+
+// ---------- older formats ----------
+
+interface LegacySession extends SessionSummary {
+  projectId: string;
+  messages?: BetaMessageParam[];
+  engine?: "api" | "claude-code";
+  history?: HistoryItem[];
+  claudeStarted?: boolean;
 }
 
-/** Reduce the API transcript to what the chat UI shows. */
+/** v0.3 (Anthropic transcript) and v0.4 (engine: claude-code) files → v2. The old transcript becomes a thread. */
+export function migrate(raw: Session | LegacySession, anthropicModel = "claude-opus-5-5"): Session {
+  if ((raw as Session).version === 2) return raw as Session;
+  const old = raw as LegacySession;
+  const base = { id: old.id, projectId: old.projectId, title: old.title, createdAt: old.createdAt, updatedAt: old.updatedAt, version: 2 as const };
+  if (old.engine === "claude-code") {
+    const log = old.history ?? [];
+    const thread: Thread = { provider: "claude-code", model: "default", messages: [], logIndex: log.length, ...(old.claudeStarted ? { cliSessionId: old.id } : {}) };
+    return { ...base, log, threads: { "claude-code": thread }, lastModel: { provider: "claude-code", model: "default" } };
+  }
+  const messages = old.messages ?? [];
+  const log = toHistory(messages);
+  const ref = { provider: "anthropic" as const, model: anthropicModel };
+  return { ...base, log, threads: messages.length ? { [threadKey(ref)]: { ...ref, messages, logIndex: log.length } } : {}, lastModel: ref };
+}
+
+/** Reduce an Anthropic transcript to what the chat UI shows. */
 export function toHistory(messages: BetaMessageParam[]): HistoryItem[] {
   const out: HistoryItem[] = [];
   for (const m of messages) {
@@ -102,4 +167,5 @@ export function toHistory(messages: BetaMessageParam[]): HistoryItem[] {
   return out;
 }
 
-const stripContext = (text: string) => text.replace(/^<context>[\s\S]*?<\/context>\s*/, "");
+const stripContext = (text: string) =>
+  text.replace(/^<conversation_so_far>[\s\S]*?<\/conversation_so_far>\s*/, "").replace(/^<context>[\s\S]*?<\/context>\s*/, "");

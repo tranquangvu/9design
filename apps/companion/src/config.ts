@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_PORT, type Engine } from "@9design/shared";
-import { readKeychain, writeKeychain } from "./secrets";
+import { DEFAULT_PORT, type ApiProviderId, type ModelRef } from "@9design/shared";
+import { deleteKeychain, readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
 export const HOME = process.env.NINEDESIGN_HOME ?? join(homedir(), ".9design");
@@ -14,14 +14,20 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface Config {
   /** Pairing token the plugin must present. Generated on first run. */
   token: string;
-  /** Fallback storage for the API key when no OS keychain is available. */
+  /** Fallback storage for the Anthropic key when no OS keychain is available. */
   apiKey?: string;
+  /** Fallback storage for other API keys (no keychain), by provider. */
+  apiKeys?: Partial<Record<ApiProviderId, string>>;
+  /** Base URL of the OpenAI-compatible endpoint, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1 */
+  compatibleBaseUrl?: string;
+  /** Default model for prompts that don't pick one. */
+  defaultModel?: ModelRef;
+  /** Legacy (v0.4): default Anthropic model, still used as the Anthropic default. */
   model: string;
   effort: Effort;
   port: number;
-  /** Who answers chats in the plugin. Unset: API key if there is one, else Claude Code. */
-  engine?: Engine;
-  /** Model for the claude-code engine (e.g. "opus", "sonnet"). Unset: Claude Code's own default. */
+  /** Legacy (v0.4), migrated to defaultModel on load. */
+  engine?: "api" | "claude-code";
   claudeCodeModel?: string;
 }
 
@@ -45,8 +51,23 @@ export async function loadConfig(): Promise<Config> {
     token: stored.token ?? randomBytes(16).toString("base64url"),
   };
   if (process.env.NINEDESIGN_PORT) config.port = Number(process.env.NINEDESIGN_PORT);
-  if (!stored.token) await saveConfig(config);
+  const migrated = migrateEngine(config);
+  if (!stored.token || migrated) await saveConfig(config);
   return config;
+}
+
+/** v0.4 "engine" setting → defaultModel. */
+function migrateEngine(config: Config): boolean {
+  if (!config.engine) return false;
+  if (!config.defaultModel) {
+    config.defaultModel =
+      config.engine === "claude-code"
+        ? { provider: "claude-code", model: config.claudeCodeModel ?? "default" }
+        : { provider: "anthropic", model: config.model };
+  }
+  delete config.engine;
+  delete config.claudeCodeModel;
+  return true;
 }
 
 export async function saveConfig(config: Config): Promise<void> {
@@ -54,26 +75,48 @@ export async function saveConfig(config: Config): Promise<void> {
   await chmod(CONFIG_PATH, 0o600); // tighten perms if the file already existed
 }
 
-/** Env var wins, then the OS keychain, then the legacy/fallback config file. */
-export async function resolveApiKey(config: Config): Promise<string | undefined> {
-  return process.env.ANTHROPIC_API_KEY || (await readKeychain()) || config.apiKey || undefined;
+/** Environment variables that override stored keys. */
+const KEY_ENV: Record<ApiProviderId, string[]> = {
+  anthropic: ["ANTHROPIC_API_KEY"],
+  openai: ["OPENAI_API_KEY"],
+  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  compatible: ["NINEDESIGN_COMPATIBLE_API_KEY"],
+};
+const account = (p: ApiProviderId) => `${p}-api-key`;
+
+/** Env var wins, then the OS keychain, then the fallback config file. */
+export async function resolveKey(config: Config, provider: ApiProviderId): Promise<string | undefined> {
+  for (const name of KEY_ENV[provider]) if (process.env[name]) return process.env[name];
+  const stored = (await readKeychain(account(provider))) || config.apiKeys?.[provider];
+  if (stored) return stored;
+  return provider === "anthropic" ? config.apiKey || undefined : undefined;
 }
 
-/** Store the key in the keychain when possible, otherwise in config.json (0600). */
-export async function storeApiKey(config: Config, key: string): Promise<"keychain" | "file"> {
-  if (await writeKeychain(key)) {
-    delete config.apiKey;
-    await saveConfig(config);
-    return "keychain";
-  }
-  config.apiKey = key;
+export const resolveApiKey = (config: Config) => resolveKey(config, "anthropic");
+
+/** Store a key in the keychain when possible, otherwise in config.json (0600). */
+export async function storeKey(config: Config, provider: ApiProviderId, key: string): Promise<"keychain" | "file"> {
+  const inKeychain = await writeKeychain(account(provider), key);
+  config.apiKeys ??= {};
+  if (inKeychain) delete config.apiKeys[provider];
+  else config.apiKeys[provider] = key;
+  if (provider === "anthropic") delete config.apiKey;
+  if (!Object.keys(config.apiKeys).length) delete config.apiKeys;
   await saveConfig(config);
-  return "file";
+  return inKeychain ? "keychain" : "file";
+}
+
+export async function removeKey(config: Config, provider: ApiProviderId): Promise<void> {
+  await deleteKeychain(account(provider));
+  if (config.apiKeys) delete config.apiKeys[provider];
+  if (provider === "anthropic") delete config.apiKey;
+  if (provider === "compatible") delete config.compatibleBaseUrl;
+  await saveConfig(config);
 }
 
 /** One-time move of a key saved by older versions from config.json into the keychain. */
 export async function migrateApiKey(config: Config): Promise<void> {
-  if (config.apiKey && (await writeKeychain(config.apiKey))) {
+  if (config.apiKey && (await writeKeychain(account("anthropic"), config.apiKey))) {
     delete config.apiKey;
     await saveConfig(config);
   }

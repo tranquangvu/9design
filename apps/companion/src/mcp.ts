@@ -4,16 +4,16 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { TOOL_INPUTS, type ScreenshotResult, type ToolName, type ToolSource } from "@9design/shared";
-import { PLUGIN_TOOL_DESCRIPTIONS } from "./agent";
+import { PLUGIN_TOOL_DESCRIPTIONS } from "./tools";
 import type { Config } from "./config";
 import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
 import { MCP_INSTRUCTIONS, workspaceSections } from "./prompt";
 import type { Connection } from "./server";
 
 /**
- * MCP endpoint used by the user's own Claude Code (signed in with their own
- * Claude subscription), in two ways:
- *  - started by the companion for one chat turn ("claude-code" engine), with a
+ * MCP endpoint used by the user's own agent CLIs (signed in with their own
+ * plans), in two ways:
+ *  - started by the companion for one chat turn (Claude Code or Codex as a CLI provider), with a
  *    per-turn token that routes to the plugin that sent the prompt
  *  - started by the user in a terminal, with the pairing token
  * 9design never sees or handles those credentials: Claude Code is the agent and
@@ -29,12 +29,14 @@ const VERSION = "0.4.0";
 
 /**
  * A short-lived token handed to a Claude Code process the companion started for
- * one chat turn ("claude-code" engine). Its tool calls go to the plugin that
+ * one chat turn (CLI providers). Its tool calls go to the plugin that
  * sent the prompt and count as that turn's own calls (`source: "agent"`).
  */
 export interface TurnBinding {
   connection: Connection;
   localTools: readonly LocalToolName[];
+  /** Records tool use in the session log. */
+  onTool?: (name: string) => void;
 }
 
 /** Tracks connected plugins; MCP calls go to the one the user touched last. */
@@ -100,7 +102,7 @@ export async function handleMcpRequest(
   // Stateless: a fresh server + transport per request (no session state to leak or expire).
   const server = buildServer(
     turn
-      ? { resolve: () => turn.connection, source: "agent", localTools: turn.localTools, instructions: BASE_SYSTEM_NOTE }
+      ? { resolve: () => turn.connection, source: "agent", localTools: turn.localTools, instructions: BASE_SYSTEM_NOTE, onTool: turn.onTool }
       : { resolve: () => requirePlugin(hub), source: "mcp", localTools: DEFAULT_MCP_LOCAL_TOOLS, instructions: MCP_INSTRUCTIONS },
   );
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -117,6 +119,7 @@ interface Routing {
   source: ToolSource;
   localTools: readonly LocalToolName[];
   instructions: string;
+  onTool?: (name: string) => void;
 }
 
 /** External clients (the user's Claude Code terminal) get every local tool, including the /init one. */
@@ -124,7 +127,7 @@ const DEFAULT_MCP_LOCAL_TOOLS = Object.keys(LOCAL_TOOLS) as LocalToolName[];
 /** Turn-scoped clients already got the full 9design system prompt from the companion. */
 const BASE_SYSTEM_NOTE = "Tools for the 9design Figma canvas. Follow the system prompt.";
 
-function buildServer({ resolve, source, localTools, instructions }: Routing): McpServer {
+function buildServer({ resolve, source, localTools, instructions, onTool }: Routing): McpServer {
   const server = new McpServer({ name: "9design", version: VERSION }, { instructions });
 
   const readOnly = new Set<ToolName>(["get_selection", "screenshot", "get_design_context", "get_page_overview"]);
@@ -136,7 +139,11 @@ function buildServer({ resolve, source, localTools, instructions }: Routing): Mc
         inputSchema: TOOL_INPUTS[name],
         annotations: { readOnlyHint: readOnly.has(name), destructiveHint: name === "update" || name === "render" },
       },
-      (args: unknown) => guard(async () => toResult(await resolve().callTool(name, args, source))),
+      (args: unknown) =>
+        guard(async () => {
+          onTool?.(name);
+          return toResult(await resolve().callTool(name, args, source));
+        }),
     );
   }
 
@@ -165,6 +172,7 @@ function buildServer({ resolve, source, localTools, instructions }: Routing): Mc
     server.registerTool(name, { description: t.description, inputSchema: t.schema }, (args: unknown) =>
       guard(async () => {
         const c = resolve();
+        onTool?.(name);
         const ctx: LocalToolContext = {
           projectId: c.projectId,
           notify: (msg) => c.notify(msg),

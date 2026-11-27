@@ -20,7 +20,9 @@
   "dependencies": {
     "@9design/shared": "workspace:*",
     "@anthropic-ai/sdk": "^1.14.0",
+    "@google/genai": "3.2.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "openai": "7.55.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },

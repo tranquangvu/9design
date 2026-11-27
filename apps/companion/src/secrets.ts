@@ -6,7 +6,6 @@
  */
 
 const SERVICE = "9design";
-const ACCOUNT = "anthropic-api-key";
 
 type KeyringModule = typeof import("@napi-rs/keyring");
 let keyring: KeyringModule | null | undefined;
@@ -23,25 +22,36 @@ async function load(): Promise<KeyringModule | null> {
   return keyring;
 }
 
-export async function readKeychain(): Promise<string | undefined> {
+/** Account names: "<provider>-api-key", e.g. "anthropic-api-key". */
+export async function readKeychain(account: string): Promise<string | undefined> {
   const k = await load();
   if (!k) return undefined;
   try {
-    return new k.Entry(SERVICE, ACCOUNT).getPassword() ?? undefined;
+    return new k.Entry(SERVICE, account).getPassword() ?? undefined;
   } catch {
     return undefined;
   }
 }
 
 /** Returns true when the secret was stored in the keychain. */
-export async function writeKeychain(secret: string): Promise<boolean> {
+export async function writeKeychain(account: string, secret: string): Promise<boolean> {
   const k = await load();
   if (!k) return false;
   try {
-    const entry = new k.Entry(SERVICE, ACCOUNT);
+    const entry = new k.Entry(SERVICE, account);
     entry.setPassword(secret);
     return entry.getPassword() === secret; // some backends fail silently
   } catch {
     return false;
+  }
+}
+
+export async function deleteKeychain(account: string): Promise<void> {
+  const k = await load();
+  if (!k) return;
+  try {
+    new k.Entry(SERVICE, account).deletePassword();
+  } catch {
+    // nothing stored
   }
 }
