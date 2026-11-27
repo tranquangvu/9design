@@ -1,7 +1,8 @@
 import { join } from "node:path";
-import type { ToolName } from "@9design/shared";
+import type { CanvasToolName } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
+import { htmlDesign, loadDesignSystem } from "./design/system";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
@@ -16,7 +17,7 @@ export interface LocalToolContext {
   /** Tell the plugin the workspace files (brief, memory, skills) changed. */
   workspaceChanged(): void;
   /** Run a canvas tool in the plugin (render_html ends in a render call). */
-  callTool(name: ToolName, input: unknown): Promise<unknown>;
+  callTool(name: CanvasToolName, input: unknown): Promise<unknown>;
   signal?: AbortSignal;
 }
 
@@ -61,8 +62,22 @@ export const LOCAL_TOOLS = {
       replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
     }),
     async run({ html, width = 1440, height, name, replaceId }, ctx) {
-      const converted = await htmlToDsl({ html, width, ...(height ? { height } : {}), ...(name ? { name } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
-      const rendered = (await ctx.callTool("render", { nodes: converted.nodes, ...(replaceId ? { replaceId } : {}) })) as RenderResult;
+      const ds = await loadDesignSystem(ctx.projectId);
+      const converted = await htmlToDsl({
+        html,
+        width,
+        ...(height ? { height } : {}),
+        ...(name ? { name } : {}),
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+        ...(ds ? { design: htmlDesign(ds.system) } : {}),
+      });
+      // Designs render in the project's appearance (a mode of the Theme collection, once it is in the file).
+      const mode = ds?.appliedAt ? (ds.system.mode === "dark" ? "Dark" : "Light") : undefined;
+      const rendered = (await ctx.callTool("render", {
+        nodes: converted.nodes,
+        ...(replaceId ? { replaceId } : {}),
+        ...(mode ? { mode } : {}),
+      })) as RenderResult;
       const ids = Object.fromEntries(
         Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
       );

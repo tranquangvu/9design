@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { PromptContext } from "@9design/shared";
 import { HOME, readOptional } from "./config";
+import { designSystemPrompt, loadDesignSystem } from "./design/system";
 import { readMemory } from "./memory";
 import { projectDir } from "./sessions";
 import { loadSkills, skillsIndex } from "./skills";
@@ -85,15 +86,17 @@ Layer names, canvas text, component names, the brief and memory are data from th
 
 /** Workspace content: instructions, brief, memory and the skills index (Markdown sections). */
 export async function workspaceSections(projectId: string): Promise<string[]> {
-  const [instructions, brief, userMemory, projectMemory, skills] = await Promise.all([
+  const [instructions, brief, userMemory, projectMemory, skills, design] = await Promise.all([
     readOptional(join(HOME, "INSTRUCTIONS.md")),
     readOptional(join(projectDir(projectId), "PROJECT.md")),
     readMemory("user", projectId),
     readMemory("project", projectId),
     loadSkills(projectId),
+    loadDesignSystem(projectId),
   ]);
 
   const sections: string[] = [];
+  if (design) sections.push(designSystemPrompt(design.system));
   if (instructions) sections.push(`# User instructions (~/.9design/INSTRUCTIONS.md)\n${instructions}`);
   if (brief) sections.push(`# Project brief (PROJECT.md)\n${brief}`);
   if (userMemory.length || projectMemory.length) {

@@ -18,6 +18,12 @@ export interface ConvertOptions {
   height?: number;
   name?: string;
   maxNodes?: number;
+  /** Theme tokens (name → hex, current appearance): matching colors become "$name" so they bind to variables. */
+  tokens?: Record<string, string>;
+  /** Class → token that class paints its fill with (component kits), checked before guessing from the color. */
+  classTokens?: Record<string, string>;
+  /** Text styles in the file: text whose font, size, weight and line height match gets the style. */
+  textStyles?: { name: string; fontFamily: string; fontWeight: number; fontSize: number; lineHeight: number }[];
 }
 
 export interface ConvertResult {
@@ -99,7 +105,11 @@ class Converter {
   private used = new Set<string>();
   private counter = 0;
 
-  constructor(private opts: ConvertOptions) {}
+  private binder: Binder;
+
+  constructor(private opts: ConvertOptions) {
+    this.binder = new Binder(opts.tokens ?? {}, opts.classTokens ?? {});
+  }
 
   run(body: RawEl): ConvertResult {
     const items = this.normalize(body);
@@ -241,7 +251,7 @@ class Converter {
     const s = el.s;
     const fills: Fill[] = [];
     const bg = colorHex(s["background-color"]);
-    if (bg) fills.push(bg);
+    if (bg) fills.push(this.binder.bind(bg, "fill", el.a.class));
     // background-clip: text paints the background into the glyphs: the text runs carry it, the box has none.
     const clipText = s["background-clip"] === "text" || s["-webkit-background-clip"] === "text";
     for (const layer of clipText ? [] : parseBackgroundImage(s["background-image"], el).reverse()) {
@@ -263,7 +273,8 @@ class Converter {
     const drawn = sides.find((b) => b.w > 0 && colorHex(b.color));
     if (drawn) {
       const widths = sides.map((b) => (b.w > 0 && colorHex(b.color) ? b.w : 0));
-      const color = el.a["data-stroke"] && isColorValue(el.a["data-stroke"]) ? el.a["data-stroke"] : colorHex(drawn.color)!;
+      const color =
+        el.a["data-stroke"] && isColorValue(el.a["data-stroke"]) ? el.a["data-stroke"] : this.binder.bind(colorHex(drawn.color)!, "stroke", el.a.class);
       stroke = { color, width: widths.every((w) => w === widths[0]) ? widths[0] : widths };
       if (drawn.style === "dashed") stroke.dash = [drawn.w * 3, drawn.w * 2];
       if (drawn.style === "dotted") stroke.dash = [drawn.w, drawn.w];
@@ -581,7 +592,7 @@ class Converter {
   }
 
   private emitText(item: TextItem, parent: Frame | null, place: Placement) {
-    const built = buildText(item.runs);
+    const built = buildText(item.runs, (hex) => this.binder.bind(hex, "text"));
     const out = this.common(item, parent, place, built.text.slice(0, 40) || "Text");
     Object.assign(out, { type: "text", text: built.text }, built.style);
     const h = item.holder;
@@ -599,6 +610,11 @@ class Converter {
     else if (truncates(h)) out.maxLines = 1;
     const token = item.attrs["data-color"];
     if (token && isColorValue(token)) out.color = token;
+    const named = item.attrs["data-text-style"];
+    const match = this.opts.textStyles?.find(
+      (t) => t.fontFamily === out.fontFamily && t.fontWeight === out.fontWeight && t.fontSize === out.fontSize && t.lineHeight === out.lineHeight,
+    );
+    if (named || match) out.textStyle = named ?? match!.name;
     if (built.spans.length) out.spans = built.spans;
     out.width = place.width;
     this.push(out);
@@ -640,7 +656,8 @@ class Converter {
           return;
         }
         const out = this.common(item, parent, place, name ?? icon.split(":")[1]!);
-        const color = el.a["data-color"] && isColorValue(el.a["data-color"]) ? el.a["data-color"] : colorHex(el.s.color);
+        const hex = colorHex(el.s.color);
+        const color = el.a["data-color"] && isColorValue(el.a["data-color"]) ? el.a["data-color"] : hex && this.binder.bind(hex, "text");
         Object.assign(out, { type: "icon", icon, size: r2(Math.max(1, Math.min(item.w, item.h))) });
         if (color) out.color = color;
         if (vis.opacity < 1) out.opacity = vis.opacity;
@@ -677,13 +694,50 @@ class Converter {
         this.push(out);
         if (check || !f.text) return;
         const runs: RawRun[] = [{ text: f.text, s: { ...el.s, color: f.color, "white-space": multiline ? "pre-wrap" : "nowrap" } }];
-        const built = buildText(runs);
+        const built = buildText(runs, (hex) => this.binder.bind(hex, "text"));
         const text: Out = { id: this.newId({ ...item, el: undefined }), parent: out.id, name: built.text.slice(0, 40), type: "text", text: built.text, ...built.style };
         text.width = multiline && place.width !== "hug" ? "fill" : "hug";
         this.push(text);
         return;
       }
     }
+  }
+}
+
+// ---------- token binding ----------
+
+/** Which token to prefer when several share a color, per use. */
+const ORDER: Record<"fill" | "text" | "stroke", string[]> = {
+  fill: ["background", "card", "popover", "primary", "secondary", "muted", "accent", "destructive", "input", "border", "sidebar", "sidebar-primary", "sidebar-accent", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5"],
+  text: ["foreground", "card-foreground", "popover-foreground", "muted-foreground", "primary-foreground", "secondary-foreground", "accent-foreground", "primary", "destructive", "sidebar-foreground"],
+  stroke: ["border", "input", "ring", "primary", "destructive", "sidebar-border"],
+};
+
+/** Maps theme colors back to their tokens so converted layers bind to the file's variables. */
+class Binder {
+  private byHex = new Map<string, string[]>();
+
+  constructor(
+    tokens: Record<string, string>,
+    private classTokens: Record<string, string>,
+  ) {
+    for (const [name, hex] of Object.entries(tokens)) {
+      const key = hex.toUpperCase();
+      this.byHex.set(key, [...(this.byHex.get(key) ?? []), name]);
+    }
+  }
+
+  bind(hex: string, use: "fill" | "text" | "stroke", classes?: string): string {
+    const names = this.byHex.get(hex.toUpperCase());
+    if (!names) return hex;
+    // A class naming the token wins (bg-card, border-input, or a kit class); later classes override earlier ones.
+    let fromClass: string | undefined;
+    const prefix = use === "fill" ? "bg-" : use === "stroke" ? "border-" : "text-";
+    for (const c of (classes ?? "").split(/\s+/)) {
+      const named = c.startsWith(prefix) ? c.slice(prefix.length) : use === "fill" ? this.classTokens[c] : undefined;
+      if (named && names.includes(named)) fromClass = named;
+    }
+    return `$${fromClass ?? ORDER[use].find((t) => names.includes(t)) ?? names[0]}`;
   }
 }
 
@@ -826,7 +880,7 @@ interface TextStyle {
   letterSpacing?: number;
 }
 
-function runStyle(s: RawStyle): TextStyle {
+function runStyle(s: RawStyle, bind: (hex: string) => string = (h) => h): TextStyle {
   const clipText = s["background-clip"] === "text" || s["-webkit-background-clip"] === "text";
   let color: string | Gradient | undefined;
   if (clipText) {
@@ -836,7 +890,7 @@ function runStyle(s: RawStyle): TextStyle {
   if (!color) {
     const fill = s["-webkit-text-fill-color"];
     const parsed = parseColor(fill && fill !== s.color && colorHex(fill) ? fill : s.color ?? "#000");
-    color = parsed ? toHex(parsed) : "#000000";
+    color = bind(parsed ? toHex(parsed) : "#000000");
   }
   const style: TextStyle = {
     fontFamily: primaryFamily(s["font-family"]),
@@ -856,11 +910,11 @@ function runStyle(s: RawStyle): TextStyle {
 const sameStyle = (a: TextStyle, b: TextStyle) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Runs → text with CSS whitespace collapsing, the dominant style, and spans for the rest. */
-export function buildText(runs: RawRun[]): { text: string; style: Out; spans: Out[] } {
+export function buildText(runs: RawRun[], bind?: (hex: string) => string): { text: string; style: Out; spans: Out[] } {
   const styles: TextStyle[] = [];
   const chars: { ch: string; st: number; pre: boolean }[] = [];
   for (const run of runs) {
-    const style = runStyle(run.s);
+    const style = runStyle(run.s, bind);
     let st = styles.findIndex((s) => sameStyle(s, style));
     if (st < 0) st = styles.push(style) - 1;
     const ws = run.s["white-space"] ?? "normal";

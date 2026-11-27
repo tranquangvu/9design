@@ -9,8 +9,11 @@ import { WebSocket, WebSocketServer } from "ws";
 import {
   PROTOCOL_VERSION,
   isApiProvider,
+  parseDesignSystem,
   type ApiProviderId,
+  type CanvasToolName,
   type ClientMessage,
+  type DesignSystemState,
   type HistoryItem,
   type MemoryScope,
   type ModelRef,
@@ -22,6 +25,8 @@ import {
   type Workspace,
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
+import { applyPayload, htmlDesign, loadDesignSystem, saveDesignSystem, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
+import { htmlToDsl } from "./html";
 import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
 import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
@@ -187,7 +192,72 @@ export class Connection {
       case "delete_memory":
         await deleteMemory(checkScope(msg.scope), this.projectId, msg.index);
         return this.sendWorkspace();
+      case "set_design_system":
+        return this.setDesignSystem(msg.system, msg.apply === true);
     }
+  }
+
+  // ---------- design system ----------
+
+  private applying = false;
+
+  /**
+   * Save the project's design system and, with apply, write it into the file:
+   * Theme variables (Light/Dark), text styles, and a style guide page drawn with render_html.
+   */
+  private async setDesignSystem(raw: unknown, apply: boolean) {
+    const system = parseDesignSystem(raw);
+    if (!system) return this.send({ type: "error", message: "Invalid design system settings." });
+    const prev = await loadDesignSystem(this.projectId);
+    const state: DesignSystemState = { ...(prev ?? {}), system };
+    await saveDesignSystem(this.projectId, state);
+    if (apply) {
+      if (this.turn || this.applying) {
+        this.send({ type: "error", message: "Saved. Wait for the current turn to finish, then apply the design system again." });
+      } else {
+        this.applying = true;
+        try {
+          await this.applyDesignSystem(state);
+        } finally {
+          this.applying = false;
+        }
+      }
+    }
+    await this.sendWorkspace();
+  }
+
+  private async applyDesignSystem(state: DesignSystemState) {
+    const { system } = state;
+    let applied: { variables: number; textStyles: number; warnings: string[] };
+    try {
+      applied = (await this.callTool("apply_design_system", applyPayload(system), "agent")) as typeof applied;
+    } catch (err) {
+      return this.send({ type: "error", message: `Could not write the design system into the file: ${errorText(err)}` });
+    }
+    state.appliedAt = new Date().toISOString();
+    await saveDesignSystem(this.projectId, state);
+    const warnings = [...(applied.warnings ?? [])];
+    let guide = "";
+    try {
+      const converted = await htmlToDsl({ html: styleGuideHtml(system, this.context.fileName || "Project"), width: 1440, design: htmlDesign(system) });
+      const rendered = (await this.callTool(
+        "render",
+        {
+          nodes: converted.nodes,
+          page: STYLE_GUIDE_PAGE,
+          mode: system.mode === "dark" ? "Dark" : "Light",
+          ...(state.styleGuideId ? { replaceId: state.styleGuideId } : {}),
+        },
+        "agent",
+      )) as { rootId: string };
+      state.styleGuideId = rendered.rootId;
+      await saveDesignSystem(this.projectId, state);
+      guide = `, and a style guide on the "${STYLE_GUIDE_PAGE}" page`;
+    } catch (err) {
+      warnings.push(`Style guide skipped: ${errorText(err)}`);
+    }
+    this.send({ type: "notice", text: `Design system applied: ${applied.variables} variables, ${applied.textStyles} text styles${guide}.` });
+    if (warnings.length) this.send({ type: "error", message: warnings.slice(0, 3).join(" ") });
   }
 
   private async hello(token: string, projectId: string, protocol: number) {
@@ -442,8 +512,8 @@ export class Connection {
   // ---------- canvas tools ----------
 
   /** Run a canvas tool in this plugin. Used by the built-in agent and by MCP clients. */
-  async callTool(name: ToolName, input: unknown, source: ToolSource): Promise<unknown> {
-    const assets = await resolveAssets(name, input);
+  async callTool(name: CanvasToolName, input: unknown, source: ToolSource): Promise<unknown> {
+    const assets = await resolveAssets(name as ToolName, input);
     const callId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -472,12 +542,13 @@ export class Connection {
   // ---------- workspace (Project panel) ----------
 
   async sendWorkspace() {
-    const [brief, instructions, user, project, skills] = await Promise.all([
+    const [brief, instructions, user, project, skills, designSystem] = await Promise.all([
       readOptional(join(projectDir(this.projectId), "PROJECT.md")),
       readOptional(join(HOME, "INSTRUCTIONS.md")),
       readMemory("user", this.projectId),
       readMemory("project", this.projectId),
       loadSkills(this.projectId),
+      loadDesignSystem(this.projectId),
     ]);
     const workspace: Workspace = {
       projectId: this.projectId,
@@ -486,6 +557,7 @@ export class Connection {
       memory: { user, project },
       skills: skills.map(({ name, description, source }) => ({ name, description, source })),
       paths: { home: HOME, project: projectDir(this.projectId) },
+      designSystem,
     };
     this.send({ type: "workspace", workspace });
   }
@@ -530,3 +602,5 @@ function errorMessage(err: unknown): string {
 export function log(message: string) {
   console.log(`[9design ${new Date().toLocaleTimeString()}] ${message}`);
 }
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));

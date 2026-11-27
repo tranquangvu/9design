@@ -1,7 +1,7 @@
 import { RenderInput, type DslNode } from "@9design/shared";
 import { z } from "zod";
 import { snapshot } from "./browser";
-import { convert } from "./convert";
+import { convert, type ConvertOptions } from "./convert";
 import { tailwindCss } from "./tailwind";
 
 /**
@@ -16,6 +16,8 @@ export interface HtmlToDslOptions {
   height?: number;
   name?: string;
   signal?: AbortSignal;
+  /** The project's design system: extra Tailwind input (theme + kit) and token/text-style binding. */
+  design?: { css: string } & Pick<ConvertOptions, "tokens" | "classTokens" | "textStyles">;
 }
 
 export interface HtmlToDslResult {
@@ -46,10 +48,16 @@ export function buildDocument(html: string, css: string): string {
 
 export async function htmlToDsl(opts: HtmlToDslOptions): Promise<HtmlToDslResult> {
   const { html, blocks } = splitTailwindBlocks(opts.html);
-  const css = await tailwindCss(html, blocks);
+  const css = await tailwindCss(html, opts.design ? [opts.design.css, ...blocks] : blocks);
   const viewportHeight = opts.height ?? (opts.width < 600 ? 844 : 900);
   const snap = await snapshot(buildDocument(html, css), { width: opts.width, height: viewportHeight }, opts.signal);
-  const result = convert(snap.root, { width: opts.width, ...(opts.height ? { height: opts.height } : {}), ...(opts.name ? { name: opts.name } : {}) });
+  const { css: _css, ...binding } = opts.design ?? { css: "" };
+  const result = convert(snap.root, {
+    width: opts.width,
+    ...(opts.height ? { height: opts.height } : {}),
+    ...(opts.name ? { name: opts.name } : {}),
+    ...binding,
+  });
   // The converter's output must be valid render input; a failure here is a converter bug, not the model's.
   const checked = RenderInput.safeParse({ nodes: result.nodes });
   if (!checked.success) throw new Error(`Internal HTML conversion error: ${z.prettifyError(checked.error).slice(0, 800)}`);
