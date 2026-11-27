@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2Icon, KeyRoundIcon, RefreshCwIcon, TerminalIcon, XIcon } from "lucide-react";
-import type { ApiProviderId, ClientMessage, ModelRef, ProviderInfo } from "@9design/shared";
+import { CheckCircle2Icon, ImageIcon, KeyRoundIcon, RefreshCwIcon, TerminalIcon, XIcon } from "lucide-react";
+import type { ApiProviderId, ClientMessage, ModelRef, PhotoProvider, ProviderInfo, Workspace } from "@9design/shared";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -28,9 +28,9 @@ const CLI_HELP: Record<string, { install: string; login: string; plan: string }>
 
 const Code = ({ children }: { children: string }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>;
 
-export function ModelsPanel({ providers, send, error }: { providers: ProviderInfo[]; send: (msg: ClientMessage) => void; error: string }) {
+export function ModelsPanel({ providers, send, error, photos }: { providers: ProviderInfo[]; send: (msg: ClientMessage) => void; error: string; photos?: Workspace["photos"] }) {
   const [pending, setPending] = useState("");
-  useEffect(() => setPending(""), [providers, error]);
+  useEffect(() => setPending(""), [providers, error, photos]);
   const cli = providers.filter((p) => p.kind === "cli");
   const api = providers.filter((p) => p.kind === "api");
   return (
@@ -77,7 +77,74 @@ export function ModelsPanel({ providers, send, error }: { providers: ProviderInf
         </div>
         <p className="text-xs text-muted-foreground">Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from the companion to the provider.</p>
       </Section>
+      {photos && (
+        <Section title="Photos">
+          <div className="flex flex-col gap-2">
+            {PHOTO_SERVICES.map((s) => (
+              <PhotoRow
+                key={s.id}
+                service={s}
+                ready={photos[s.id]}
+                busy={pending === s.id}
+                onSave={(key) => {
+                  setPending(s.id);
+                  send({ type: "set_photo_key", provider: s.id, key });
+                }}
+                onRemove={() => send({ type: "remove_photo_key", provider: s.id })}
+              />
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">Designs describe the photo they need; the companion finds a matching one, sized to its frame, and credits the photographer in the layer name. Without a key, placeholders are used.</p>
+        </Section>
+      )}
     </>
+  );
+}
+
+const PHOTO_SERVICES: { id: PhotoProvider; label: string; help: string; url: string }[] = [
+  { id: "unsplash", label: "Unsplash", help: "Access Key of an app at unsplash.com/developers", url: "https://unsplash.com/oauth/applications" },
+  { id: "pexels", label: "Pexels", help: "API key from pexels.com/api", url: "https://www.pexels.com/api/new/" },
+];
+
+function PhotoRow({ service, ready, busy, onSave, onRemove }: { service: (typeof PHOTO_SERVICES)[number]; ready: boolean; busy: boolean; onSave: (key: string) => void; onRemove: () => void }) {
+  const [key, setKey] = useState("");
+  const [open, setOpen] = useState(false);
+  return (
+    <ProviderRow
+      ready={ready}
+      icon={<ImageIcon />}
+      title={service.label}
+      status={ready ? "Ready" : "No key"}
+      action={
+        ready ? (
+          <Button variant="ghost" size="icon-xs" title="Remove" onClick={onRemove}>
+            <XIcon />
+          </Button>
+        ) : (
+          <Button variant="outline" size="xs" onClick={() => setOpen(!open)}>
+            {open ? "Cancel" : "Add"}
+          </Button>
+        )
+      }
+    >
+      {open && !ready && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (key.trim()) onSave(key.trim());
+          }}
+        >
+          <div className="flex gap-2">
+            <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={service.help} />
+            <Button type="submit" disabled={!key.trim() || busy}>
+              {busy ? "Verifying…" : "Save"}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Get one at {service.url.replace("https://", "")}</p>
+        </form>
+      )}
+    </ProviderRow>
   );
 }
 

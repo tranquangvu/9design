@@ -296,7 +296,7 @@ export function App() {
   else if (showModels)
     screen = (
       <Panel title="Models" onClose={() => setShowModels(false)}>
-        <ModelsPanel providers={providers} send={send} error={notice} />
+        <ModelsPanel providers={providers} send={send} error={notice} photos={workspace?.photos} />
       </Panel>
     );
   else if (showDesign)
