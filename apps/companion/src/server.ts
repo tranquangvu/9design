@@ -42,6 +42,7 @@ import { HOME, readOptional, removePhotoKey, resolveKey, resolvePhotoKeys, saveC
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { monthSpend, recordSpend, turnCost } from "./spend";
 import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "./edits";
+import { buildKit, importKit, KIT_LIMIT, kitHash, parseKit } from "./kit";
 import { runSelfTest, selftestReport } from "./selftest";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
@@ -81,7 +82,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -541,6 +542,7 @@ export class Connection {
       defaultModel: this.catalog.defaultModel(providers),
     });
     log(`plugin connected (project ${projectId})`);
+    void this.syncKit();
   }
 
   private async setApiKey(provider: ApiProviderId, key: string, baseUrl?: string) {
@@ -630,6 +632,23 @@ export class Connection {
         const ds = await loadDesignSystem(this.projectId);
         const results = await runSelfTest((name, input) => this.callTool(name, input, "agent"), this.localContext(), context.pageName, !!ds?.appliedAt);
         this.send({ type: "notice", text: selftestReport(results) });
+        return endWith("command");
+      }
+      case "/kit": {
+        const sub = arg.toLowerCase();
+        if (sub === "pull") {
+          const kit = parseKit(((await this.callTool("kit_read", {}, "agent")) as { kit: string | null }).kit ?? undefined);
+          if (!kit) {
+            this.send({ type: "notice", text: "This file has no team kit yet." });
+            return endWith("command");
+          }
+          const imported = await importKit(this.projectId, kit, false);
+          this.send({ type: "notice", text: `Pulled the team kit from the file: ${imported.join(", ") || "nothing new"}.` });
+          await this.sendWorkspace();
+        } else {
+          const r = await this.pushKit(true);
+          this.send({ type: "notice", text: r });
+        }
         return endWith("command");
       }
       case "/snapshot": {
@@ -1088,6 +1107,56 @@ export class Connection {
     return { unsplash: !!keys.unsplash, pexels: !!keys.pexels };
   }
 
+  // ---------- team kit (in the Figma file) ----------
+
+  private kitTimer?: NodeJS.Timeout;
+  private kitPushed = "";
+  private kitReady = false;
+
+  /** On connect: fill what this computer lacks from the file's kit, then keep the file up to date. */
+  private async syncKit() {
+    if (process.env.NINEDESIGN_KIT === "off") return;
+    try {
+      const kit = parseKit(((await this.callTool("kit_read", {}, "agent")) as { kit: string | null }).kit ?? undefined);
+      if (kit) {
+        this.kitPushed = kitHash(kit);
+        const imported = await importKit(this.projectId, kit, true);
+        if (imported.length) {
+          this.send({ type: "notice", text: `Team kit from this file: ${imported.join(", ")}.` });
+          await this.sendWorkspace();
+        }
+      }
+    } catch {
+      // older plugin or no access: the kit just is not shared
+    }
+    this.kitReady = true;
+    this.schedulePushKit();
+  }
+
+  private schedulePushKit() {
+    if (!this.kitReady || process.env.NINEDESIGN_KIT === "off") return;
+    clearTimeout(this.kitTimer);
+    this.kitTimer = setTimeout(() => void this.pushKit(false).catch(() => undefined), 3000);
+    this.kitTimer.unref?.();
+  }
+
+  /** Write the project's kit into the file when it changed. */
+  private async pushKit(force: boolean): Promise<string> {
+    const { kit, skipped } = await buildKit(this.projectId);
+    const hash = kitHash(kit);
+    if (!force && hash === this.kitPushed) return "The file's team kit is up to date.";
+    if (!kit.designSystem && !kit.brief && !kit.memory && !kit.skills) return "Nothing to share yet (no design system, brief, memory or project skills).";
+    let text = JSON.stringify(kit);
+    if (text.length > KIT_LIMIT) {
+      delete kit.skills;
+      skipped.push("project skills (the kit is too large)");
+      text = JSON.stringify(kit);
+    }
+    await this.callTool("kit_write", { kit: text }, "agent");
+    this.kitPushed = hash;
+    return `Saved the team kit into this file (${[kit.designSystem && "design system", kit.brief && "brief", kit.memory && `${kit.memory.length} memory items`, kit.skills && `${kit.skills.length} skills`].filter(Boolean).join(", ")}).${skipped.length ? ` Skipped: ${skipped.join("; ")}.` : ""}`;
+  }
+
   /** The model for reviews and routine jobs: the user's fast model when set. */
   private routine(model: ModelRef | null): ModelRef | null {
     return this.config.fastModel ?? model;
@@ -1392,6 +1461,7 @@ export class Connection {
       photos: await this.photoStatus(),
     };
     this.send({ type: "workspace", workspace });
+    this.schedulePushKit();
   }
 }
 

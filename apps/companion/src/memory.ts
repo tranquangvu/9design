@@ -45,6 +45,9 @@ export async function deleteMemory(scope: MemoryScope, projectId: string, index:
   await writeMemory(scope, projectId, items);
 }
 
+/** Replace the whole list (team kit import). */
+export const replaceMemory = (scope: MemoryScope, projectId: string, items: string[]) => writeMemory(scope, projectId, items.slice(-MAX_ITEMS));
+
 async function writeMemory(scope: MemoryScope, projectId: string, items: string[]) {
   const title = scope === "user" ? "About me" : "About this project";
   await writePrivate(memoryPath(scope, projectId), `# 9design memory: ${title}\n\n${items.map((i) => `- ${i}`).join("\n")}\n`);

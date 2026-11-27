@@ -82,6 +82,11 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return linkFlow(input as LinkFlowInput);
     case "wire_states":
       return wireStates(input as { setIds: string[] });
+    case "kit_read":
+      return { kit: figma.root.getSharedPluginData("9design", "kit") || null };
+    case "kit_write":
+      figma.root.setSharedPluginData("9design", "kit", (input as { kit: string }).kit);
+      return { ok: true };
     case "inspect_node":
       return inspectNode((input as { id: string }).id);
     case "selftest_cleanup":

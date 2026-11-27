@@ -18,6 +18,8 @@ export default defineConfig({
       NINEDESIGN_AUTO_REVIEW: "off",
       // No edit tracking (extra get_selection calls) unless a test turns it on.
       NINEDESIGN_EDIT_TRACKING: "off",
+      // No team kit sync (kit_read/kit_write calls) in tests.
+      NINEDESIGN_KIT: "off",
     },
     testTimeout: 20_000,
   },

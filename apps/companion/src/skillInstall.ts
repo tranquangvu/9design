@@ -176,6 +176,9 @@ export async function installSkills(input: string, scope: SkillScope, projectId:
   return installed;
 }
 
+/** Write a skill's text files (team kit import); the same path checks as an install. */
+export const installSkillFiles = (scope: SkillScope, projectId: string, files: Map<string, string>, source: SkillSource) => writeSkill(scope, projectId, files, source);
+
 async function writeSkill(scope: SkillScope, projectId: string, files: Map<string, string>, source: SkillSource): Promise<InstalledSkill> {
   const main = files.get("SKILL.md");
   const skill = main ? parseSkill(main, scope) : null;

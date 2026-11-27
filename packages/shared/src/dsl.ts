@@ -564,6 +564,9 @@ export const INTERNAL_TOOL_INPUTS = {
   inspect_node: z.object({ id: z.string() }),
   /** Self-test: go back to the page the user was on and remove the scratch page (only pages named "9design · Self-test…"). */
   selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional() }),
+  /** The team kit stored in the file (shared plugin data on the document). */
+  kit_read: z.object({}),
+  kit_write: z.object({ kit: z.string().max(100_000) }),
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 
