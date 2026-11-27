@@ -1,0 +1,58 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { DEFAULT_DESIGN_SYSTEM } from "@9design/shared";
+import { htmlDesign, radiusScale } from "../src/design/system";
+import { htmlToDsl } from "../src/html";
+import { browserPool, findBrowser } from "../src/html/browser";
+import { dslToHtml } from "../src/html/fromDsl";
+
+/** Selections as get_selection returns them (Figma ids). */
+const selection = [
+  { id: "1:1", parent: null, name: "Card", type: "frame", layout: "vertical", gap: 16, padding: [24, 24, 24, 24], width: 360, height: "hug", fill: "$card", radius: 14, stroke: { color: "$border", width: 1 }, strokeInLayout: true, effectStyle: "shadow/sm" },
+  { id: "1:2", parent: "1:1", name: "Title", type: "text", text: "Upgrade to Pro", textStyle: "text-xl/font-semibold", fontSize: 20, fontWeight: 600, color: "$foreground", width: "hug" },
+  { id: "1:3", parent: "1:1", name: "Body", type: "text", text: "Unlimited projects and priority support.", fontSize: 14, lineHeight: 20, color: "#6B7280", width: "fill", spans: [{ start: 0, end: 9, fontWeight: 700 }] },
+  { id: "1:4", parent: "1:1", name: "Row", type: "frame", layout: "horizontal", gap: 8, crossAlign: "center", width: "fill", height: "hug" },
+  { id: "1:5", parent: "1:4", name: "Button", type: "instance", componentId: "9:1", properties: { Variant: "Outline", Size: "Sm", "Label#9:2": "Compare" }, width: "hug" },
+  { id: "1:6", parent: "1:4", name: "Logo", type: "unsupported", figmaType: "VECTOR", width: 24, height: 24 },
+  { id: "1:7", parent: "1:1", name: "Brand", type: "frame", layout: "vertical", width: "fill", height: 40, fill: "$color/brand/500" },
+];
+
+describe("selection → HTML (for editing in the format models write best)", () => {
+  const [snippet] = dslToHtml(selection, { radius: radiusScale(DEFAULT_DESIGN_SYSTEM), components: [{ id: "9:1", name: "Button" }] });
+  const html = snippet!.html;
+
+  it("maps layout, spacing, tokens, text styles and effects to Tailwind", () => {
+    expect(snippet!.id).toBe("1:1");
+    expect(html).toMatch(/<div class="flex flex-col items-start gap-4 p-6 w-\[360px\] bg-card rounded-xl border border-border shadow-sm" data-figma-id="1:1" data-name="Card">/);
+    expect(html).toContain('<p class="text-xl font-semibold text-foreground whitespace-nowrap" data-figma-id="1:2">Upgrade to Pro</p>');
+    expect(html).toContain('class="self-stretch text-sm text-[#6B7280]"');
+    expect(html).toContain('<span class="font-bold">Unlimited</span> projects and priority support.');
+    expect(html).toContain('data-fill="$color/brand/500"');
+  });
+
+  it("turns kit component instances back into kit markup and marks what cannot be re-created", () => {
+    expect(html).toContain('<button class="ds-btn ds-btn-outline ds-btn-sm w-fit" data-figma-id="1:5" data-name="Button">Compare</button>');
+    expect(html).toContain('data-unsupported="VECTOR"');
+  });
+});
+
+const browser = await findBrowser();
+
+describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → canvas)", () => {
+  afterAll(() => browserPool.close());
+
+  it("comes back unchanged when the model edits nothing", async () => {
+    const ds = DEFAULT_DESIGN_SYSTEM;
+    const card = `<div class="flex w-[420px] flex-col gap-6 rounded-xl bg-card p-6 shadow-sm ring-1 ring-foreground/10" data-name="Pricing card">
+      <div class="flex items-center justify-between"><h3 class="text-xl font-semibold">Pro</h3><span class="ds-badge ds-badge-secondary">Popular</span></div>
+      <p class="text-sm text-muted-foreground">Everything in Free, plus <strong class="text-foreground">unlimited</strong> projects.</p>
+      <div class="flex items-baseline gap-1"><span class="text-4xl font-bold tracking-tight">$12</span><span class="text-sm text-muted-foreground">/ month</span></div>
+      <div class="flex gap-3"><button class="ds-btn flex-1">Upgrade</button><button class="ds-btn ds-btn-outline">Compare</button></div>
+    </div>`;
+    const first = await htmlToDsl({ html: card, width: 420, design: htmlDesign(ds) });
+    const [back] = dslToHtml(first.nodes as any, { radius: radiusScale(ds), fonts: [ds.font] });
+    const second = await htmlToDsl({ html: back!.html, width: 420, design: htmlDesign(ds) });
+    const sig = (nodes: any[]) =>
+      nodes.map((n) => [n.type, n.layout, n.width, n.height, JSON.stringify(n.padding), n.gap, n.fill, n.textStyle, n.text, n.effectStyle, n.stroke?.align, JSON.stringify(n.spans)].join("|"));
+    expect(sig(second.nodes)).toEqual(sig(first.nodes));
+  });
+});

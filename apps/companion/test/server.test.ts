@@ -236,6 +236,50 @@ describe("agent turn", () => {
     p.close();
   });
 
+  it("edits a selection: the prompt carries its HTML, and render_html replaces it at its own width", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "get_selection") {
+        return {
+          nodes: [
+            { id: "5:1", parent: null, name: "Hero", type: "frame", layout: "vertical", gap: 24, padding: 48, width: 960, height: "hug", fill: "#FFFFFF" },
+            { id: "5:2", parent: "5:1", name: "Title", type: "text", text: "Ship faster", fontSize: 48, fontWeight: 700, width: "hug" },
+          ],
+          truncated: false,
+        };
+      }
+      if (name === "node_info") return { nodes: [{ id: "5:1", name: "Hero", type: "FRAME", width: 960, height: 300 }] };
+      return rendered(input);
+    });
+    await p.pair("proj-select");
+    const tools = chrome
+      ? [{ type: "tool_use", name: "render_html", input: { html: `<div class="p-12"><h1 class="text-5xl font-bold">Ship faster</h1></div>`, replaceId: "5:1" } }]
+      : [{ type: "tool_use", name: "update", input: { changes: [{ id: "5:2", set: { text: "Ship much faster" } }] } }];
+    api.script({ blocks: tools }, { blocks: [{ type: "text", text: "Done." }] });
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "make the title bolder",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "5:1", name: "Hero", type: "FRAME" }] },
+    });
+    await p.next("turn_end");
+
+    expect(calls[0]).toMatchObject({ name: "get_selection" });
+    const first = api.requests.at(-2)!.messages[0].content;
+    const text = typeof first === "string" ? first : first.map((b: any) => b.text ?? "").join("");
+    expect(text).toContain("<selected_layers>");
+    expect(text).toContain('<div class="flex flex-col items-start gap-6 p-12 w-[960px] bg-[#FFFFFF]" data-figma-id="5:1" data-name="Hero">');
+    expect(text).toContain('data-figma-id="5:2">Ship faster</p>');
+    if (chrome) {
+      expect(calls.map((c) => c.name)).toEqual(["get_selection", "node_info", "render"]);
+      expect(calls[2]!.input.replaceId).toBe("5:1");
+      expect(calls[2]!.input.nodes[0]).toMatchObject({ width: 960, name: "Hero" });
+    }
+    p.close();
+  });
+
   it("runs local tools: load_skill and remember", async () => {
     const p = new FakePlugin();
     await p.pair("proj-local");
