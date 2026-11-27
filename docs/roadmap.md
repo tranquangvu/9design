@@ -71,6 +71,12 @@
 - Edits: `update` for small changes, edited HTML through `render_html` + `replaceId` for restyles; the replacement keeps the layer's place, fill sizing, absolute position, width and name
 - Lossless round trip (HTML → canvas → HTML → canvas), image URLs kept on read-back, quick suggestions for the selection in the plugin
 
+## Plugin UI on shadcn/ui ✅
+
+- React 19 + Tailwind CSS v4 + shadcn/ui components on Base UI (no Radix), compiled and inlined by the build
+- shadcn tokens mapped to Figma's theme variables, so the UI follows Figma's light/dark mode
+- Icon toolbar with tooltips, Select-based session and model pickers, cards and badges for providers, quick suggestions for selections
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
@@ -95,7 +101,7 @@
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
 - **Long-lived CLI processes** per session (Claude Code with stdin kept open, Codex app-server with token deltas) to avoid per-message startup
 - **Windows** `.cmd` shim handling for spawning `claude`
-- **Smaller UI bundle:** `zod/mini` in the plugin UI (~460 KB today)
+- **Smaller UI bundle:** `zod/mini` in the plugin UI (zod is ~440 KB of the ~975 KB `ui.html`)
 
 ## Known limitations
 

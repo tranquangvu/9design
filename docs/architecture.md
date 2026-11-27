@@ -19,7 +19,8 @@ Figma
 │        ▲ figma.ui.postMessage (tool calls + assets)
 │        ▼
 └── Plugin UI iframe (apps/plugin/src/ui)            browser context
-      App.tsx         pairing, API key, chat, commands
+      React + Tailwind v4 + shadcn/ui (Base UI), themed with Figma's variables
+      App.tsx         pairing, chat, commands, model picker
       ProjectPanel    brief, instructions, memory, skills
       connection.ts   WebSocket client
          ▲ ws://localhost:7777

@@ -29,7 +29,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `skills/`: built-in skills (`<name>/SKILL.md`).
 - `apps/plugin/src/`
   - `main/`: runs in Figma's sandbox. No DOM, no network. `render.ts` (DSL → new nodes), `update.ts` (edit existing nodes), `props.ts` (shared property application and sizing), `tokens.ts` (variables/styles), `serialize.ts` (nodes → DSL), `tools.ts`, `fonts.ts`.
-  - `ui/`: iframe UI (Preact). Owns the WebSocket and relays tool calls (plus downloaded assets) to `main`.
+  - `ui/`: iframe UI: React 19 + Tailwind CSS v4 + shadcn/ui (**Base UI** flavor, `@base-ui/react`; no Radix). Owns the WebSocket and relays tool calls (plus downloaded assets) to `main`. `components/ui/` holds the shadcn components (compose with Base UI's `render` prop, not `asChild`), `index.css` maps shadcn's tokens onto Figma's theme variables (light/dark follows Figma, `dark:` = `.figma-dark`), `Panel.tsx` is the shared screen layout. `build.mjs` compiles Tailwind for the classes the UI uses and inlines everything into `dist/ui.html`.
   - `messages.ts`: UI ⇄ main message types.
 
 ## Commands
@@ -72,6 +72,11 @@ Add it to `LOCAL_TOOLS` in `localTools.ts` with a Zod schema. Decide whether it 
 
 ### Changing the protocol
 Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible changes (the companion rejects mismatched plugins). Update `docs/protocol.md` and the e2e test in `apps/companion/test/server.test.ts`.
+
+### Plugin UI (`apps/plugin/src/ui`)
+- Build screens from the shadcn components in `components/ui/` and Tailwind utilities with the semantic tokens (`bg-background`, `text-muted-foreground`, `border`, …). No hard-coded colors: they must follow Figma's theme.
+- New shadcn components: take the Base UI version (shadcn's `registry/bases/base/ui/*`), replace its `cn-*` style classes with utilities and import `cn` from `../../lib/utils`. Do not add `radix-ui`.
+- The UI is one inlined HTML file with network access limited to the companion: no CDNs, no web fonts.
 
 ### Figma plugin sandbox (`apps/plugin/src/main`)
 - Only `import type` from `@9design/shared`. Runtime values come from `@9design/shared/constants`. A runtime import of the main entry bundles Zod into the sandbox. Check that `dist/code.js` stays small and contains no `zod`.

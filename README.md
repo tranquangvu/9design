@@ -4,7 +4,7 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 
 ```
 ┌──────────── Figma (web or desktop) ─────────────┐          ┌──────── your machine ─────────┐
-│  Plugin UI (Preact)  ⇄  Plugin main thread       │  ws://   │  Companion (Node)             │
+│  Plugin UI (React)   ⇄  Plugin main thread       │  ws://   │  Companion (Node)             │
 │  chat, model picker     renderer DSL → nodes     │◄────────►│  provider adapters, CLIs      │──► model APIs
 │                         canvas tools             │ localhost│  skills, memory, sessions     │──► icons / images
 └──────────────────────────────────────────────────┘          └───────────────────────────────┘
@@ -119,7 +119,7 @@ node apps/companion/dist/9design.mjs convert page.html  # print the DSL render_h
 
 | Path | What it is |
 | --- | --- |
-| `apps/plugin` | Figma plugin. `src/main` runs in Figma's sandbox (renderer, updater, serializer, canvas tools). `src/ui` is the iframe UI (Preact, WebSocket client). |
+| `apps/plugin` | Figma plugin. `src/main` runs in Figma's sandbox (renderer, updater, serializer, canvas tools). `src/ui` is the iframe UI (React, Tailwind CSS v4, shadcn/ui on Base UI, themed with Figma's colors; WebSocket client). |
 | `apps/companion` | Local Node server and CLI. Provider adapters (Anthropic, OpenAI/compatible, Gemini), headless CLI runners (Claude Code, Codex), MCP endpoint, HTML → DSL conversion (`src/html`), local tools, asset downloads, sessions, memory, skills. `skills/` holds the built-in skills. |
 | `packages/shared` | DSL schemas (Zod), Zod-free constants for the sandbox, and the WebSocket protocol. |
 | `docs/` | Architecture, DSL, HTML conversion, protocol, data layout, roadmap. |
