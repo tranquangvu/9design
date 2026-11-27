@@ -8,6 +8,7 @@ import {
   hexToOklch,
   parseDesignSystem,
   radiusPx,
+  snapSpacing,
   resolveColors,
   type DesignSystem,
 } from "@9design/shared";
@@ -46,6 +47,13 @@ describe("design system: choices and tokens", () => {
     expect(contrastIssues(resolveColors(ds({ overrides: { light: { "primary-foreground": "#222222" } } })).light)).toEqual([
       expect.stringMatching(/^primary-foreground on primary/),
     ]);
+  });
+
+  it("snaps spacing to the Tailwind scale", () => {
+    expect([0, 1, 3, 5, 13, 18, 22, 30, 45, 70, 90, 500, -9].map(snapSpacing)).toEqual([0, 1, 2, 4, 12, 16, 20, 28, 44, 64, 96, 500, -8]);
+    const payload = applyPayload(ds());
+    expect(payload.numbers.find((n) => n.name === "spacing/4")).toEqual({ name: "spacing/4", value: 16 });
+    expect(payload.numbers.find((n) => n.name === "spacing/0.5")).toEqual({ name: "spacing/0.5", value: 2 });
   });
 
   it("validates untrusted settings", () => {

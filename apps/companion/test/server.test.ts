@@ -268,9 +268,17 @@ describe("agent turn", () => {
 describe("design system setup", () => {
   it("saves it, writes it into the file (variables, text styles, style guide) and puts it in the system prompt", async () => {
     const calls: { name: string; input: any }[] = [];
+    let made = 0;
     const p = new FakePlugin("null", (name, input) => {
       calls.push({ name, input });
-      return name === "apply_design_system" ? { variables: 38, textStyles: 11, warnings: [] } : rendered(input);
+      if (name === "apply_design_system") return { variables: 38, textStyles: 11, warnings: [] };
+      if (name === "nodes_exist") return { existing: input.ids };
+      if (name === "swap_components") return { swapped: 0, removed: 1 };
+      // Frames marked as components come back as component sets with fresh ids.
+      const names = [...new Set(input.nodes.filter((n: any) => n.component).map((n: any) => n.component))] as string[];
+      const sets = names.map((n) => ({ name: n, id: `c${made}:${n}`, properties: n === "Button" ? { Variant: { type: "VARIANT", options: ["Default", "Outline"] }, Size: { type: "VARIANT", options: ["Default"] }, "Label#9:1": { type: "TEXT" } } : {} }));
+      made++;
+      return { ...rendered(input), components: sets };
     });
     await p.pair("proj-ds");
     p.send({ type: "get_workspace" });
@@ -281,13 +289,34 @@ describe("design system setup", () => {
     expect(calls[0]).toMatchObject({ name: "apply_design_system", input: { collection: "Theme", modes: ["Light", "Dark"] } });
     expect(calls[0]!.input.colors.find((c: any) => c.name === "primary").values[0]).toBe("#1447E6");
     if (chrome) {
-      expect(calls[1]).toMatchObject({ name: "render", input: { page: "Design System", mode: "Light" } });
-      expect(workspace.designSystem?.styleGuideId).toBe("9:1");
-      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, and a style guide/);
+      // Components first (a component sheet), then the style guide, whose kit markup uses them as instances.
+      const [, components, guide] = calls;
+      expect(components).toMatchObject({ name: "render", input: { page: "Design System", mode: "Light" } });
+      const marked = components!.input.nodes.filter((n: any) => n.component);
+      expect(new Set(marked.map((n: any) => n.component))).toEqual(new Set(["Button", "Badge", "Input", "Checkbox", "Switch", "Avatar", "Kbd", "Separator", "Alert"]));
+      expect(guide).toMatchObject({ name: "render", input: { page: "Design System" } });
+      expect(guide!.input.nodes.some((n: any) => n.type === "instance" && n.componentId === "c0:Button")).toBe(true);
+      expect(workspace.designSystem).toMatchObject({ styleGuideId: "9:1", componentsId: "9:1", components: expect.arrayContaining([expect.objectContaining({ name: "Button" })]) });
+      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 9 components, and a style guide/);
+
+      // Applying again swaps existing instances over to the new components.
+      calls.length = 0;
+      p.send({ type: "set_design_system", system: { ...DEFAULT_DESIGN_SYSTEM, style: "maia" }, apply: true });
+      await p.next("workspace");
+      const swap = calls.find((c) => c.name === "swap_components");
+      expect(swap!.input).toMatchObject({ from: expect.arrayContaining(["c0:Button"]), to: expect.arrayContaining(["c2:Button"]), removeIds: ["9:1"] });
+      await p.next("notice");
     } else {
-      expect((await p.next("error")).message).toMatch(/Style guide skipped/);
+      expect((await p.next("error")).message).toMatch(/skipped/);
     }
     expect(workspace.designSystem).toMatchObject({ system: { style: "nova", accent: "blue" }, appliedAt: expect.any(String) });
+
+    // DSL from the model is kept on the Tailwind spacing scale.
+    calls.length = 0;
+    api.script({ blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "a", type: "frame", gap: 18, padding: [13, 22, 0, 7] }] } }] }, { blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("a box");
+    await p.next("turn_end");
+    expect(calls.at(-1)!.input.nodes[0]).toMatchObject({ gap: 16, padding: [12, 20, 0, 6] }); // ties go to the smaller step
 
     // The agent designs with it.
     api.script({ blocks: [{ type: "text", text: "ok" }] });
@@ -295,7 +324,8 @@ describe("design system setup", () => {
     await p.next("turn_end");
     const system = api.requests.at(-1)!.system[1].text;
     expect(system).toContain("# Design system");
-    expect(system).toContain("Style: Nova");
+    expect(system).toMatch(/Style: (Nova|Maia)/);
+    expect(system).toContain("Tailwind scale");
     expect(system).toContain("ds-btn");
 
     p.send({ type: "set_design_system", system: { style: "nope" } as any, apply: false });
