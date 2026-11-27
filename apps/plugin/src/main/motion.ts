@@ -301,3 +301,37 @@ export function animationStyles(): { name: string; description?: string; props?:
     return [];
   }
 }
+
+/** Interactive components: in each set, State=Default → Hover on hover, Default/Hover → Pressed on press (Smart Animate). */
+export async function wireStates({ setIds }: { setIds: string[] }) {
+  let wired = 0;
+  const quick = (duration: number): Transition => ({ type: "SMART_ANIMATE", easing: { type: "EASE_OUT" }, duration });
+  for (const id of setIds) {
+    const set = await figma.getNodeByIdAsync(id);
+    if (!set || set.type !== "COMPONENT_SET") continue;
+    const variants = set.children.filter((c): c is ComponentNode => c.type === "COMPONENT");
+    const key = (v: ComponentNode) =>
+      Object.entries(v.variantProperties ?? {})
+        .filter(([k]) => k !== "State")
+        .map(([k, val]) => `${k}=${val}`)
+        .sort()
+        .join(",");
+    const sibling = (v: ComponentNode, state: string) => variants.find((o) => o.variantProperties?.State === state && key(o) === key(v));
+    for (const v of variants) {
+      const state = v.variantProperties?.State;
+      const hover = sibling(v, "Hover");
+      const pressed = sibling(v, "Pressed");
+      const reactions: Reaction[] = [];
+      if (state === "Default" && hover) reactions.push({ trigger: { type: "ON_HOVER" }, actions: [{ type: "NODE", destinationId: hover.id, navigation: "CHANGE_TO", transition: quick(0.15) }] });
+      if ((state === "Default" || state === "Hover") && pressed) reactions.push({ trigger: { type: "ON_PRESS" }, actions: [{ type: "NODE", destinationId: pressed.id, navigation: "CHANGE_TO", transition: quick(0.1) }] });
+      if (!reactions.length) continue;
+      try {
+        await v.setReactionsAsync(reactions);
+        wired++;
+      } catch {
+        // a variant Figma refuses (e.g. in a library file) stays static
+      }
+    }
+  }
+  return { wired };
+}

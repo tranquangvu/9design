@@ -2,6 +2,7 @@ import type {
   ApplyDesignSystemInput,
   CanvasToolName,
   AnnotateInput,
+  AuditInput,
   CheckDesignInput,
   GetSelectionInput,
   DuplicateInput,
@@ -21,11 +22,12 @@ import type {
 } from "@9design/shared";
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
+import { auditDesignSystem } from "./audit";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
 import { applyDesignSystem, swapComponents } from "./design";
 import { linkFlow } from "./flow";
-import { animationStyles, motion, prototype } from "./motion";
+import { animationStyles, motion, prototype, wireStates } from "./motion";
 import { getLastRenderedId, render } from "./render";
 import { serializeSelection } from "./serialize";
 import { update } from "./update";
@@ -65,12 +67,16 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return organize(input as OrganizeInput);
     case "save_version":
       return saveVersion(input as SaveVersionInput);
+    case "audit_design_system":
+      return auditDesignSystem(input as AuditInput);
     case "apply_design_system":
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":
       return swapComponents(input as SwapComponentsInput);
     case "link_flow":
       return linkFlow(input as LinkFlowInput);
+    case "wire_states":
+      return wireStates(input as { setIds: string[] });
     case "node_info": {
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return {

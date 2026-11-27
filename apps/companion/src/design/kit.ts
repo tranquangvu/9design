@@ -231,6 +231,54 @@ export function kitCss(style: StyleId): string {
     rule(".ds-avatar", "inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-medium text-muted-foreground"),
     rule(".ds-separator", "h-px w-full shrink-0 bg-border"),
     rule(".ds-kbd", "inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-muted px-1 font-mono text-xs text-muted-foreground"),
+    // Interaction states (component variants State=Hover|Pressed|Focus|Disabled, or for drawing a state).
+    rule(".ds-btn.ds-state-hover", "bg-primary/90"),
+    rule(".ds-btn-secondary.ds-state-hover", "bg-secondary/80"),
+    rule(".ds-btn-outline.ds-state-hover", "bg-accent text-accent-foreground"),
+    rule(".ds-btn-ghost.ds-state-hover", "bg-accent text-accent-foreground"),
+    rule(".ds-btn-destructive.ds-state-hover", "bg-destructive/20"),
+    rule(".ds-btn-link.ds-state-hover", "bg-transparent text-primary/80"),
+    rule(".ds-btn.ds-state-pressed", "bg-primary/80"),
+    rule(".ds-btn-secondary.ds-state-pressed", "bg-secondary/70"),
+    rule(".ds-btn-outline.ds-state-pressed", "bg-muted text-foreground"),
+    rule(".ds-btn-ghost.ds-state-pressed", "bg-muted text-foreground"),
+    rule(".ds-btn-destructive.ds-state-pressed", "bg-destructive/25"),
+    rule(".ds-btn-link.ds-state-pressed", "bg-transparent text-primary/70"),
+    rule(".ds-state-focus", "border-ring ring-[3px] ring-ring/50"),
+    rule(".ds-state-disabled", "opacity-50"),
+    // More components.
+    rule(".ds-radio", `inline-flex size-4 shrink-0 items-center justify-center rounded-full ${k.checkbox.replace(/rounded-\S+/, "")}`),
+    rule(".ds-radio-checked", "border-primary"),
+    rule(".ds-radio-dot", "size-2 rounded-full bg-primary"),
+    rule(".ds-chip", `inline-flex h-8 w-fit shrink-0 items-center gap-1.5 whitespace-nowrap border border-border bg-background px-3 text-foreground ${k.tab.replace(/p[xy]-\S+/g, "")} rounded-full`),
+    rule(".ds-chip-selected", "border-primary bg-primary text-primary-foreground"),
+    rule(".ds-nav-item", `flex h-9 w-full items-center gap-2 px-2 text-muted-foreground ${k.tab.replace(/p[xy]-\S+/g, "")}`),
+    rule(".ds-nav-item-active", "bg-accent text-accent-foreground"),
+    rule(".ds-menu", "flex min-w-48 flex-col rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"),
+    rule(".ds-menu-item", "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm"),
+    rule(".ds-menu-item-hover", "bg-accent text-accent-foreground"),
+    rule(".ds-menu-item-disabled", "opacity-50"),
+    rule(".ds-menu-label", "px-2 py-1.5 text-xs font-medium text-muted-foreground"),
+    rule(".ds-menu-separator", "-mx-1 my-1 h-px bg-border"),
+    rule(".ds-tooltip", "inline-flex w-fit items-center rounded-md bg-foreground px-3 py-1.5 text-xs text-background"),
+    rule(".ds-toast", "flex w-[356px] items-start gap-3 rounded-lg border border-border bg-popover p-4 text-sm text-popover-foreground shadow-lg"),
+    rule(".ds-toast-success", "text-foreground"),
+    rule(".ds-toast-destructive", "border-destructive/30 text-destructive"),
+    rule(".ds-dialog", "flex w-[440px] flex-col gap-4 rounded-lg border border-border bg-background p-6 text-foreground shadow-lg"),
+    rule(".ds-dialog-title", "text-lg font-semibold leading-none"),
+    rule(".ds-dialog-description", "text-sm text-muted-foreground"),
+    rule(".ds-dialog-footer", "flex justify-end gap-2"),
+    rule(".ds-progress", "h-2 w-full overflow-hidden rounded-full bg-primary/20"),
+    rule(".ds-progress-bar", "h-full rounded-full bg-primary"),
+    rule(".ds-skeleton", "rounded-md bg-accent"),
+    rule(".ds-pagination-item", `inline-flex ${k.sizes.icon} items-center justify-center border border-transparent text-foreground ${k.button}`),
+    rule(".ds-pagination-item-active", `border-border bg-background ${k.outline}`),
+    rule(".ds-breadcrumb", "flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"),
+    rule(".ds-breadcrumb-current", "text-foreground"),
+    rule(".ds-table", "w-full caption-bottom text-sm"),
+    rule(".ds-th", "h-10 border-b border-border px-2 text-left align-middle font-medium text-muted-foreground"),
+    rule(".ds-td", "border-b border-border p-2 align-middle"),
+    rule(".ds-empty", "flex w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-12 text-center"),
     "}",
   ]
     .filter(Boolean)
@@ -246,4 +294,11 @@ export const KIT_REFERENCE = `- Button: <button class="ds-btn">Save</button>; va
 - Switch: <span class="ds-switch ds-switch-on"><span class="ds-switch-thumb"></span></span> (off: without ds-switch-on)
 - Tabs: <div class="ds-tabs"><span class="ds-tab ds-tab-active">Overview</span><span class="ds-tab">Activity</span></div>
 - Alert: <div class="ds-alert"><iconify-icon icon="ICON(info)" class="size-4"></iconify-icon><div>…</div></div>; ds-alert-destructive
+- States: add ds-state-hover | ds-state-pressed | ds-state-focus | ds-state-disabled to a button (or any control) to draw that state
+- Radio: <span class="ds-radio ds-radio-checked"><span class="ds-radio-dot"></span></span> (unchecked: ds-radio only); Chip (filters): <span class="ds-chip">All</span>, selected: ds-chip ds-chip-selected
+- Navigation: sidebar <a class="ds-nav-item ds-nav-item-active"><iconify-icon icon="ICON(house)" class="size-4"></iconify-icon>Home</a>; breadcrumb <nav class="ds-breadcrumb"><a>Projects</a><iconify-icon icon="ICON(chevron-right)" class="size-3.5"></iconify-icon><span class="ds-breadcrumb-current">Quill</span></nav>; pagination <a class="ds-pagination-item ds-pagination-item-active">1</a><a class="ds-pagination-item">2</a>
+- Menu: <div class="ds-menu"><div class="ds-menu-label">Account</div><div class="ds-menu-item">Profile</div><div class="ds-menu-separator"></div><div class="ds-menu-item ds-menu-item-disabled">Billing</div></div>
+- Overlays: tooltip <div class="ds-tooltip">Copy link</div>; toast <div class="ds-toast">…</div> (ds-toast-success | ds-toast-destructive); dialog <div class="ds-dialog"><div class="ds-dialog-title">…</div><div class="ds-dialog-description">…</div><div class="ds-dialog-footer"><button class="ds-btn ds-btn-outline">Cancel</button><button class="ds-btn">Continue</button></div></div>
+- Feedback: progress <div class="ds-progress"><div class="ds-progress-bar w-[60%]"></div></div>; skeleton <div class="ds-skeleton h-4 w-40"></div>; empty state <div class="ds-empty">…</div>
+- Table: <table class="ds-table"><thead><tr><th class="ds-th">Name</th></tr></thead><tbody><tr><td class="ds-td">…</td></tr></tbody></table>
 - Avatar: <span class="ds-avatar"><img src="…" class="size-full object-cover"></span> or initials; Separator: <div class="ds-separator"></div>; Kbd: <kbd class="ds-kbd">⌘K</kbd>`;

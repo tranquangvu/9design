@@ -50,6 +50,7 @@ const COMMANDS = [
   { name: "/states", help: "Empty, loading, error… states of the selected screen" },
   { name: "/dark", help: "Copy the selection into dark mode and check contrast" },
   { name: "/explore", help: "/explore <what>: 3 different design directions" },
+  { name: "/audit", help: "Bind values to tokens and find design-system drift (selection or page)" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },

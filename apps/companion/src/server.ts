@@ -29,7 +29,7 @@ import {
   type Workspace,
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
-import { componentsHtml } from "./design/components";
+import { componentsHtml, INTERACTIVE_SETS } from "./design/components";
 import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
@@ -75,7 +75,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -119,6 +119,9 @@ const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "rea
 
 const STATES_PROMPT = (id: string, name: string) =>
   `Plan the states of the screen "${name}" (id ${id}): read it with get_selection, think about what this screen goes through for real users (first use / empty, loading, error, success or confirmation, long and short content, partial data, no permission, offline, a destructive action's confirm dialog), and call plan_variants with kind "states", sourceId "${id}" and only the states that matter for this screen (3-7). Each brief says exactly what changes. Leave dark mode out (the /dark command copies a frame into dark mode). Do not draw in this turn.`;
+
+const AUDIT_PROMPT = (scope: string, id?: string) =>
+  `Audit ${scope} against the project's design system. Call audit_design_system${id ? ` with nodeId "${id}"` : ""} and fix: true to bind every value that matches a token. Then deal with what is left: colors and text outside the system (move them to the nearest token or text style with update when that keeps the design's intent; otherwise list them), and drawn layers that should be component instances (replace them with render_html replaceId using kit markup, which becomes instances). Finish with a short report: what was bound, what you changed, and what needs a decision.`;
 
 const EXPLORE_PROMPT = (what: string) =>
   `Explore design directions for ${what}. Call plan_variants with kind "directions" and 3 genuinely different directions (for example editorial vs. product-led vs. bold graphic), each with a concept brief: layout, typography, color use, imagery, mood, and what makes it distinct. Do not draw in this turn.`;
@@ -387,6 +390,9 @@ export class Connection {
       }
       state.components = components;
       state.componentsId = rendered.rootId;
+      // Hover and pressed states play in prototypes (interactive components).
+      const interactive = components.filter((c) => INTERACTIVE_SETS.includes(c.name)).map((c) => c.id);
+      if (interactive.length) await this.callTool("wire_states", { setIds: interactive }, "agent").catch(() => undefined);
       await saveDesignSystem(this.projectId, state);
       made = `, ${components.length} components`;
       warnings.push(...rendered.warnings.slice(0, 3));
@@ -525,6 +531,10 @@ export class Connection {
           return endWith("error");
         }
         return this.modelTurn(sessionId, trimmed, EXPLORE_PROMPT(what), context, DEFAULT_LOCAL_TOOLS, model, true);
+      }
+      case "/audit": {
+        const scope = context.selection[0] ? `the frame "${context.selection[0].name}" (id ${context.selection[0].id})` : "every frame on the current page";
+        return this.modelTurn(sessionId, trimmed, AUDIT_PROMPT(scope, context.selection[0]?.id), context, DEFAULT_LOCAL_TOOLS, model, false);
       }
       case "/dark": {
         const ids = context.selection.map((n) => n.id).slice(0, 10);

@@ -224,6 +224,22 @@ export async function usePage(name: string) {
  * anywhere in the file are pointed at the new sets (same set name, same
  * variant name; overrides are kept), then the old sets are deleted.
  */
+/**
+ * The same-named variant of the new set; when the new set added a property
+ * (e.g. State), the variant that has all the old properties, preferring the
+ * Default value of the new ones.
+ */
+function matchVariant(set: ComponentSetNode, oldName: string): ComponentNode {
+  const exact = set.children.find((c) => c.name === oldName) as ComponentNode | undefined;
+  if (exact) return exact;
+  const parts = oldName.split(",").map((p) => p.trim());
+  const candidates = set.children.filter((c) => {
+    const own = c.name.split(",").map((p) => p.trim());
+    return parts.every((p) => own.includes(p));
+  }) as ComponentNode[];
+  return candidates.find((c) => /=Default\b/.test(c.name.split(",").filter((p) => !parts.includes(p.trim())).join(","))) ?? candidates[0] ?? set.defaultVariant;
+}
+
 export async function swapComponents(input: SwapComponentsInput) {
   await figma.loadAllPagesAsync();
   const load = async (ids: string[]) =>
@@ -240,7 +256,7 @@ export async function swapComponents(input: SwapComponentsInput) {
     const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
     const target = byName.get(owner.name);
     if (!target) continue;
-    const variant = target.type === "COMPONENT_SET" ? ((target.children.find((c) => c.name === main.name) as ComponentNode | undefined) ?? target.defaultVariant) : target;
+    const variant = target.type === "COMPONENT_SET" ? matchVariant(target, main.name) : target;
     inst.swapComponent(variant);
     swapped++;
   }

@@ -195,6 +195,7 @@ describe("agent turn", () => {
       "annotate",
       "organize",
       "save_version",
+      "audit_design_system",
       "render_html",
       "plan_flow",
       "plan_variants",
@@ -329,6 +330,7 @@ describe("design system setup", () => {
       if (name === "apply_design_system") return { variables: 38, textStyles: 11, warnings: [] };
       if (name === "nodes_exist") return { existing: input.ids };
       if (name === "swap_components") return { swapped: 0, removed: 1 };
+      if (name === "wire_states") return { wired: 6 };
       // Frames marked as components come back as component sets with fresh ids.
       const names = [...new Set(input.nodes.filter((n: any) => n.component).map((n: any) => n.component))] as string[];
       const sets = names.map((n) => ({ name: n, id: `c${made}:${n}`, properties: n === "Button" ? { Variant: { type: "VARIANT", options: ["Default", "Outline"] }, Size: { type: "VARIANT", options: ["Default"] }, "Label#9:1": { type: "TEXT" } } : {} }));
@@ -345,14 +347,15 @@ describe("design system setup", () => {
     expect(calls[0]!.input.colors.find((c: any) => c.name === "primary").values[0]).toBe("#1447E6");
     if (chrome) {
       // Components first (a component sheet), then the style guide, whose kit markup uses them as instances.
-      const [, components, guide] = calls;
+      const [components, guide] = calls.filter((c) => c.name === "render");
+      expect(calls.find((c) => c.name === "wire_states")!.input.setIds).toEqual(expect.arrayContaining(["c0:Button", "c0:Tab", "c0:Chip"]));
       expect(components).toMatchObject({ name: "render", input: { page: "Design System", mode: "Light" } });
       const marked = components!.input.nodes.filter((n: any) => n.component);
-      expect(new Set(marked.map((n: any) => n.component))).toEqual(new Set(["Button", "Badge", "Input", "Checkbox", "Switch", "Avatar", "Kbd", "Separator", "Alert"]));
+      expect(new Set(marked.map((n: any) => n.component))).toEqual(new Set(["Button", "Badge", "Input", "Checkbox", "Switch", "Avatar", "Kbd", "Separator", "Alert", "Radio", "Chip", "Tab", "Nav item", "Menu item", "Pagination item", "Tooltip", "Progress", "Skeleton", "Toast", "Dialog"]));
       expect(guide).toMatchObject({ name: "render", input: { page: "Design System" } });
       expect(guide!.input.nodes.some((n: any) => n.type === "instance" && n.componentId === "c0:Button")).toBe(true);
       expect(workspace.designSystem).toMatchObject({ styleGuideId: "9:1", componentsId: "9:1", components: expect.arrayContaining([expect.objectContaining({ name: "Button" })]) });
-      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 9 components, and a style guide/);
+      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 20 components, and a style guide/);
 
       // Applying again swaps existing instances over to the new components.
       calls.length = 0;

@@ -473,6 +473,12 @@ export const SaveVersionInput = z.object({
 });
 export type SaveVersionInput = z.infer<typeof SaveVersionInput>;
 
+export const AuditInput = z.object({
+  nodeId: z.string().optional().describe("Frame to audit; default: every top-level frame on the current page"),
+  fix: z.boolean().default(false).describe("Bind values that exactly match a token (colors, text styles, spacing, radius) in place"),
+});
+export type AuditInput = z.infer<typeof AuditInput>;
+
 export const CheckDesignInput = z.object({
   nodeId: z.string().optional().describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
 });
@@ -546,6 +552,8 @@ export const INTERNAL_TOOL_INPUTS = {
   /** Size and type of nodes (render_html uses a replaced node's width by default). */
   node_info: NodesExistInput,
   link_flow: LinkFlowInput,
+  /** Interactive components: State=Default variants change to their Hover / Pressed siblings on hover / press. */
+  wire_states: z.object({ setIds: z.array(z.string()).max(60) }),
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 
@@ -565,6 +573,7 @@ export const TOOL_INPUTS = {
   annotate: AnnotateInput,
   organize: OrganizeInput,
   save_version: SaveVersionInput,
+  audit_design_system: AuditInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */

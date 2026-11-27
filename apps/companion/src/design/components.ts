@@ -15,6 +15,11 @@ export const BUTTON_VARIANTS = ["Default", "Secondary", "Outline", "Ghost", "Des
 export const BUTTON_SIZES = ["Sm", "Default", "Lg"] as const;
 export const BADGE_VARIANTS = ["Default", "Secondary", "Outline", "Destructive"] as const;
 export const ALERT_VARIANTS = ["Default", "Destructive"] as const;
+/** Interaction states of buttons; hover and pressed are wired as interactive-component reactions. */
+export const BUTTON_STATES = ["Default", "Hover", "Pressed", "Focus", "Disabled"] as const;
+export const TOAST_VARIANTS = ["Default", "Success", "Destructive"] as const;
+/** Component sets whose State=Default variants get hover/press reactions to their Hover/Pressed siblings. */
+export const INTERACTIVE_SETS = ["Button", "Menu item", "Chip", "Nav item", "Tab", "Pagination item"];
 
 const cls = (prefix: string, value: string) => (value === "Default" ? "" : `${prefix}-${value.toLowerCase()}`);
 
@@ -29,7 +34,10 @@ export function componentsHtml(ds: DesignSystem, style: string): string {
   const buttons = BUTTON_VARIANTS.flatMap((v) =>
     BUTTON_SIZES.map(
       (s) =>
-        `<button class="ds-btn ${cls("ds-btn", v)} ${cls("ds-btn", s)}" data-component="Button" data-variant="Variant=${v}, Size=${s}"><span data-prop="Label">Button</span></button>`,
+        `<div class="flex items-center gap-2">${BUTTON_STATES.map(
+          (st) =>
+            `<button class="ds-btn ${cls("ds-btn", v)} ${cls("ds-btn", s)} ${cls("ds-state", st)}" data-component="Button" data-variant="Variant=${v}, Size=${s}, State=${st}"><span data-prop="Label">Button</span></button>`,
+        ).join("")}</div>`,
     ),
   ).join("");
   const badges = BADGE_VARIANTS.map(
@@ -58,6 +66,56 @@ export function componentsHtml(ds: DesignSystem, style: string): string {
       </div>
     </div>`,
   ).join("");
+  const pair = (name: string, prop: string, a: string, b: string, make: (on: boolean) => string) =>
+    [false, true].map((on) => make(on).replace("<COMPONENT>", `data-component="${name}" data-variant="${prop}=${on ? b : a}"`)).join("");
+  const radios = pair("Radio", "Checked", "False", "True", (on) => `<span class="ds-radio ${on ? "ds-radio-checked" : ""}" <COMPONENT>>${on ? `<span class="ds-radio-dot"></span>` : ""}</span>`);
+  const states = (name: string, base: string, list: string[], body: string, extra = (_st: string) => "") =>
+    list.map((st) => `<${base.startsWith("button") ? "button" : "div"} class="${base.replace(/^button /, "")} ${extra(st)}" data-component="${name}" data-variant="State=${st}">${body}</${base.startsWith("button") ? "button" : "div"}>`).join("");
+  const chips = ["Default", "Hover", "Selected"].map(
+    (st) => `<span class="ds-chip ${st === "Selected" ? "ds-chip-selected" : st === "Hover" ? "bg-accent" : ""}" data-component="Chip" data-variant="State=${st}"><span data-prop="Label">Label</span></span>`,
+  ).join("");
+  const tabs = `<div class="ds-tabs">${["Default", "Hover", "Active"].map(
+    (st) => `<span class="ds-tab ${st === "Active" ? "ds-tab-active" : st === "Hover" ? "text-foreground" : ""}" data-component="Tab" data-variant="State=${st}"><span data-prop="Label">Tab</span></span>`,
+  ).join("")}</div>`;
+  const navItems = `<div class="flex w-60 flex-col gap-1">${states(
+    "Nav item",
+    "ds-nav-item",
+    ["Default", "Hover", "Active"],
+    `${icon("house")}<span data-prop="Label">Item</span>`,
+    (st) => (st === "Active" ? "ds-nav-item-active" : st === "Hover" ? "bg-accent/60 text-foreground" : ""),
+  )}</div>`;
+  const menuItems = `<div class="ds-menu w-56">${states(
+    "Menu item",
+    "ds-menu-item",
+    ["Default", "Hover", "Disabled"],
+    `${icon("user")}<span data-prop="Label">Menu item</span>`,
+    (st) => (st === "Hover" ? "ds-menu-item-hover" : st === "Disabled" ? "ds-menu-item-disabled" : ""),
+  )}</div>`;
+  const pagination = ["Default", "Hover", "Active"].map(
+    (st) => `<a class="ds-pagination-item ${st === "Active" ? "ds-pagination-item-active" : st === "Hover" ? "bg-accent" : ""}" data-component="Pagination item" data-variant="State=${st}"><span data-prop="Label">1</span></a>`,
+  ).join("");
+  const feedback = `
+    <div class="ds-tooltip" data-component="Tooltip"><span data-prop="Label">Tooltip</span></div>
+    <div class="ds-progress w-48" data-component="Progress"><div class="ds-progress-bar w-[60%]"></div></div>
+    ${["Line", "Circle", "Block"].map((sh) => `<div class="ds-skeleton ${sh === "Line" ? "h-4 w-40" : sh === "Circle" ? "size-10 rounded-full" : "h-24 w-40"}" data-component="Skeleton" data-variant="Shape=${sh}"></div>`).join("")}`;
+  const toasts = TOAST_VARIANTS.map(
+    (v) => `
+    <div class="ds-toast ${cls("ds-toast", v)}" data-component="Toast" data-variant="Variant=${v}">
+      ${icon(v === "Success" ? "circle-check" : v === "Destructive" ? "circle-alert" : "info", "size-4 mt-0.5")}
+      <div class="flex flex-1 flex-col gap-0.5">
+        <span class="font-medium" data-prop="Title">${v === "Destructive" ? "Could not save" : v === "Success" ? "Saved" : "Update available"}</span>
+        <span class="text-muted-foreground" data-prop="Description">${v === "Destructive" ? "Check your connection and try again." : v === "Success" ? "Your changes are live." : "Restart to get the latest version."}</span>
+      </div>
+    </div>`,
+  ).join("");
+  const dialog = `
+    <div class="ds-dialog" data-component="Dialog">
+      <div class="flex flex-col gap-2">
+        <span class="ds-dialog-title" data-prop="Title">Delete project?</span>
+        <span class="ds-dialog-description" data-prop="Description">This removes the project and its files. You cannot undo this.</span>
+      </div>
+      <div class="ds-dialog-footer"><button class="ds-btn ds-btn-outline">Cancel</button><button class="ds-btn ds-btn-destructive">Delete</button></div>
+    </div>`;
   return `
 <div class="flex w-[1200px] flex-col gap-10 bg-background p-12 text-foreground" data-name="Components · ${style}">
   <h1 class="text-3xl font-bold tracking-tight">Components</h1>
@@ -68,6 +126,15 @@ export function componentsHtml(ds: DesignSystem, style: string): string {
   ${section("Switch", switches)}
   ${section("Avatar, Kbd, Separator", misc)}
   ${section("Alert", alerts)}
+  ${section("Radio", radios)}
+  ${section("Chip", chips)}
+  ${section("Tab", tabs)}
+  ${section("Nav item", navItems)}
+  ${section("Menu item", menuItems)}
+  ${section("Pagination item", pagination)}
+  ${section("Tooltip, Progress, Skeleton", feedback)}
+  ${section("Toast", toasts)}
+  ${section("Dialog", dialog)}
 </div>`;
 }
 
@@ -81,11 +148,13 @@ export function instanceResolver(components: CreatedComponent[]) {
   const byName = new Map(components.map((c) => [c.name, c]));
   return ({ classes, text, field }: InstanceInfo): { componentId: string; properties: Record<string, string | boolean> } | null => {
     const has = (c: string) => classes.includes(c);
-    const make = (name: string, props: Record<string, string>, texts: Record<string, string> = {}) => {
+    /** `optional` props are set only when the component has them (sets made before they existed). */
+    const make = (name: string, props: Record<string, string>, texts: Record<string, string> = {}, optional: Record<string, string> = {}) => {
       const c = byName.get(name);
       if (!c) return null;
       for (const [k, v] of Object.entries(props)) if (!hasOption(c, k, v)) return null;
       const properties: Record<string, string | boolean> = { ...props };
+      for (const [k, v] of Object.entries(optional)) if (hasOption(c, k, v)) properties[k] = v;
       for (const [k, v] of Object.entries(texts)) {
         const key = textKey(c, k);
         if (!key) return null;
@@ -96,7 +165,8 @@ export function instanceResolver(components: CreatedComponent[]) {
     if (has("ds-btn")) {
       if (has("ds-btn-icon") || !text) return null;
       const size = has("ds-btn-sm") ? "Sm" : has("ds-btn-lg") ? "Lg" : "Default";
-      return make("Button", { Variant: variantOf(classes, "ds-btn", BUTTON_VARIANTS), Size: size }, { Label: text });
+      const state = has("ds-state-hover") ? "Hover" : has("ds-state-pressed") ? "Pressed" : has("ds-state-focus") ? "Focus" : has("ds-state-disabled") ? "Disabled" : "Default";
+      return make("Button", { Variant: variantOf(classes, "ds-btn", BUTTON_VARIANTS), Size: size }, { Label: text }, { State: state });
     }
     if (has("ds-badge")) return text ? make("Badge", { Variant: variantOf(classes, "ds-badge", BADGE_VARIANTS) }, { Label: text }) : null;
     if (has("ds-input") && field && (field.type === "text" || field.type === "input" || field.type === "email" || field.type === "password" || field.type === "search")) {
@@ -107,6 +177,11 @@ export function instanceResolver(components: CreatedComponent[]) {
     if (has("ds-avatar")) return text && text.length <= 3 ? make("Avatar", {}, { Initials: text }) : null;
     if (has("ds-kbd")) return text ? make("Kbd", {}, { Keys: text }) : null;
     if (has("ds-separator")) return text === "" ? make("Separator", {}) : null;
+    if (has("ds-radio")) return make("Radio", { Checked: has("ds-radio-checked") ? "True" : "False" });
+    if (has("ds-chip")) return text ? make("Chip", { State: has("ds-chip-selected") ? "Selected" : "Default" }, { Label: text }) : null;
+    if (has("ds-tab")) return text ? make("Tab", { State: has("ds-tab-active") ? "Active" : "Default" }, { Label: text }) : null;
+    if (has("ds-pagination-item")) return text ? make("Pagination item", { State: has("ds-pagination-item-active") ? "Active" : "Default" }, { Label: text }) : null;
+    if (has("ds-tooltip")) return text ? make("Tooltip", {}, { Label: text }) : null;
     return null;
   };
 }
