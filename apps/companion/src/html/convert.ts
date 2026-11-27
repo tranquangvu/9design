@@ -1,5 +1,5 @@
 import type { DslNode, Fill, Gradient, Shadow } from "@9design/shared";
-import { snapSpacing } from "@9design/shared";
+import { matchShadow, snapSpacing } from "@9design/shared";
 import { colorHex, parseColor, toHex } from "./color";
 import { parseBackgroundImage, parseBlur, parseShadows, primaryFamily, px } from "./css";
 import type { RawEl, RawNode, RawRect, RawRun, RawStyle, RawText } from "./extract";
@@ -24,7 +24,9 @@ export interface ConvertOptions {
   /** Class → token that class paints its fill with (component kits), checked before guessing from the color. */
   classTokens?: Record<string, string>;
   /** Text styles in the file: text whose font, size, weight and line height match gets the style. */
-  textStyles?: { name: string; fontFamily: string; fontWeight: number; fontSize: number; lineHeight: number }[];
+  textStyles?: { name: string; fontFamily: string; fontWeight: number; fontSize: number; lineHeight: number; letterSpacing?: number }[];
+  /** Shadows equal to a Tailwind shadow-* get the file's "shadow/<step>" effect style. */
+  effectStyles?: boolean;
   /** Snap gaps and padding to the Tailwind spacing scale. */
   snapSpacing?: boolean;
   /** Turn an element into an instance of a file component (e.g. kit classes → the design system's components). */
@@ -58,6 +60,9 @@ const DEFAULT_MAX_NODES = 1500;
 interface Visual {
   fills: Fill[];
   stroke?: Out;
+  /** The stroke comes from CSS borders (border-box), not from a ring. */
+  borderStroke?: boolean;
+  effectStyle?: string;
   radius?: number | number[];
   shadows: Shadow[];
   blur: number;
@@ -309,12 +314,24 @@ class Converter {
     const corners = ["top-left", "top-right", "bottom-right", "bottom-left"].map((c) => corner(s[`border-${c}-radius`]));
     const radius = corners.every((c) => c === 0) ? undefined : corners.every((c) => c === corners[0]) ? corners[0] : corners;
 
+    // Tailwind rings (ring-1 ring-foreground/10: a spread-only shadow) are outlines: an outside stroke in Figma.
+    let shadows = parseShadows(s["box-shadow"]);
+    const borderStroke = !!stroke;
+    const rings = shadows.filter((sh) => !sh.inset && !sh.x && !sh.y && !sh.blur && (sh.spread ?? 0) > 0);
+    if (!stroke && rings.length === 1) {
+      const ring = rings[0]!;
+      stroke = { color: this.binder.bind(ring.color, "stroke", el.a.class), width: ring.spread!, align: "outside" };
+      shadows = shadows.filter((sh) => sh !== ring);
+    }
+    const step = this.opts.effectStyles && shadows.length ? matchShadow(shadows) : undefined;
+
     const overflow = [s["overflow-x"], s["overflow-y"]];
     return {
       fills,
-      ...(stroke ? { stroke } : {}),
+      ...(stroke ? { stroke, borderStroke } : {}),
       ...(radius !== undefined ? { radius } : {}),
-      shadows: parseShadows(s["box-shadow"]),
+      ...(step ? { effectStyle: `shadow/${step}` } : {}),
+      shadows,
       blur: parseBlur(s.filter),
       backdrop: parseBlur(s["backdrop-filter"]),
       opacity: s.opacity === undefined || s.opacity === "" ? 1 : parseFloat(s.opacity),
@@ -499,7 +516,7 @@ class Converter {
 
     // Space absorbed from the parent's uneven gaps sits outside this box's own geometry.
     if (extraPad) for (let i = 0; i < 4; i++) pad[i]! += extraPad[i]!;
-    if (item.vis.stroke) {
+    if (item.vis.borderStroke) {
       const b = borders(item.el);
       for (let i = 0; i < 4; i++) pad[i] = Math.max(0, pad[i]! - b[i]!);
       out.strokeInLayout = true;
@@ -650,7 +667,12 @@ class Converter {
     if (item.attrs["data-prop"]) out.property = item.attrs["data-prop"];
     const named = item.attrs["data-text-style"];
     const match = this.opts.textStyles?.find(
-      (t) => t.fontFamily === out.fontFamily && t.fontWeight === out.fontWeight && t.fontSize === out.fontSize && t.lineHeight === out.lineHeight,
+      (t) =>
+        t.fontFamily === out.fontFamily &&
+        t.fontWeight === out.fontWeight &&
+        t.fontSize === out.fontSize &&
+        t.lineHeight === out.lineHeight &&
+        Math.abs(((out.letterSpacing as number | undefined) ?? 0) - (t.letterSpacing ?? 0)) < 0.05,
     );
     if (named || match) out.textStyle = named ?? match!.name;
     if (built.spans.length) out.spans = built.spans;
@@ -727,7 +749,7 @@ class Converter {
         Object.assign(out, { type: "frame", layout: check ? "none" : "horizontal", width: place.width, height: place.height });
         applyVisual(out, check && !vis.stroke ? { ...vis, stroke: { color: "#9CA3AF", width: 1 }, radius: f.type === "radio" ? r2(item.w / 2) : 4 } : vis);
         const pad = pads(el);
-        if (vis.stroke && !check) {
+        if (vis.borderStroke && !check) {
           const b = borders(el);
           for (let i = 0; i < 4; i++) pad[i] = Math.max(0, pad[i]! - b[i]!);
           out.strokeInLayout = true;
@@ -870,6 +892,7 @@ function applyVisual(out: Out, v: Visual) {
   if (v.stroke) out.stroke = v.stroke;
   if (v.radius !== undefined) out.radius = v.radius;
   if (v.shadows.length) out.shadow = v.shadows.length === 1 ? v.shadows[0] : v.shadows;
+  if (v.effectStyle) out.effectStyle = v.effectStyle;
   if (v.blur) out.blur = v.blur;
   if (v.backdrop) out.backdropBlur = v.backdrop;
   if (v.opacity < 0.999) out.opacity = r2(v.opacity);

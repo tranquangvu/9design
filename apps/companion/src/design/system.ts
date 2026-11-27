@@ -8,7 +8,11 @@ import {
   iconPrefix,
   parseDesignSystem,
   resolveColors,
+  TAILWIND_FONT_WEIGHT,
+  TAILWIND_SHADOW,
   TAILWIND_SPACING,
+  TAILWIND_TEXT,
+  TAILWIND_TRACKING,
   snapSpacing,
   type ApplyDesignSystemInput,
   type DesignSystem,
@@ -110,48 +114,121 @@ export interface TextStyleSpec {
   lineHeight: number;
   letterSpacing?: number;
   textCase?: "none" | "upper" | "lower" | "title";
+  description?: string;
+  bind?: { fontSize?: string; fontWeight?: string; fontFamily?: string };
 }
 
-/** Type scale (Tailwind sizes), headings in the heading font. */
+const TEXT_STYLE_SIZES = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl"] as const;
+const TEXT_STYLE_WEIGHTS = ["normal", "medium", "semibold", "bold"] as const;
+/** Sizes from here up are headings: heading font, plus a tracking-tight variant of the heavy weights. */
+const HEADING_FROM = 5; // index of "2xl"
+
+/**
+ * Text styles named exactly like the Tailwind classes they stand for
+ * ("text-sm/font-medium", "text-4xl/font-bold tracking-tight", "font-mono/text-sm"),
+ * bound to the text/*, font-weight/* and font/* variables.
+ */
 export function textStyles(ds: DesignSystem): TextStyleSpec[] {
-  const h = headingFont(ds);
-  const b = ds.font;
-  const mono = fontKind(b) === "mono" ? b : "JetBrains Mono";
-  const editorial = ds.style === "sera";
-  return [
-    { name: "Display", fontFamily: h, fontWeight: 700, fontSize: 48, lineHeight: 48, letterSpacing: -1.2 },
-    { name: "Heading/H1", fontFamily: h, fontWeight: 700, fontSize: 36, lineHeight: 40, letterSpacing: -0.9 },
-    { name: "Heading/H2", fontFamily: h, fontWeight: 600, fontSize: 30, lineHeight: 36, letterSpacing: -0.75 },
-    { name: "Heading/H3", fontFamily: h, fontWeight: 600, fontSize: 24, lineHeight: 32, letterSpacing: -0.6 },
-    { name: "Heading/H4", fontFamily: h, fontWeight: 600, fontSize: 20, lineHeight: 28 },
-    { name: "Body/Large", fontFamily: b, fontWeight: 400, fontSize: 18, lineHeight: 28 },
-    { name: "Body/Default", fontFamily: b, fontWeight: 400, fontSize: 16, lineHeight: 24 },
-    { name: "Body/Small", fontFamily: b, fontWeight: 400, fontSize: 14, lineHeight: 20 },
-    editorial
-      ? { name: "Label", fontFamily: b, fontWeight: 600, fontSize: 12, lineHeight: 16, letterSpacing: 1.2, textCase: "upper" }
-      : { name: "Label", fontFamily: b, fontWeight: 500, fontSize: 14, lineHeight: 20 },
-    { name: "Caption", fontFamily: b, fontWeight: 400, fontSize: 12, lineHeight: 16 },
-    { name: "Code", fontFamily: mono, fontWeight: 400, fontSize: 14, lineHeight: 20 },
-  ];
+  const out: TextStyleSpec[] = [];
+  const family = { sans: ds.font, heading: headingFont(ds), mono: fontKind(ds.font) === "mono" ? ds.font : "JetBrains Mono" };
+  TEXT_STYLE_SIZES.forEach((size, i) => {
+    const [fontSize, lineHeight] = TAILWIND_TEXT[size]!;
+    const heading = i >= HEADING_FROM;
+    const font = heading ? "heading" : "sans";
+    for (const weight of TEXT_STYLE_WEIGHTS) {
+      const fontWeight = TAILWIND_FONT_WEIGHT[weight]!;
+      const variants = heading && (weight === "semibold" || weight === "bold") ? [false, true] : [false];
+      for (const tight of variants) {
+        const classes = `text-${size} font-${weight}${tight ? " tracking-tight" : ""}`;
+        out.push({
+          name: `text-${size}/font-${weight}${tight ? " tracking-tight" : ""}`,
+          fontFamily: family[font],
+          fontWeight,
+          fontSize,
+          lineHeight,
+          ...(tight ? { letterSpacing: Math.round(fontSize * TAILWIND_TRACKING.tight! * 100) / 100 } : {}),
+          description: `${classes}${heading ? " font-heading" : ""} · ${fontSize}/${lineHeight}px`,
+          bind: { fontSize: `text/${size}`, fontWeight: `font-weight/${weight}`, fontFamily: `font/${font}` },
+        });
+      }
+    }
+  });
+  for (const size of ["xs", "sm"] as const) {
+    const [fontSize, lineHeight] = TAILWIND_TEXT[size]!;
+    out.push({
+      name: `font-mono/text-${size}`,
+      fontFamily: family.mono,
+      fontWeight: 400,
+      fontSize,
+      lineHeight,
+      description: `font-mono text-${size} · ${fontSize}/${lineHeight}px`,
+      bind: { fontSize: `text/${size}`, fontWeight: "font-weight/normal", fontFamily: "font/mono" },
+    });
+  }
+  return out;
 }
 
-/** Input for the plugin's apply_design_system tool. */
+/** Text style names written by earlier versions, renamed in place on the next apply. */
+const LEGACY_TEXT_STYLES: Record<string, string> = {
+  Display: "text-5xl/font-bold tracking-tight",
+  "Heading/H1": "text-4xl/font-bold tracking-tight",
+  "Heading/H2": "text-3xl/font-semibold tracking-tight",
+  "Heading/H3": "text-2xl/font-semibold tracking-tight",
+  "Heading/H4": "text-xl/font-semibold",
+  "Body/Large": "text-lg/font-normal",
+  "Body/Default": "text-base/font-normal",
+  "Body/Small": "text-sm/font-normal",
+  Label: "text-sm/font-medium",
+  Caption: "text-xs/font-normal",
+  Code: "font-mono/text-sm",
+};
+
+/**
+ * Input for the plugin's apply_design_system tool. Every token is named like
+ * the Tailwind class it stands for, and carries its CSS variable as Dev Mode
+ * code syntax and the classes in its description.
+ */
 export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
   const { light, dark } = resolveColors(ds);
   // The chosen appearance is the collection's default (first) mode.
   const order = ds.mode === "dark" ? (["Dark", "Light"] as const) : (["Light", "Dark"] as const);
   const value = (m: string) => (m === "Dark" ? dark : light);
+  const radius = radiusScale(ds);
+  const fonts = { sans: ds.font, heading: headingFont(ds), mono: fontKind(ds.font) === "mono" ? ds.font : "JetBrains Mono" };
   return {
     collection: COLLECTION,
     modes: [...order],
-    colors: THEME_TOKENS.map((t) => ({ name: t, values: order.map((m) => value(m)[t]) })),
+    colors: THEME_TOKENS.map((t) => ({
+      name: t,
+      values: order.map((m) => value(m)[t]),
+      codeSyntax: `var(--${t})`,
+      description: `bg-${t} · text-${t} · border-${t}`,
+    })),
     numbers: [
-      ...Object.entries(radiusScale(ds)).map(([k, v]) => ({ name: `radius/${k}`, value: v })),
       ...Object.entries(TAILWIND_SPACING)
         .filter(([, v]) => v > 0)
-        .map(([k, v]) => ({ name: `spacing/${k}`, value: v })),
+        .map(([k, v]) => ({ name: `spacing/${k}`, value: v, codeSyntax: `--spacing(${k === "px" ? "1px" : k})`, description: `p-${k} · m-${k} · gap-${k} · ${v}px` })),
+      ...Object.entries(radius).map(([k, v]) => ({ name: `rounded/${k}`, value: v, codeSyntax: `var(--radius-${k})`, description: `rounded-${k} · ${v}px` })),
+      ...Object.entries(TAILWIND_TEXT).map(([k, [size, lh]]) => ({
+        name: `text/${k}`,
+        value: size,
+        codeSyntax: `var(--text-${k})`,
+        description: `text-${k} · ${size}px, line height ${lh}px`,
+      })),
+      ...Object.entries(TAILWIND_FONT_WEIGHT).map(([k, w]) => ({ name: `font-weight/${k}`, value: w, codeSyntax: `var(--font-weight-${k})`, description: `font-${k} · ${w}` })),
     ],
+    strings: (["sans", "heading", "mono"] as const).map((k) => ({
+      name: `font/${k}`,
+      value: fonts[k],
+      codeSyntax: `var(--font-${k})`,
+      description: `font-${k} · ${fonts[k]}`,
+    })),
     textStyles: textStyles(ds),
+    effectStyles: Object.entries(TAILWIND_SHADOW).map(([k, shadows]) => ({ name: `shadow/${k}`, description: `shadow-${k}`, shadows })),
+    renames: {
+      variables: Object.keys(radius).map((k) => ({ from: `radius/${k}`, to: `rounded/${k}` })),
+      textStyles: Object.entries(LEGACY_TEXT_STYLES).map(([from, to]) => ({ from, to })),
+    },
   };
 }
 
@@ -183,6 +260,7 @@ export function htmlDesign(ds: DesignSystem, components: DesignSystemState["comp
     classTokens: KIT_FILLS,
     textStyles: textStyles(ds),
     snapSpacing: true,
+    effectStyles: true,
     ...(components.length ? { instance: instanceResolver(components) } : {}),
   };
 }
@@ -199,7 +277,10 @@ export function designSystemPrompt(ds: DesignSystem, components: DesignSystemSta
 Style: ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
 Colors: ${title(ds.baseColor)} base, ${accentLabel(ds)}${ds.overrides?.light || ds.overrides?.dark ? ", with hand-picked token values" : ""}. Appearance: ${ds.mode}. Radius: ${ds.radius}rem (sm ${r.sm}, md ${r.md}, lg ${r.lg}, xl ${r.xl}, 2xl ${r["2xl"]}px).
 Fonts: ${ds.font}${ds.headingFont ? `, headings in ${ds.headingFont}` : ""}. Icons: ${icons.title} only (${icons.prefix}:<name>, e.g. ${icons.example}).
-The file has these as Figma variables (collection "${COLLECTION}", modes Light/Dark: ${THEME_TOKENS.slice(0, 6).join(", ")}, …) and text styles (Display, Heading/H1–H4, Body/Large|Default|Small, Label, Caption, Code). A "${STYLE_GUIDE_PAGE}" page shows them.
+Every token in the file is named like its Tailwind class, so developers can map designs to code at a glance (collection "${COLLECTION}", modes Light/Dark):
+- colors: ${THEME_TOKENS.slice(0, 6).join(", ")}, … (= bg-*/text-*/border-* names); spacing/<step> (p-4 → spacing/4 = 16px); rounded/sm…4xl; text/xs…9xl (font sizes); font-weight/normal…black; font/sans, font/heading, font/mono
+- text styles "text-<size>/font-<weight>" (+ " tracking-tight" for 2xl and up), e.g. text-sm/font-medium, text-4xl/font-bold tracking-tight, font-mono/text-sm; effect styles shadow/2xs…2xl
+Use these exact Tailwind classes (text-*, font-*, tracking-tight, rounded-*, shadow-*, gap-*/p-*) and the layers bind to the matching tokens. A "${STYLE_GUIDE_PAGE}" page shows them.
 
 With render_html (the theme and kit are preloaded):
 - Colors: only semantic classes: bg-background text-foreground, bg-card text-card-foreground, bg-primary text-primary-foreground, bg-secondary text-secondary-foreground, bg-muted text-muted-foreground, bg-accent text-accent-foreground, text-destructive, border-border, border-input, ring-ring, bg-chart-1…5, bg-sidebar…; opacity modifiers are fine (bg-primary/10). No palette colors (bg-blue-500) or hex, except inside imagery. They become variable-bound fills.
@@ -236,19 +317,36 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
   const swatch = (t: string) => `
       <div class="flex flex-col gap-2" data-name="${t}">
         <div class="h-16 rounded-lg ring-1 ring-foreground/10" style="background:${colors[t as keyof ThemeColors]}" data-fill="$${t}"></div>
-        <div class="flex flex-col"><span class="text-sm font-medium">${t}</span><span class="text-xs text-muted-foreground font-mono">${colors[t as keyof ThemeColors]}</span></div>
+        <div class="flex flex-col"><span class="text-sm font-medium">${t}</span><span class="text-xs text-muted-foreground font-mono">bg-${t}</span><span class="text-xs text-muted-foreground font-mono">${colors[t as keyof ThemeColors]}</span></div>
       </div>`;
   const groups: [string, string[]][] = [
     ["Surfaces", ["background", "foreground", "card", "card-foreground", "popover", "muted", "muted-foreground"]],
     ["Brand & actions", ["primary", "primary-foreground", "secondary", "secondary-foreground", "accent", "accent-foreground", "destructive"]],
     ["Lines & charts", ["border", "input", "ring", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5"]],
   ];
-  const type = textStyles(ds)
+  // One row per size (the style a designer reaches for first); every weight exists as a text style.
+  const all = textStyles(ds);
+  const shown = [
+    "text-6xl/font-bold tracking-tight",
+    "text-5xl/font-bold tracking-tight",
+    "text-4xl/font-bold tracking-tight",
+    "text-3xl/font-semibold tracking-tight",
+    "text-2xl/font-semibold tracking-tight",
+    "text-xl/font-semibold",
+    "text-lg/font-normal",
+    "text-base/font-normal",
+    "text-sm/font-medium",
+    "text-sm/font-normal",
+    "text-xs/font-normal",
+    "font-mono/text-sm",
+  ];
+  const type = shown
+    .map((n) => all.find((t) => t.name === n)!)
     .map(
       (t) => `
       <div class="flex items-baseline gap-8 border-b border-border pb-4" data-name="${t.name}">
-        <span class="w-40 shrink-0 text-xs text-muted-foreground font-mono">${t.name} · ${t.fontSize}/${t.lineHeight}</span>
-        <span data-text-style="${t.name}" style="font-family:'${t.fontFamily}';font-size:${t.fontSize}px;line-height:${t.lineHeight}px;font-weight:${t.fontWeight};letter-spacing:${t.letterSpacing ?? 0}px;${t.textCase === "upper" ? "text-transform:uppercase;" : ""}">${t.name.startsWith("Code") ? "const theme = useTheme()" : t.fontSize >= 20 ? "Design systems that scale" : "The quick brown fox jumps over the lazy dog."}</span>
+        <span class="w-72 shrink-0 text-xs text-muted-foreground font-mono">${t.description}</span>
+        <span data-text-style="${t.name}" style="font-family:'${t.fontFamily}';font-size:${t.fontSize}px;line-height:${t.lineHeight}px;font-weight:${t.fontWeight};letter-spacing:${t.letterSpacing ?? 0}px;${t.textCase === "upper" ? "text-transform:uppercase;" : ""}">${t.name.startsWith("font-mono") ? "const theme = useTheme()" : t.fontSize >= 20 ? "Design systems that scale" : "The quick brown fox jumps over the lazy dog."}</span>
       </div>`,
     )
     .join("");
@@ -267,7 +365,46 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
 
   <section class="flex flex-col gap-6" data-name="Typography">
     <h2 class="text-2xl font-semibold">Typography</h2>
+    <p class="text-sm text-muted-foreground">${all.length} text styles named like their classes: text-&lt;size&gt;/font-&lt;weight&gt; (normal, medium, semibold, bold), tracking-tight variants from text-2xl up, font-mono/text-xs|sm.</p>
     <div class="flex flex-col gap-4">${type}</div>
+  </section>
+
+  <section class="flex flex-col gap-6" data-name="Spacing">
+    <h2 class="text-2xl font-semibold">Spacing</h2>
+    <div class="flex flex-col gap-2">${["0.5", "1", "1.5", "2", "3", "4", "5", "6", "8", "10", "12", "16", "20", "24"]
+      .map(
+        (k) => `
+      <div class="flex items-center gap-4" data-name="spacing/${k}">
+        <span class="w-56 shrink-0 text-xs text-muted-foreground font-mono">spacing/${k} · p-${k} · ${TAILWIND_SPACING[k]}px</span>
+        <div class="h-4 rounded-sm bg-primary" style="width:${TAILWIND_SPACING[k]}px"></div>
+      </div>`,
+      )
+      .join("")}</div>
+  </section>
+
+  <section class="flex flex-col gap-6" data-name="Radius">
+    <h2 class="text-2xl font-semibold">Radius</h2>
+    <div class="flex flex-wrap gap-6">${["sm", "md", "lg", "xl", "2xl", "3xl", "4xl"]
+      .map(
+        (k) => `
+      <div class="flex flex-col gap-2" data-name="rounded/${k}">
+        <div class="size-20 bg-muted ring-1 ring-foreground/10 rounded-${k}"></div>
+        <span class="text-xs text-muted-foreground font-mono">rounded-${k} · ${radiusScale(ds)[k]}px</span>
+      </div>`,
+      )
+      .join("")}</div>
+  </section>
+
+  <section class="flex flex-col gap-6" data-name="Shadows">
+    <h2 class="text-2xl font-semibold">Shadows</h2>
+    <div class="flex flex-wrap gap-8">${["2xs", "xs", "sm", "md", "lg", "xl", "2xl"]
+      .map(
+        (k) => `
+      <div class="flex size-28 items-end rounded-lg bg-card p-3 shadow-${k}" data-name="shadow/${k}">
+        <span class="text-xs text-muted-foreground font-mono">shadow-${k}</span>
+      </div>`,
+      )
+      .join("")}</div>
   </section>
 
   <section class="flex flex-col gap-8" data-name="Components">

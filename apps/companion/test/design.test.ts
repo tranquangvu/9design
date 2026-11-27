@@ -52,8 +52,26 @@ describe("design system: choices and tokens", () => {
   it("snaps spacing to the Tailwind scale", () => {
     expect([0, 1, 3, 5, 13, 18, 22, 30, 45, 70, 90, 500, -9].map(snapSpacing)).toEqual([0, 1, 2, 4, 12, 16, 20, 28, 44, 64, 96, 500, -8]);
     const payload = applyPayload(ds());
-    expect(payload.numbers.find((n) => n.name === "spacing/4")).toEqual({ name: "spacing/4", value: 16 });
-    expect(payload.numbers.find((n) => n.name === "spacing/0.5")).toEqual({ name: "spacing/0.5", value: 2 });
+    expect(payload.numbers.find((n) => n.name === "spacing/4")).toMatchObject({ name: "spacing/4", value: 16 });
+    expect(payload.numbers.find((n) => n.name === "spacing/0.5")).toMatchObject({ name: "spacing/0.5", value: 2 });
+  });
+
+  it("names every token like its Tailwind class, with the CSS variable as Dev Mode code syntax", () => {
+    const p = applyPayload(ds({ headingFont: "Playfair Display" }));
+    const num = (name: string) => p.numbers.find((n) => n.name === name);
+    expect(num("spacing/4")).toEqual({ name: "spacing/4", value: 16, codeSyntax: "--spacing(4)", description: "p-4 · m-4 · gap-4 · 16px" });
+    expect(num("rounded/md")).toMatchObject({ value: 8, codeSyntax: "var(--radius-md)", description: "rounded-md · 8px" });
+    expect(num("text/sm")).toMatchObject({ value: 14, codeSyntax: "var(--text-sm)" });
+    expect(num("font-weight/semibold")).toMatchObject({ value: 600, description: "font-semibold · 600" });
+    expect(p.strings.find((s) => s.name === "font/heading")).toMatchObject({ value: "Playfair Display", codeSyntax: "var(--font-heading)" });
+    expect(p.colors.find((c) => c.name === "muted-foreground")).toMatchObject({ codeSyntax: "var(--muted-foreground)", description: expect.stringContaining("text-muted-foreground") });
+    const h1 = p.textStyles.find((t) => t.name === "text-4xl/font-bold tracking-tight")!;
+    expect(h1).toMatchObject({ fontFamily: "Playfair Display", fontSize: 36, lineHeight: 40, fontWeight: 700, letterSpacing: -0.9 });
+    expect(h1.bind).toEqual({ fontSize: "text/4xl", fontWeight: "font-weight/bold", fontFamily: "font/heading" });
+    expect(p.textStyles.find((t) => t.name === "text-sm/font-medium")).toMatchObject({ fontFamily: "Inter", fontSize: 14, lineHeight: 20, fontWeight: 500 });
+    expect(p.effectStyles.find((e) => e.name === "shadow/md")!.shadows).toHaveLength(2);
+    expect(p.renames.variables).toContainEqual({ from: "radius/md", to: "rounded/md" });
+    expect(p.renames.textStyles).toContainEqual({ from: "Heading/H1", to: "text-4xl/font-bold tracking-tight" });
   });
 
   it("validates untrusted settings", () => {
@@ -79,7 +97,7 @@ describe("design system: choices and tokens", () => {
     expect(light.modes).toEqual(["Light", "Dark"]);
     expect(light.colors).toHaveLength(31);
     expect(light.colors.find((c) => c.name === "primary")!.values).toEqual(["#171717", "#E5E5E5"]);
-    expect(light.textStyles.map((t) => t.name)).toContain("Heading/H1");
+    expect(light.textStyles.map((t) => t.name)).toContain("text-4xl/font-bold tracking-tight");
     expect(applyPayload(ds({ mode: "dark" })).modes).toEqual(["Dark", "Light"]);
   });
 
@@ -152,7 +170,10 @@ describe.skipIf(!browser)("design system: style guide in headless Chrome", () =>
     const fills = new Set(nodes.map((n: any) => n.fill).filter((f) => typeof f === "string" && f.startsWith("$")));
     for (const t of ["$primary", "$card", "$muted", "$chart-1", "$destructive"]) expect(fills).toContain(t);
     const styles = new Set(nodes.map((n: any) => n.textStyle).filter(Boolean));
-    for (const t of ["Display", "Heading/H1", "Body/Default", "Code"]) expect(styles).toContain(t);
+    for (const t of ["text-5xl/font-bold tracking-tight", "text-4xl/font-bold tracking-tight", "text-base/font-normal", "text-sm/font-medium", "font-mono/text-sm"]) {
+      expect(styles).toContain(t);
+    }
+    expect(new Set(nodes.map((n: any) => n.effectStyle).filter(Boolean))).toEqual(new Set(["shadow/2xs", "shadow/xs", "shadow/sm", "shadow/md", "shadow/lg", "shadow/xl", "shadow/2xl"]));
     // Maia buttons are pills: radius is half the 36px control height.
     const primary = nodes.find((n: any) => n.type === "text" && n.text === "Primary") as any;
     expect(nodes.find((n) => n.id === primary.parent)).toMatchObject({ fill: "$primary", height: 36, radius: 18 });

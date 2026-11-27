@@ -17,7 +17,7 @@ export interface HtmlToDslOptions {
   name?: string;
   signal?: AbortSignal;
   /** The project's design system: extra Tailwind input (theme + kit) and token/text-style binding. */
-  design?: { css: string } & Pick<ConvertOptions, "tokens" | "classTokens" | "textStyles" | "snapSpacing" | "instance">;
+  design?: { css: string } & Pick<ConvertOptions, "tokens" | "classTokens" | "textStyles" | "snapSpacing" | "instance" | "effectStyles">;
 }
 
 export interface HtmlToDslResult {
