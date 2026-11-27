@@ -46,6 +46,10 @@ type ChatItem =
 const COMMANDS = [
   { name: "/init", help: "Inspect the file and write the project brief" },
   { name: "/review", help: "Review and polish the selection (or the last design)" },
+  { name: "/responsive", help: "/responsive [mobile tablet desktop]: versions of the selection for other screens" },
+  { name: "/states", help: "Empty, loading, error… states of the selected screen" },
+  { name: "/dark", help: "Copy the selection into dark mode and check contrast" },
+  { name: "/explore", help: "/explore <what>: 3 different design directions" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },
@@ -210,7 +214,8 @@ export function App() {
       case "flow": {
         // Announce each page as its build starts.
         const started = msg.flow?.pages.find((p, i) => p.status === "building" && flow?.pages[i]?.status !== "building");
-        if (started && msg.flow) push({ kind: "info", text: `Page ${msg.flow.pages.indexOf(started) + 1}/${msg.flow.pages.length} · ${started.name}` });
+        const label = { flow: "Page", responsive: "Version", states: "State", directions: "Direction" }[msg.flow?.kind ?? "flow"];
+        if (started && msg.flow) push({ kind: "info", text: `${label} ${msg.flow.pages.indexOf(started) + 1}/${msg.flow.pages.length} · ${started.name}` });
         setFlow(msg.flow);
         break;
       }

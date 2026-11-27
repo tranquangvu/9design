@@ -168,12 +168,20 @@ export interface FlowPage {
   status: "pending" | "building" | "done" | "failed";
   /** Figma id of the page's frame once built. */
   frameId?: string;
+  /** Job-specific instructions (a state to show, a direction to explore, a viewport to adapt to). */
+  brief?: string;
+  /** The frame this one is derived from (responsive versions, states): read as HTML and placed beside. */
+  sourceId?: string;
+  width?: number;
+  height?: number;
 }
 
 /** A multi-screen design the agent planned (an app, a feature, a user flow) and builds page by page. */
 export interface Flow {
   id: string;
   name: string;
+  /** flow: screens of an app or feature, linked as a prototype; responsive / states / directions: versions of existing frames or alternatives. Default flow. */
+  kind?: "flow" | "responsive" | "states" | "directions";
   platform: "mobile" | "tablet" | "desktop";
   width: number;
   /** Fixed screen height (mobile), or none to fit the content. */

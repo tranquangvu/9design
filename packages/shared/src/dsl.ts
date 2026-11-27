@@ -316,7 +316,10 @@ export const UpdateInput = z.object({
 });
 export type UpdateInput = z.infer<typeof UpdateInput>;
 
-export const GetSelectionInput = z.object({});
+export const GetSelectionInput = z.object({
+  ids: z.array(z.string()).max(10).optional().describe("Read these layers (Figma ids) instead of the current selection"),
+});
+export type GetSelectionInput = z.infer<typeof GetSelectionInput>;
 export const ScreenshotInput = z.object({
   nodeId: z.string().optional().describe("Figma node id; default = last rendered root or current selection"),
 });

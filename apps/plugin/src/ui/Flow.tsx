@@ -5,6 +5,8 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 
+const KIND_LABEL = { flow: "Flow", responsive: "Responsive", states: "States", directions: "Directions" } as const;
+
 /** Progress of a multi-page flow: its pages, which one is being built, and Continue after a stop. */
 export function FlowCard({ flow, working, onShow, onContinue }: { flow: Flow; working: boolean; onShow: (frameId: string) => void; onContinue: () => void }) {
   const [open, setOpen] = useState(true);
@@ -14,9 +16,12 @@ export function FlowCard({ flow, working, onShow, onContinue }: { flow: Flow; wo
     <div className="mx-2 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-xs">
       <div className="flex items-center gap-2">
         <WorkflowIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{flow.name}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+          {flow.kind && flow.kind !== "flow" && <span className="text-muted-foreground">{KIND_LABEL[flow.kind]} · </span>}
+          {flow.name}
+        </span>
         <Badge variant={flow.status === "done" ? "success" : "secondary"}>
-          {flow.status === "done" ? `Done${flow.linked ? ` · ${flow.linked} links` : ""}` : `${done}/${flow.pages.length} pages`}
+          {flow.status === "done" ? `Done${flow.linked ? ` · ${flow.linked} links` : ""}` : `${done}/${flow.pages.length}`}
         </Badge>
         <Button variant="ghost" size="icon-xs" aria-label={open ? "Hide pages" : "Show pages"} onClick={() => setOpen(!open)}>
           {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
@@ -59,7 +64,10 @@ export function FlowCard({ flow, working, onShow, onContinue }: { flow: Flow; wo
           <PlayIcon /> Continue ({left} left)
         </Button>
       )}
-      {flow.status === "done" && <p className="text-xs text-muted-foreground">Pages are in the “{flow.section}” section. Press Present in Figma to click through the prototype.</p>}
+      {flow.status === "done" && (flow.kind ?? "flow") === "flow" && (
+        <p className="text-xs text-muted-foreground">Pages are in the “{flow.section}” section. Press Present in Figma to click through the prototype.</p>
+      )}
+      {flow.status === "done" && flow.kind === "directions" && <p className="text-xs text-muted-foreground">Tell the agent which direction to develop, or what to mix.</p>}
     </div>
   );
 }

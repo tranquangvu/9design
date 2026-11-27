@@ -57,6 +57,114 @@ export function createFlow(plan: PlanFlowInput): Flow {
 
 export const nextPage = (flow: Flow) => flow.pages.find((p) => p.status === "pending");
 
+// ---------- jobs on existing frames: responsive versions, states, design directions ----------
+
+export const VIEWPORTS = { mobile: 390, tablet: 768, desktop: 1440 } as const;
+export type Viewport = keyof typeof VIEWPORTS;
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "frame";
+
+/** Responsive versions of existing frames: one job per frame and target viewport (other than its own width). */
+export function responsiveJob(sources: { id: string; name: string; width: number }[], viewports: Viewport[]): Flow {
+  const pages: FlowPage[] = [];
+  for (const src of sources)
+    for (const v of viewports) {
+      if (Math.abs(VIEWPORTS[v] - src.width) < 40) continue;
+      const label = v[0]!.toUpperCase() + v.slice(1);
+      pages.push({
+        id: `${slug(src.name)}-${v}`.slice(0, 40),
+        name: `${src.name.replace(/ · (Desktop|Tablet|Mobile)$/, "")} · ${label}`,
+        purpose: `${label} version of "${src.name}"`,
+        content: [],
+        links: [],
+        status: "pending",
+        sourceId: src.id,
+        width: VIEWPORTS[v],
+        brief: RESPONSIVE_BRIEF[v],
+      });
+    }
+  return { id: randomUUID(), name: sources.length === 1 ? `${sources[0]!.name} · responsive` : "Responsive versions", kind: "responsive", platform: "desktop", width: 1440, section: "", summary: "", pages, status: "building" };
+}
+
+const RESPONSIVE_BRIEF: Record<Viewport, string> = {
+  mobile:
+    "Phone (390px): one column; navigation collapses into a top bar with a menu button or a bottom tab bar; multi-column grids stack (cards full width or a horizontal scroller); side panels move below the content or behind a button; tables become stacked rows or cards; type scales down (display 32-40px, body 15-16px); 16-20px side padding; tap targets at least 44px; keep the primary action reachable (sticky bottom button when it matters).",
+  tablet:
+    "Tablet (768px): two columns where content allows; navigation as a compact top bar or a collapsible sidebar; grids of 3-4 become 2; 24-32px side padding; type between desktop and phone.",
+  desktop:
+    "Desktop (1440px): content centered in a 1200-1280px container; navigation as a full top bar or a sidebar; stacked sections become side-by-side layouts and grids of 3-4 columns; generous whitespace; hover states for interactive elements.",
+};
+
+export const PlanVariantsInput = z.object({
+  kind: z.enum(["states", "directions"]).describe("states: versions of an existing screen in other states; directions: distinct design alternatives for the same request"),
+  name: z.string().min(1).max(80).describe("What these are for, e.g. 'Inbox states' or 'Pricing page directions'"),
+  sourceId: z.string().optional().describe("states: the Figma id of the screen the states derive from"),
+  items: z
+    .array(
+      z.object({
+        id: z.string().regex(SLUG),
+        name: z.string().min(1).max(60).describe("e.g. 'Empty', 'Loading', 'Error', or a direction's name like 'Editorial'"),
+        brief: z.string().min(1).max(800).describe("What this state shows, or the direction's concept: layout, type, color, imagery, mood, what makes it different"),
+      }),
+    )
+    .min(2)
+    .max(12),
+});
+export type PlanVariantsInput = z.infer<typeof PlanVariantsInput>;
+
+export function variantsJob(plan: PlanVariantsInput, source: { id: string; name: string; width: number; height?: number } | null): Flow {
+  if (plan.kind === "states" && !source) throw new Error("states need sourceId: the screen they derive from.");
+  return {
+    id: randomUUID(),
+    name: plan.name,
+    kind: plan.kind,
+    platform: source && source.width <= 480 ? "mobile" : "desktop",
+    width: source?.width ?? 1440,
+    ...(source?.height && source.width <= 480 ? { height: source.height } : {}),
+    section: plan.kind === "directions" ? `${plan.name}` : "",
+    summary: "",
+    pages: plan.items.map((i): FlowPage => ({
+      id: i.id,
+      name: source ? `${source.name} · ${i.name}` : i.name,
+      purpose: i.brief,
+      content: [],
+      links: [],
+      status: "pending",
+      brief: i.brief,
+      ...(source ? { sourceId: source.id } : {}),
+    })),
+    status: "building",
+  };
+}
+
+/** The per-job prompt for responsive versions, states and directions. */
+export function jobPrompt(flow: Flow, page: FlowPage, sourceHtml: string | undefined): string {
+  const index = flow.pages.indexOf(page) + 1;
+  const n = flow.pages.length;
+  const source = sourceHtml ? `\nThe source frame as HTML + Tailwind (Figma ids in data-figma-id):\n<source>\n${sourceHtml}\n</source>\n` : "";
+  const call = `Call render_html once with flowPage: "${page.id}" (width ${page.width ?? flow.width}px${page.height ?? flow.height ? `, height ${page.height ?? flow.height}px` : ""}; it is named and placed for you).`;
+  switch (flow.kind) {
+    case "responsive":
+      return `Responsive version ${index}/${n}: adapt "${page.purpose.replace(/^.* version of /, "")}" to ${page.width}px.
+${page.brief}
+Rebuild the layout for this width, not a scaled copy: keep every piece of content, the copy, the images (same data-photo or src), the tokens and the components, and keep data-name on the same elements so the versions stay comparable.${source}
+${call} Check it with one screenshot, fix real problems, then reply with one short sentence.`;
+    case "states":
+      return `State ${index}/${n} of the screen: ${page.name}.
+${page.brief}
+Start from the source screen and change only what this state needs (content, an empty illustration, skeletons, an error banner, a dialog on top, a disabled button). Keep the layout, the navigation and the data-name of every element that stays, so Smart Animate can move between states.${source}
+${call} Check it with one screenshot, then reply with one short sentence.`;
+    case "directions": {
+      const others = flow.pages.filter((p) => p !== page).map((p) => p.name);
+      return `Design direction ${index}/${n} for "${flow.name}": ${page.name}.
+${page.brief}
+Make it clearly different from the other directions (${others.join(", ")}) in layout, typography, color use and imagery, while covering the same content and staying within the project's design system when there is one. Commit to the direction; no hedging toward the others.${source}
+${call} Check it with one screenshot, then reply with one short sentence.`;
+    }
+    default:
+      return "";
+  }
+}
+
 /** The prompt for building one page of a flow (the companion sends it as its own turn). */
 export function pagePrompt(flow: Flow, page: FlowPage): string {
   const index = flow.pages.indexOf(page) + 1;
@@ -76,4 +184,4 @@ Check the result with one screenshot, fix real problems, then reply with one sho
 }
 
 export const FLOW_GUIDE = `# Apps, features and flows
-When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;
+When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions). Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;

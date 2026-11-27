@@ -30,7 +30,7 @@ import {
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
 import { componentsHtml } from "./design/components";
-import { nextPage, pagePrompt } from "./flow";
+import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
@@ -75,7 +75,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -116,6 +116,12 @@ interface TurnOptions {
 /** The reviewer looks and measures; it cannot edit. */
 const REVIEW_CANVAS_TOOLS: ToolName[] = ["screenshot", "check_design", "get_design_context"];
 const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "read_skill_file"];
+
+const STATES_PROMPT = (id: string, name: string) =>
+  `Plan the states of the screen "${name}" (id ${id}): read it with get_selection, think about what this screen goes through for real users (first use / empty, loading, error, success or confirmation, long and short content, partial data, no permission, offline, a destructive action's confirm dialog), and call plan_variants with kind "states", sourceId "${id}" and only the states that matter for this screen (3-7). Each brief says exactly what changes. Leave dark mode out (the /dark command copies a frame into dark mode). Do not draw in this turn.`;
+
+const EXPLORE_PROMPT = (what: string) =>
+  `Explore design directions for ${what}. Call plan_variants with kind "directions" and 3 genuinely different directions (for example editorial vs. product-led vs. bold graphic), each with a concept brief: layout, typography, color use, imagery, mood, and what makes it distinct. Do not draw in this turn.`;
 const zeroUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
 const endWith = (stopReason: string, usage = zeroUsage()): TurnEnd => ({ type: "turn_end", stopReason, usage });
 
@@ -203,9 +209,11 @@ export class Connection {
         this.hub.touch(this);
         if (this.flowRunning || this.reviewRunning) return this.send({ type: "error", message: "The agent is still working. Press Stop first." });
         this.pendingReview = null;
+        this.renderedRoots = [];
         const end = await this.prompt(msg.sessionId, msg.text, msg.context, msg.model ?? null);
         this.send(end);
-        const finished = ["end_turn", "max_steps", "max_tokens", "stop_sequence"].includes(end.stopReason);
+        // "command": a command that started a job or drew without a model turn (/responsive, /dark).
+        const finished = ["end_turn", "max_steps", "max_tokens", "stop_sequence", "command"].includes(end.stopReason);
         // A turn that planned a flow hands over to the page-by-page build.
         if (this.flow?.status === "building") {
           if (finished) await this.runFlow(msg.model ?? null);
@@ -481,6 +489,62 @@ export class Connection {
         return this.modelTurn(sessionId, "/init", INIT_PROMPT, context, [...DEFAULT_LOCAL_TOOLS, "write_project_brief"], model);
       case "/compact":
         return this.compact(sessionId);
+      case "/responsive": {
+        const viewports = arg
+          .toLowerCase()
+          .split(/[\s,]+/)
+          .filter((v): v is Viewport => v in VIEWPORTS);
+        const ids = context.selection.map((n) => n.id);
+        const fromFlow = !ids.length && this.flow && (this.flow.kind ?? "flow") === "flow" ? this.flow.pages.flatMap((p) => (p.frameId ? [p.frameId] : [])) : [];
+        const targets = ids.length ? ids : fromFlow;
+        if (!targets.length) {
+          this.send({ type: "error", message: "Select the frames to adapt (or build a flow first). Usage: /responsive [mobile] [tablet] [desktop]" });
+          return endWith("error");
+        }
+        const info = (await this.callTool("node_info", { ids: targets.slice(0, 20) }, "agent")) as { nodes: { id: string; name: string; width: number }[] };
+        const job = responsiveJob(info.nodes, viewports.length ? viewports : (Object.keys(VIEWPORTS) as Viewport[]));
+        if (!job.pages.length) {
+          this.send({ type: "error", message: "Those frames already have these widths." });
+          return endWith("error");
+        }
+        await this.startJob(sessionId, trimmed, job);
+        return endWith("command");
+      }
+      case "/states": {
+        const target = context.selection[0];
+        if (!target) {
+          this.send({ type: "error", message: "Select the screen to make states for." });
+          return endWith("error");
+        }
+        return this.modelTurn(sessionId, trimmed, `${STATES_PROMPT(target.id, target.name)}${arg ? `\nThe user adds: ${arg}` : ""}`, context, DEFAULT_LOCAL_TOOLS, model, true);
+      }
+      case "/explore": {
+        const what = arg || (context.selection.length ? `the selected design (${context.selection.map((n) => `"${n.name}" id ${n.id}`).join(", ")})` : "");
+        if (!what) {
+          this.send({ type: "error", message: "Usage: /explore <what to design>, or select a design to explore alternatives for." });
+          return endWith("error");
+        }
+        return this.modelTurn(sessionId, trimmed, EXPLORE_PROMPT(what), context, DEFAULT_LOCAL_TOOLS, model, true);
+      }
+      case "/dark": {
+        const ids = context.selection.map((n) => n.id).slice(0, 10);
+        if (!ids.length) {
+          this.send({ type: "error", message: "Select the frames to check in dark mode." });
+          return endWith("error");
+        }
+        const copies: string[] = [];
+        for (const id of ids) {
+          const info = (await this.callTool("node_info", { ids: [id] }, "agent")) as { nodes: { name: string }[] };
+          const copy = (await this.callTool("duplicate", { nodeId: id, name: `${info.nodes[0]?.name ?? "Frame"} · Dark`, mode: "Dark", side: "right" }, "agent")) as { id: string; warnings: string[] };
+          copies.push(copy.id);
+          if (copy.warnings.length) this.send({ type: "notice", text: copy.warnings.join(" ") });
+        }
+        const checks = await Promise.all(copies.map((id) => this.callTool("check_design", { nodeId: id }, "agent") as Promise<{ findings: { rule: string }[] }>));
+        const contrast = checks.flatMap((c) => c.findings.filter((f) => f.rule === "low-contrast")).length;
+        this.send({ type: "notice", text: `Made ${copies.length} dark copy(ies). ${contrast ? `${contrast} contrast problem(s) found: ask me to fix them, or run /review on the copies.` : "No contrast problems measured."}` });
+        this.renderedRoots = copies;
+        return endWith("command");
+      }
       case "/review": {
         const ids = context.selection.map((n) => n.id).slice(0, 3);
         const targets = ids.length ? ids : this.renderedRoots.slice(-1);
@@ -741,11 +805,14 @@ export class Connection {
         page.status = "building";
         this.sendFlow();
         const index = flow.pages.indexOf(page) + 1;
-        const end = await this.modelTurn(sessionId, `Page ${index}/${flow.pages.length} · ${page.name}`, pagePrompt(flow, page), this.context, DEFAULT_LOCAL_TOOLS, model, false);
+        const kind = flow.kind ?? "flow";
+        const prompt = kind === "flow" ? pagePrompt(flow, page) : jobPrompt(flow, page, page.sourceId ? await this.nodeHtml(page.sourceId) : undefined);
+        const label = { flow: "Page", responsive: "Version", states: "State", directions: "Direction" }[kind];
+        const end = await this.modelTurn(sessionId, `${label} ${index}/${flow.pages.length} · ${page.name}`, prompt, this.context, DEFAULT_LOCAL_TOOLS, model, false);
         this.send(end);
         let stopped = this.flowStop || end.stopReason === "aborted" || end.stopReason === "error" || end.stopReason === "busy";
         // Review the page (one fix round) before moving on, so later pages copy a reviewed design language.
-        if (!stopped && (page.status as string) === "done" && page.frameId && this.autoReview()) {
+        if (!stopped && (page.status as string) === "done" && page.frameId && this.autoReview() && flow.kind !== "states") {
           const review = await this.reviewLoop(sessionId, [page.frameId], `${page.name}: ${page.purpose}`, model, 1);
           if (review?.status === "stopped" || this.flowStop) stopped = true;
         }
@@ -763,6 +830,20 @@ export class Connection {
     }
   }
 
+  /** Start a job (responsive versions) without a planning turn: attach it to the session and build it. */
+  private async startJob(sessionId: string | null, title: string, job: Flow) {
+    let session = sessionId ? await loadSession(this.projectId, sessionId) : null;
+    if (!session) {
+      session = createSession(this.projectId, title);
+      await saveSession(session);
+      this.send({ type: "session", session: summary(session) });
+    }
+    this.currentSessionId = session.id;
+    this.flowSessionId = session.id;
+    this.flow = job;
+    this.sendFlow();
+  }
+
   private async pauseFlow() {
     if (!this.flow || !this.flowSessionId) return;
     this.flow.status = "paused";
@@ -774,6 +855,16 @@ export class Connection {
     const built = flow.pages.filter((p) => p.status === "done" && p.frameId);
     const failed = flow.pages.filter((p) => p.status === "failed");
     flow.status = failed.length ? "paused" : "done";
+    if (flow.kind && flow.kind !== "flow") {
+      const retry = failed.length ? ` ${failed.length} failed: press Continue to retry.` : "";
+      const text = {
+        responsive: `Built ${built.length} responsive version(s), next to their originals.${retry}`,
+        states: `Built ${built.length} state(s) below the screen.${retry}`,
+        directions: `Built ${built.length} directions in the "${flow.section}" section. Tell me which one to develop (e.g. "go with ${built[0]?.name ?? "the first"}"), or what to mix.${retry}`,
+      }[flow.kind];
+      this.send({ type: "notice", text });
+      return;
+    }
     if (built.length) {
       try {
         const linked = (await this.callTool(
@@ -928,11 +1019,16 @@ export class Connection {
 
   // ---------- canvas tools ----------
 
-  /** The selection as HTML (for the prompt); empty when it cannot be read quickly. */
-  private async selectionSnapshot(): Promise<string | undefined> {
+  /** A layer as HTML + Tailwind (for job prompts that start from an existing frame). */
+  private nodeHtml(id: string): Promise<string | undefined> {
+    return this.selectionSnapshot([id]);
+  }
+
+  /** The selection (or the given layers) as HTML for the prompt; empty when it cannot be read quickly. */
+  private async selectionSnapshot(ids?: string[]): Promise<string | undefined> {
     try {
       const result = (await Promise.race([
-        this.callTool("get_selection", {}, "agent"),
+        this.callTool("get_selection", ids ? { ids } : {}, "agent"),
         new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), SELECTION_TIMEOUT_MS)),
       ])) as { html?: { id: string; html: string }[]; truncated?: boolean };
       if (!result.html?.length) return undefined;

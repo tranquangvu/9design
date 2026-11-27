@@ -3,6 +3,7 @@ import type {
   CanvasToolName,
   AnnotateInput,
   CheckDesignInput,
+  GetSelectionInput,
   DuplicateInput,
   GetTextsInput,
   OrganizeInput,
@@ -41,7 +42,7 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
     case "update":
       return update(input as UpdateInput, assets);
     case "get_selection":
-      return serializeSelection();
+      return serializeSelection((input as GetSelectionInput).ids);
     case "screenshot":
       return screenshot(input as ScreenshotInput);
     case "get_design_context":

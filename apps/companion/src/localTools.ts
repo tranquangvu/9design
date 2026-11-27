@@ -3,7 +3,7 @@ import type { CanvasToolName, Flow } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
 import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
-import { createFlow, PlanFlowInput } from "./flow";
+import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { SubmitReviewInput } from "./review";
 import { htmlToDsl } from "./html";
@@ -93,13 +93,18 @@ export const LOCAL_TOOLS = {
       const flow = flowPage ? ctx.flow?.current() : null;
       const page = flow?.pages.find((p) => p.id === flowPage);
       if (flowPage && !page) throw new Error(`No page "${flowPage}" in the current flow${flow ? ` (pages: ${flow.pages.map((p) => p.id).join(", ")})` : "; call plan_flow first"}.`);
-      const height = requestedHeight ?? flow?.height;
+      const height = requestedHeight ?? page?.height ?? (flow?.kind === "responsive" ? undefined : flow?.height);
       const name = requestedName ?? page?.name;
-      const section = page && !replaceId && !page.frameId ? flow!.section : undefined;
+      const section = page && !replaceId && !page.frameId && !page.sourceId && flow!.section ? flow!.section : undefined;
+      // Responsive versions sit to the right of their source, states below it.
+      if (page?.sourceId && !page.frameId && !replaceId && !besideId) {
+        besideId = page.sourceId;
+        side = side ?? (flow?.kind === "states" ? "below" : "right");
+      }
       if (page?.frameId && !replaceId) replaceId = page.frameId; // building a page again replaces it
       // Replacing a layer: lay the HTML out at that layer's width unless told otherwise.
       // Replacing a layer: lay the HTML out at that layer's width and keep its name, unless told otherwise.
-      let width = requestedWidth ?? flow?.width ?? 1440;
+      let width = requestedWidth ?? page?.width ?? flow?.width ?? 1440;
       let layerName = name;
       if (replaceId && (!requestedWidth || !name)) {
         try {
@@ -186,6 +191,27 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  plan_variants: define({
+    description:
+      "Plan several versions of existing work, built one per turn: kind 'states' for the states of a screen (empty, loading, error, success, long content, permissions), kind 'directions' for 2-4 genuinely different design directions to choose from. Directions go into one section; states sit below their screen.",
+    schema: PlanVariantsInput,
+    async run(plan, ctx) {
+      if (!ctx.flow) throw new Error("Not available here.");
+      let source: { id: string; name: string; width: number; height?: number } | null = null;
+      if (plan.sourceId) {
+        const info = (await ctx.callTool("node_info", { ids: [plan.sourceId] })) as { nodes: { id: string; name: string; width: number; height: number }[] };
+        source = info.nodes[0] ?? null;
+        if (!source) throw new Error(`Layer ${plan.sourceId} not found.`);
+      }
+      const job = variantsJob(plan, source);
+      ctx.flow.set(job);
+      const list = job.pages.map((p, i) => `${i + 1}. ${p.id}: ${p.name}`).join("\n");
+      return ctx.flow.auto
+        ? `Planned ${job.pages.length} ${plan.kind}.\n${list}\nThey are built one per turn; you will be prompted for each. In this turn, reply with one or two sentences and do not draw anything.`
+        : `Planned ${job.pages.length} ${plan.kind}.\n${list}\nNow build each with render_html and flowPage set to its id${source ? ` (start from the source frame: get_selection with ids ["${source.id}"])` : ""}.`;
+    },
+  }),
+
   load_skill: define({
     description: "Load the full instructions of a skill listed in the system prompt. Call it before designing when a skill matches.",
     schema: z.object({ name: z.string().describe("Skill name from the Skills list") }),
@@ -240,4 +266,4 @@ export const LOCAL_TOOLS = {
 export type LocalToolName = keyof typeof LOCAL_TOOLS;
 
 /** Local tools available on every normal turn. */
-export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "plan_flow", "load_skill", "read_skill_file", "remember"];
+export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "plan_flow", "plan_variants", "load_skill", "read_skill_file", "remember"];

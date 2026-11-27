@@ -14,9 +14,11 @@ const MAX_TEXT = 2000;
 
 type Out = Record<string, unknown>;
 
-export async function serializeSelection(): Promise<{ nodes: Out[]; truncated: boolean; note?: string }> {
-  const selection = figma.currentPage.selection;
-  if (!selection.length) return { nodes: [], truncated: false, note: "Nothing is selected." };
+export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]; truncated: boolean; note?: string }> {
+  const selection = ids?.length
+    ? ((await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter((n) => n && n.type !== "PAGE" && n.type !== "DOCUMENT") as SceneNode[])
+    : figma.currentPage.selection;
+  if (!selection.length) return { nodes: [], truncated: false, note: ids?.length ? "None of these layers were found." : "Nothing is selected." };
   const nodes: Out[] = [];
   let truncated = false;
 

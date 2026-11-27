@@ -197,6 +197,7 @@ describe("agent turn", () => {
       "save_version",
       "render_html",
       "plan_flow",
+      "plan_variants",
       "load_skill",
       "read_skill_file",
       "remember",
@@ -468,6 +469,46 @@ describe("flows: plan an app, build every page, link the prototype", () => {
     });
     expect(prompts.some((t: string) => t.includes("Build page 2/3") && t.includes('flowPage: "sign-up"'))).toBe(true);
     expect((await p.next("notice")).text).toMatch(/Built 3\/3 pages of "Quill"/);
+    p.close();
+  });
+});
+
+describe("jobs: responsive versions of existing frames", () => {
+  it.skipIf(!chrome)("/responsive builds a version per viewport beside its source, starting from the source's HTML", async () => {
+    const calls: { name: string; input: any }[] = [];
+    let n = 0;
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "node_info") return { nodes: [{ id: "5:1", name: "Home", type: "FRAME", width: 1440, height: 900, top: "5:1" }] };
+      if (name === "get_selection") return { nodes: [{ id: "5:1", parent: null, name: "Home", type: "frame", width: 1440, layout: "vertical" }, { id: "5:2", parent: "5:1", name: "Title", type: "text", text: "Hello" }], truncated: false };
+      if (name === "render") return { ...rendered(input), rootId: `8:${++n}` };
+      return { ok: true };
+    });
+    await p.pair("proj-responsive");
+    const page = (id: string) => ({ blocks: [{ type: "tool_use", name: "render_html", input: { flowPage: id, html: `<div class="p-4"><h1 class="text-2xl">Hello</h1></div>` } }] });
+    api.script(page("home-mobile"), { blocks: [{ type: "text", text: "Mobile done." }] }, page("home-tablet"), { blocks: [{ type: "text", text: "Tablet done." }] });
+    p.send({ type: "prompt", sessionId: null, text: "/responsive mobile tablet", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "5:1", name: "Home", type: "FRAME" }] } });
+
+    let flow;
+    do flow = (await p.next("flow")).flow;
+    while (flow?.status !== "done");
+    expect(flow.kind).toBe("responsive");
+    expect(flow.pages.map((x: any) => [x.name, x.width, x.status])).toEqual([
+      ["Home · Mobile", 390, "done"],
+      ["Home · Tablet", 768, "done"],
+    ]);
+    const renders = calls.filter((c) => c.name === "render");
+    expect(renders.map((r) => [r.input.beside, r.input.nodes[0].width, r.input.nodes[0].name])).toEqual([
+      [{ id: "5:1", side: "right" }, 390, "Home · Mobile"],
+      [{ id: "5:1", side: "right" }, 768, "Home · Tablet"],
+    ]);
+    expect(calls.some((c) => c.name === "get_selection" && c.input.ids?.[0] === "5:1")).toBe(true);
+    const prompts = api.requests.map((r: any) => JSON.stringify(r.messages.at(-1))).filter((t: string) => t.includes("Responsive version"));
+    expect(prompts.length).toBe(2);
+    expect(prompts[0]).toContain("adapt");
+    expect(prompts[0]).toContain("<source>");
+    expect(calls.some((c) => c.name === "link_flow")).toBe(false);
+    expect((await p.next("notice")).text).toMatch(/Built 2 responsive version/);
     p.close();
   });
 });
