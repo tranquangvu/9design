@@ -1,4 +1,5 @@
 import type { AssetMap } from "./constants";
+import type { DesignSystem, DesignSystemState } from "./design";
 
 /**
  * WebSocket protocol between the Figma plugin UI and the local companion.
@@ -6,7 +7,7 @@ import type { AssetMap } from "./constants";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /**
  * Where a model runs.
@@ -105,6 +106,8 @@ export interface Workspace {
   memory: Record<MemoryScope, string[]>;
   skills: SkillSummary[];
   paths: { home: string; project: string };
+  /** The project's design system, or null before it is set up. */
+  designSystem: DesignSystemState | null;
 }
 
 export interface PromptContext {
@@ -138,7 +141,9 @@ export type ClientMessage =
   /** Save the default model. Replies `providers`. */
   | { type: "set_default_model"; model: ModelRef }
   /** Re-check CLIs (install, sign-in) and refresh model lists. Replies `providers`. */
-  | { type: "refresh_providers" };
+  | { type: "refresh_providers" }
+  /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
+  | { type: "set_design_system"; system: DesignSystem; apply: boolean };
 
 // ---------- companion -> plugin ----------
 export type ServerMessage =

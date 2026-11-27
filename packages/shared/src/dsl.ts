@@ -265,6 +265,13 @@ export const RenderInput = z.object({
     .string()
     .optional()
     .describe("Figma node id to replace in place (from get_selection). Omit to create a new design"),
+  page: z.string().min(1).max(100).optional().describe("Page to draw on (created if missing). Default: the current page"),
+  mode: z
+    .string()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe("Variable mode for the root, e.g. 'Dark': every collection with a mode of that name renders in it"),
 });
 export type RenderInput = z.infer<typeof RenderInput>;
 
@@ -291,6 +298,33 @@ export const GetDesignContextInput = z.object({
 export type GetDesignContextInput = z.infer<typeof GetDesignContextInput>;
 export const GetPageOverviewInput = z.object({});
 
+/** Writes the project's design system into the file: color variables (one value per mode), radius variables and text styles. */
+export const ApplyDesignSystemInput = z.object({
+  collection: z.string().min(1).max(60),
+  modes: z.array(z.string().min(1).max(30)).min(1).max(4),
+  colors: z.array(z.object({ name: z.string().min(1).max(80), values: z.array(HexColor).min(1) })).max(200),
+  numbers: z.array(z.object({ name: z.string().min(1).max(80), value: z.number() })).max(50).default([]),
+  textStyles: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(80),
+        fontFamily: z.string(),
+        fontWeight: z.number().int().min(100).max(900),
+        fontSize: z.number().positive(),
+        lineHeight: z.number().positive(),
+        letterSpacing: z.number().optional(),
+        textCase: z.enum(["none", "upper", "lower", "title"]).optional(),
+      }),
+    )
+    .max(50)
+    .default([]),
+});
+export type ApplyDesignSystemInput = z.infer<typeof ApplyDesignSystemInput>;
+
+/** Canvas tools the companion runs itself (never offered to models). */
+export const INTERNAL_TOOL_INPUTS = { apply_design_system: ApplyDesignSystemInput } as const;
+export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
+
 /** Tools executed by the plugin on the canvas. */
 export const TOOL_INPUTS = {
   render: RenderInput,
@@ -301,6 +335,8 @@ export const TOOL_INPUTS = {
   get_page_overview: GetPageOverviewInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
+/** Everything the plugin can execute: model tools plus internal ones. */
+export type CanvasToolName = ToolName | InternalToolName;
 
 /** Result of a screenshot tool call; the companion turns it into an image block. */
 export interface ScreenshotResult {
