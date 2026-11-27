@@ -6,6 +6,7 @@ import {
   applyFrame,
   applyInstanceProps,
   applyLayoutPlacement,
+  applyRadius,
   applyShape,
   applyText,
   isAutoLayout,
@@ -123,7 +124,7 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
         r.fills = [solid("#E5E7EB")!];
         ctx.warnings.push(`Image for "${spec.id}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
       }
-      if (spec.radius !== undefined) r.cornerRadius = spec.radius;
+      applyRadius(r, spec.radius);
       node = r;
       break;
     }

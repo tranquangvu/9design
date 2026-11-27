@@ -1,5 +1,5 @@
-import { firstSolidHex } from "./color";
-import { normalizeStyle, WEIGHT_BY_STYLE } from "./fonts";
+import { gradientSpec, toHex, type GradientSpec } from "./color";
+import { isItalic, weightOf } from "./fonts";
 
 /**
  * Canvas → DSL. Output mirrors the render DSL (ids are Figma ids) so the model
@@ -39,7 +39,9 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
   if ("opacity" in node && node.opacity < 1) base.opacity = round(node.opacity, 2);
   if (!node.visible) base.visible = false;
   const parentNode = node.parent;
-  if (parent && parentNode && "layoutMode" in parentNode && parentNode.layoutMode === "NONE") {
+  const absolute = "layoutPositioning" in node && node.layoutPositioning === "ABSOLUTE";
+  if (absolute) base.position = "absolute";
+  if (parent && parentNode && "layoutMode" in parentNode && (parentNode.layoutMode === "NONE" || absolute)) {
     base.x = Math.round(node.x);
     base.y = Math.round(node.y);
   }
@@ -77,11 +79,8 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
       }
       out.width = sizing(f, "width");
       out.height = sizing(f, "height");
-      const fill = await colorOf(f, "fills");
-      if (fill) out.fill = fill;
-      if (typeof f.cornerRadius === "number" && f.cornerRadius) out.radius = f.cornerRadius;
-      const stroke = await colorOf(f, "strokes");
-      if (stroke && typeof f.strokeWeight === "number") out.stroke = { color: stroke, width: f.strokeWeight };
+      await shapeStyle(f, out);
+      effectsOf(f, out);
       if (f.clipsContent) out.clip = true;
       return out;
     }
@@ -94,18 +93,16 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
         const style = await figma.getStyleByIdAsync(t.textStyleId);
         if (style) out.textStyle = style.name;
       }
-      if (typeof t.fontSize === "number") out.fontSize = t.fontSize;
-      if (t.fontName !== figma.mixed) {
-        out.fontFamily = t.fontName.family;
-        out.fontWeight = WEIGHT_BY_STYLE[normalizeStyle(t.fontName.style)] ?? 400;
-      }
-      const color = await colorOf(t, "fills");
-      if (color) out.color = color;
+      await textStyleOf(t, out);
       if (t.textAlignHorizontal !== "LEFT" && t.textAlignHorizontal !== "JUSTIFIED") {
         out.align = t.textAlignHorizontal.toLowerCase();
       }
       if (t.lineHeight !== figma.mixed && t.lineHeight.unit === "PIXELS") out.lineHeight = t.lineHeight.value;
+      const textCase = t.textCase !== figma.mixed ? TEXT_CASE[t.textCase] : undefined;
+      if (textCase) out.textCase = textCase;
+      if (t.textTruncation === "ENDING" && t.maxLines) out.maxLines = t.maxLines;
       out.width = t.textAutoResize === "WIDTH_AND_HEIGHT" ? "hug" : sizing(t, "width");
+      effectsOf(t, out);
       return out;
     }
     case "RECTANGLE":
@@ -117,10 +114,8 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
         width: sizing(node, "width"),
         height: sizing(node, "height"),
       };
+      await shapeStyle(node, out);
       if (hasImage) out.note = "Has an image fill. Keep it, or re-create it as an image node with a new url.";
-      const fill = await colorOf(node, "fills");
-      if (fill) out.fill = fill;
-      if (node.type === "RECTANGLE" && typeof node.cornerRadius === "number" && node.cornerRadius) out.radius = node.cornerRadius;
       return out;
     }
     default:
@@ -135,8 +130,12 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
   }
 }
 
-/** "$style name", "$variable name" or hex for the first visible solid paint. */
-async function colorOf(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin, field: "fills" | "strokes"): Promise<string | undefined> {
+type Fill = string | GradientSpec;
+
+const TEXT_CASE: Partial<Record<TextCase, string>> = { UPPER: "upper", LOWER: "lower", TITLE: "title" };
+
+/** "$style name" or "$variable name" when the paints are bound to a token. */
+async function tokenOf(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin, field: "fills" | "strokes"): Promise<string | undefined> {
   const styleId = field === "fills" ? (node as GeometryMixin).fillStyleId : node.strokeStyleId;
   if (typeof styleId === "string" && styleId) {
     const style = await figma.getStyleByIdAsync(styleId);
@@ -147,7 +146,113 @@ async function colorOf(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin
     const variable = await figma.variables.getVariableByIdAsync(bound.id);
     if (variable) return `$${variable.name}`;
   }
-  return firstSolidHex(node[field]);
+  return undefined;
+}
+
+/** Visible solid and gradient paints as DSL fills (images are reported separately). */
+function paintsToFills(paints: ReadonlyArray<Paint> | PluginAPI["mixed"]): { fills: Fill[]; image: boolean } {
+  const fills: Fill[] = [];
+  let image = false;
+  if (!Array.isArray(paints)) return { fills, image };
+  for (const p of paints as ReadonlyArray<Paint>) {
+    if (p.visible === false) continue;
+    if (p.type === "SOLID") fills.push(toHex(p.color, p.opacity ?? 1));
+    else if (p.type === "IMAGE") image = true;
+    else {
+      const g = gradientSpec(p as GradientPaint);
+      if (g) fills.push(g);
+    }
+  }
+  return { fills, image };
+}
+
+/** fill (a token, one paint or a list), radius and stroke of frames and shapes. */
+async function shapeStyle(node: FrameNode | RectangleNode | EllipseNode | ComponentNode | ComponentSetNode, out: Out) {
+  const token = await tokenOf(node, "fills");
+  const { fills, image } = paintsToFills(node.fills);
+  if (token) out.fill = token;
+  else if (fills.length) out.fill = fills.length === 1 ? fills[0] : fills;
+  if (image && node.type !== "RECTANGLE" && node.type !== "ELLIPSE") {
+    out.note = "Has an image fill (omitted from fill). Keep it, or set a new image fill with a url.";
+  }
+
+  if ("topLeftRadius" in node) {
+    if (node.cornerRadius === figma.mixed) {
+      out.radius = [node.topLeftRadius, node.topRightRadius, node.bottomRightRadius, node.bottomLeftRadius];
+    } else if (node.cornerRadius) out.radius = node.cornerRadius;
+  }
+
+  const strokeToken = await tokenOf(node, "strokes");
+  const strokeColor = strokeToken ?? paintsToFills(node.strokes).fills.find((f): f is string => typeof f === "string");
+  if (!strokeColor) return;
+  const sides =
+    "strokeTopWeight" in node ? [node.strokeTopWeight, node.strokeRightWeight, node.strokeBottomWeight, node.strokeLeftWeight] : null;
+  const width = node.strokeWeight === figma.mixed ? sides : node.strokeWeight;
+  if (!width || (typeof width === "number" && width <= 0)) return;
+  const stroke: Out = { color: strokeColor, width };
+  if (node.strokeAlign !== "INSIDE") stroke.align = node.strokeAlign.toLowerCase();
+  if (node.dashPattern.length) stroke.dash = [...node.dashPattern];
+  out.stroke = stroke;
+}
+
+/** Shadows (top first, like CSS), layer blur and background blur. */
+function effectsOf(node: SceneNode & BlendMixin, out: Out) {
+  const shadows: Out[] = [];
+  for (const e of node.effects) {
+    if (!e.visible) continue;
+    if (e.type === "DROP_SHADOW" || e.type === "INNER_SHADOW") {
+      const s: Out = { color: toHex(e.color, e.color.a), x: e.offset.x, y: e.offset.y, blur: e.radius };
+      if (e.spread) s.spread = e.spread;
+      if (e.type === "INNER_SHADOW") s.inset = true;
+      shadows.unshift(s);
+    } else if (e.type === "LAYER_BLUR") out.blur = e.radius;
+    else if (e.type === "BACKGROUND_BLUR") out.backdropBlur = e.radius;
+  }
+  if (shadows.length) out.shadow = shadows.length === 1 ? shadows[0] : shadows;
+}
+
+const SEGMENT_FIELDS = ["fontName", "fontSize", "fills", "textDecoration", "letterSpacing"] as const;
+type Segment = Pick<StyledTextSegment, (typeof SEGMENT_FIELDS)[number] | "characters" | "start" | "end">;
+
+function segmentStyle(seg: Segment): Out {
+  const style: Out = { fontFamily: seg.fontName.family, fontWeight: weightOf(seg.fontName), fontSize: seg.fontSize };
+  if (isItalic(seg.fontName)) style.italic = true;
+  const { fills } = paintsToFills(seg.fills);
+  if (fills.length) style.color = fills[0];
+  if (seg.textDecoration !== "NONE") style.decoration = seg.textDecoration.toLowerCase();
+  const ls = seg.letterSpacing;
+  if (ls.value) style.letterSpacing = ls.unit === "PIXELS" ? ls.value : round((ls.value / 100) * seg.fontSize, 2);
+  return style;
+}
+
+/** Defaults a span must state to undo a base style it does not share. */
+const SPAN_RESET: Out = { italic: false, decoration: "none", letterSpacing: 0 };
+
+/** Font, color and decoration; mixed styles become the longest run's style plus spans for the rest. */
+async function textStyleOf(t: TextNode, out: Out) {
+  const segments = t.characters.length ? (t.getStyledTextSegments([...SEGMENT_FIELDS]) as Segment[]) : [];
+  const token = await tokenOf(t, "fills");
+  if (!segments.length) {
+    if (t.fontName !== figma.mixed) Object.assign(out, { fontFamily: t.fontName.family, fontWeight: weightOf(t.fontName) });
+    if (typeof t.fontSize === "number") out.fontSize = t.fontSize;
+    if (token) out.color = token;
+    return;
+  }
+  const main = segments.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
+  const base = segmentStyle(main);
+  Object.assign(out, base);
+  if (token && segments.length === 1) out.color = token;
+  if (segments.length === 1) return;
+  const spans: Out[] = [];
+  for (const seg of segments) {
+    if (seg === main || seg.start >= MAX_TEXT) continue;
+    const style = segmentStyle(seg);
+    const diff: Out = {};
+    for (const [k, v] of Object.entries(style)) if (JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v;
+    for (const k of Object.keys(SPAN_RESET)) if (base[k] !== undefined && style[k] === undefined) diff[k] = SPAN_RESET[k];
+    if (Object.keys(diff).length) spans.push({ start: seg.start, end: Math.min(seg.end, MAX_TEXT), ...diff });
+  }
+  if (spans.length) out.spans = spans;
 }
 
 function sizing(node: SceneNode, axis: "width" | "height"): number | "fill" | "hug" {

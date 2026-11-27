@@ -1,6 +1,6 @@
-import type { AssetMap, UpdateProps } from "@9design/shared";
-import { solid } from "./color";
-import { loadNodeFonts, resolveFont, weightOf } from "./fonts";
+import type { AssetMap, Fill, Shadow, TextFill, UpdateProps } from "@9design/shared";
+import { gradientPaint, parseHex, solid } from "./color";
+import { isItalic, loadNodeFonts, resolveFont, weightOf } from "./fonts";
 import { applyColor, type Tokens } from "./tokens";
 
 /**
@@ -21,7 +21,25 @@ type Size = number | "fill" | "hug";
 const MAIN_ALIGN = { start: "MIN", center: "CENTER", end: "MAX", "space-between": "SPACE_BETWEEN" } as const;
 const CROSS_ALIGN = { start: "MIN", center: "CENTER", end: "MAX" } as const;
 const TEXT_ALIGN = { left: "LEFT", center: "CENTER", right: "RIGHT" } as const;
-const TEXT_KEYS = ["text", "textStyle", "fontSize", "fontWeight", "fontFamily", "align", "lineHeight", "letterSpacing"] as const;
+const TEXT_KEYS = [
+  "text",
+  "textStyle",
+  "fontSize",
+  "fontWeight",
+  "fontFamily",
+  "align",
+  "lineHeight",
+  "letterSpacing",
+  "italic",
+  "decoration",
+  "textCase",
+  "maxLines",
+  "spans",
+] as const;
+const DECORATION = { none: "NONE", underline: "UNDERLINE", strikethrough: "STRIKETHROUGH" } as const;
+const TEXT_CASE = { none: "ORIGINAL", upper: "UPPER", lower: "LOWER", title: "TITLE" } as const;
+const STROKE_ALIGN = { inside: "INSIDE", center: "CENTER", outside: "OUTSIDE" } as const;
+const FIT = { fill: "FILL", fit: "FIT", crop: "CROP" } as const;
 
 /** Run one property group; a Figma error becomes a warning instead of failing the call. */
 async function attempt(ctx: Ctx, label: string, fn: () => unknown | Promise<unknown>) {
@@ -57,49 +75,113 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     }
   });
   await attempt(ctx, `${label} fill`, async () => {
-    if (p.fill !== undefined) await applyColor(f, "fills", p.fill, ctx.tokens, ctx.warnings);
+    if (p.fill !== undefined) await applyFills(f, p.fill, ctx, label);
     else if (isNew) f.fills = [];
   });
   await applyShapeStyle(f, p, ctx, label);
-  await attempt(ctx, `${label} effects`, async () => {
+  await attempt(ctx, `${label} clip`, () => {
     if (p.clip !== undefined) f.clipsContent = p.clip;
     else if (isNew) f.clipsContent = false;
-    if (p.shadow) {
-      const c = p.shadow.color.startsWith("#") ? solid(p.shadow.color) : null;
-      if (!c) ctx.warnings.push(`${label}: shadow color must be hex`);
-      else
-        f.effects = [
-          {
-            type: "DROP_SHADOW",
-            color: { ...c.color, a: c.opacity ?? 1 },
-            offset: { x: p.shadow.x, y: p.shadow.y },
-            radius: p.shadow.blur,
-            spread: p.shadow.spread ?? 0,
-            visible: true,
-            blendMode: "NORMAL",
-          },
-        ];
-    }
   });
+  await attempt(ctx, `${label} effects`, () => applyEffects(f, p, ctx, label));
+}
+
+/** Fills for frames and shapes: a color (tokens bind to variables/styles), a gradient, an image or a list (bottom to top). */
+export async function applyFills(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin, value: Fill | Fill[], ctx: Ctx, label: string) {
+  if (typeof value === "string") return applyColor(node, "fills", value, ctx.tokens, ctx.warnings);
+  const paints: Paint[] = [];
+  for (const fill of Array.isArray(value) ? value : [value]) paints.push(...(await paintsFor(fill, ctx, label)));
+  node.fills = paints;
+}
+
+async function paintsFor(fill: Fill, ctx: Ctx, label: string): Promise<Paint[]> {
+  if (typeof fill === "string") {
+    const resolved = await ctx.tokens.color(fill, ctx.warnings, label);
+    if ("paints" in resolved) return resolved.paints;
+    const style = await figma.getStyleByIdAsync(resolved.styleId);
+    return style?.type === "PAINT" ? [...(style as PaintStyle).paints] : [];
+  }
+  if (fill.type === "image") {
+    const asset = ctx.assets[fill.url];
+    if (asset?.kind === "image") {
+      const image = figma.createImage(figma.base64Decode(asset.base64));
+      return [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[fill.fit ?? "fill"] }];
+    }
+    ctx.warnings.push(`${label}: background image unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}).`);
+    return [solid("#E5E7EB")!];
+  }
+  const paint = gradientPaint(fill);
+  if (!paint) ctx.warnings.push(`${label}: gradient stops must be hex colors.`);
+  return paint ? [paint] : [];
+}
+
+/** Text fill: a color (or token) or a gradient. */
+async function applyTextFill(t: TextNode, value: TextFill, ctx: Ctx, label: string) {
+  if (typeof value === "string") return applyColor(t, "fills", value, ctx.tokens, ctx.warnings);
+  t.fills = await paintsFor(value, ctx, label);
+}
+
+/** Shadows, layer blur and background blur. Effect kinds that are not given are kept (update). */
+function applyEffects(node: SceneNode & BlendMixin, p: Props, ctx: Ctx, label: string) {
+  if (p.shadow === undefined && p.blur === undefined && p.backdropBlur === undefined) return;
+  const keep = node.effects.filter((e) => {
+    if (e.type === "DROP_SHADOW" || e.type === "INNER_SHADOW") return p.shadow === undefined;
+    if (e.type === "LAYER_BLUR") return p.blur === undefined;
+    if (e.type === "BACKGROUND_BLUR") return p.backdropBlur === undefined;
+    return true;
+  });
+  const effects: Effect[] = [];
+  const shadows: Shadow[] = p.shadow === undefined ? [] : Array.isArray(p.shadow) ? p.shadow : [p.shadow];
+  // CSS lists the top shadow first; Figma paints the list bottom to top.
+  for (const s of [...shadows].reverse()) {
+    const c = parseHex(s.color);
+    if (!c) {
+      ctx.warnings.push(`${label}: shadow color must be hex`);
+      continue;
+    }
+    effects.push({
+      type: s.inset ? "INNER_SHADOW" : "DROP_SHADOW",
+      color: c,
+      offset: { x: s.x, y: s.y },
+      radius: s.blur,
+      spread: s.spread ?? 0,
+      visible: true,
+      blendMode: "NORMAL",
+    });
+  }
+  if (p.blur) effects.push({ type: "LAYER_BLUR", blurType: "NORMAL", radius: p.blur, visible: true });
+  if (p.backdropBlur) effects.push({ type: "BACKGROUND_BLUR", blurType: "NORMAL", radius: p.backdropBlur, visible: true });
+  node.effects = [...keep, ...effects];
 }
 
 /** radius + stroke for frames and shapes. */
 export async function applyShapeStyle(node: SceneNode & GeometryMixin & MinimalStrokesMixin, p: Props, ctx: Ctx, label: string) {
-  await attempt(ctx, `${label} radius`, () => {
-    if (p.radius !== undefined && "cornerRadius" in node) (node as RectangleNode).cornerRadius = p.radius;
-  });
+  await attempt(ctx, `${label} radius`, () => applyRadius(node, p.radius));
   await attempt(ctx, `${label} stroke`, async () => {
     if (!p.stroke) return;
-    await applyColor(node, "strokes", p.stroke.color, ctx.tokens, ctx.warnings);
-    node.strokeWeight = p.stroke.width;
-    if ("strokeAlign" in node) (node as RectangleNode).strokeAlign = "INSIDE";
+    const s = p.stroke;
+    await applyColor(node, "strokes", s.color, ctx.tokens, ctx.warnings);
+    if (typeof s.width === "number") node.strokeWeight = s.width;
+    else if ("strokeTopWeight" in node) {
+      const n = node as FrameNode;
+      [n.strokeTopWeight, n.strokeRightWeight, n.strokeBottomWeight, n.strokeLeftWeight] = s.width;
+    } else node.strokeWeight = Math.max(...s.width);
+    if ("strokeAlign" in node) (node as RectangleNode).strokeAlign = STROKE_ALIGN[s.align ?? "inside"];
+    if (s.dash) node.dashPattern = s.dash;
   });
+}
+
+export function applyRadius(node: SceneNode, radius: number | number[] | undefined) {
+  if (radius === undefined || !("cornerRadius" in node)) return;
+  const n = node as RectangleNode;
+  if (typeof radius === "number") n.cornerRadius = radius;
+  else [n.topLeftRadius, n.topRightRadius, n.bottomRightRadius, n.bottomLeftRadius] = radius as [number, number, number, number];
 }
 
 export async function applyShape(node: RectangleNode | EllipseNode, p: Props, ctx: Ctx, isNew: boolean) {
   const label = `"${p.id ?? node.name}"`;
   await attempt(ctx, `${label} fill`, async () => {
-    if (p.fill !== undefined) await applyColor(node, "fills", p.fill, ctx.tokens, ctx.warnings);
+    if (p.fill !== undefined) await applyFills(node, p.fill, ctx, label);
     else if (isNew) node.fills = [];
   });
   await applyShapeStyle(node, p, ctx, label);
@@ -119,11 +201,12 @@ export async function applyText(t: TextNode, p: Props, ctx: Ctx, isNew: boolean)
       }
       ctx.warnings.push(`${label}: unknown text style "${p.textStyle}"; used font fields instead.`);
     }
-    if (isNew || p.fontFamily !== undefined || p.fontWeight !== undefined) {
+    if (isNew || p.fontFamily !== undefined || p.fontWeight !== undefined || p.italic !== undefined) {
       const current = t.fontName !== figma.mixed ? t.fontName : null;
       const family = p.fontFamily ?? (isNew ? "Inter" : current?.family ?? "Inter");
       const weight = p.fontWeight ?? (isNew || !current ? 400 : weightOf(current));
-      t.fontName = await resolveFont(family, weight, ctx.warnings);
+      const italic = p.italic ?? (!isNew && current ? isItalic(current) : false);
+      t.fontName = await resolveFont(family, weight, ctx.warnings, italic);
     }
     if (p.fontSize !== undefined) t.fontSize = p.fontSize;
     else if (isNew && !p.textStyle) t.fontSize = 16;
@@ -134,11 +217,50 @@ export async function applyText(t: TextNode, p: Props, ctx: Ctx, isNew: boolean)
   await attempt(ctx, `${label} text`, () => {
     if (p.text !== undefined) t.characters = p.text;
     if (p.align) t.textAlignHorizontal = TEXT_ALIGN[p.align];
+    if (p.decoration) t.textDecoration = DECORATION[p.decoration];
+    if (p.textCase) t.textCase = TEXT_CASE[p.textCase];
+    if (p.maxLines !== undefined) {
+      t.textTruncation = "ENDING";
+      t.maxLines = p.maxLines;
+    }
   });
   await attempt(ctx, `${label} color`, async () => {
-    if (p.color !== undefined) await applyColor(t, "fills", p.color, ctx.tokens, ctx.warnings);
+    if (p.color !== undefined) await applyTextFill(t, p.color, ctx, label);
     else if (isNew) t.fills = [solid("#111111")!];
   });
+  if (p.spans?.length) await applySpans(t, p.spans, ctx, label);
+}
+
+type Span = NonNullable<Props["spans"]>[number];
+
+/** Rich text: style overrides on character ranges. One bad span becomes a warning. */
+async function applySpans(t: TextNode, spans: Span[], ctx: Ctx, label: string) {
+  const length = t.characters.length;
+  for (const s of spans) {
+    const start = Math.max(0, s.start);
+    const end = Math.min(length, s.end);
+    if (start >= end) {
+      ctx.warnings.push(`${label}: span [${s.start}, ${s.end}) is outside the text (length ${length}); skipped.`);
+      continue;
+    }
+    await attempt(ctx, `${label} span [${start}, ${end})`, async () => {
+      if (s.fontFamily !== undefined || s.fontWeight !== undefined || s.italic !== undefined) {
+        const base = t.getRangeFontName(start, start + 1) as FontName;
+        const font = await resolveFont(s.fontFamily ?? base.family, s.fontWeight ?? weightOf(base), ctx.warnings, s.italic ?? isItalic(base));
+        t.setRangeFontName(start, end, font);
+      }
+      if (s.fontSize !== undefined) t.setRangeFontSize(start, end, s.fontSize);
+      if (s.letterSpacing !== undefined) t.setRangeLetterSpacing(start, end, { value: s.letterSpacing, unit: "PIXELS" });
+      if (s.decoration) t.setRangeTextDecoration(start, end, DECORATION[s.decoration]);
+      if (s.color !== undefined) {
+        if (typeof s.color === "string") {
+          const resolved = await ctx.tokens.color(s.color, ctx.warnings, label);
+          if ("styleId" in resolved) await t.setRangeFillStyleIdAsync(start, end, resolved.styleId);
+          else t.setRangeFills(start, end, resolved.paints);
+        } else t.setRangeFills(start, end, await paintsFor(s.color, ctx, label));
+      }
+    });
+  }
 }
 
 export async function applyInstanceProps(inst: InstanceNode, p: Props, ctx: Ctx) {
@@ -158,16 +280,21 @@ export const hasTextKeys = (p: Props) => TEXT_KEYS.some((k) => p[k] !== undefine
 
 export function applyLayoutPlacement(
   node: SceneNode,
-  p: { width?: Size; height?: Size; x?: number; y?: number; id?: string },
+  p: { width?: Size; height?: Size; x?: number; y?: number; id?: string; position?: "auto" | "absolute" },
   ctx: Ctx,
   defaults: { width?: Size; height?: Size } = {},
 ) {
   const parentAuto = isAutoLayout(node.parent);
-  if (!parentAuto && node.parent && node.parent.type !== "PAGE") {
+  const label = `"${p.id ?? node.name}"`;
+  if (p.position !== undefined && "layoutPositioning" in node) {
+    if (parentAuto) node.layoutPositioning = p.position === "absolute" ? "ABSOLUTE" : "AUTO";
+    else if (p.position === "absolute") ctx.warnings.push(`${label} is absolute but its parent is not auto layout; x/y apply as usual.`);
+  }
+  const absolute = parentAuto && "layoutPositioning" in node && node.layoutPositioning === "ABSOLUTE";
+  if ((!parentAuto || absolute) && node.parent && node.parent.type !== "PAGE") {
     if (p.x !== undefined) node.x = p.x;
     if (p.y !== undefined) node.y = p.y;
   }
-  const label = `"${p.id ?? node.name}"`;
 
   if (node.type === "TEXT") {
     const width = p.width ?? defaults.width;

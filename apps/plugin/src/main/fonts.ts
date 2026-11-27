@@ -29,15 +29,21 @@ async function stylesFor(family: string): Promise<FontName[]> {
   return available.filter((x) => x.fontName.family.toLowerCase() === f).map((x) => x.fontName);
 }
 
-/** Closest installed upright style of family for weight, or null if the family is missing. */
-async function pickFont(family: string, weight: number): Promise<FontName | null> {
-  const styles = (await stylesFor(family)).filter((s) => !/italic|oblique/i.test(s.style));
+const ITALIC = /italic|oblique/i;
+/** Weight of a style name, ignoring "Italic" ("Bold Italic" → 700, "Italic" → 400). */
+const styleWeight = (style: string) => WEIGHT_BY_STYLE[normalizeStyle(style.replace(ITALIC, "")) || "regular"];
+
+/** Closest installed style of family for weight (italic or upright), or null if the family is missing. */
+async function pickFont(family: string, weight: number, italic = false): Promise<FontName | null> {
+  const all = await stylesFor(family);
+  let styles = all.filter((s) => ITALIC.test(s.style) === italic);
+  if (!styles.length) styles = all.filter((s) => !ITALIC.test(s.style));
   if (!styles.length) return null;
   const want = Math.round(weight / 100) * 100;
   let best: FontName | null = null;
   let bestDist = Infinity;
   for (const s of styles) {
-    const w = WEIGHT_BY_STYLE[normalizeStyle(s.style)];
+    const w = styleWeight(s.style);
     if (w === undefined) continue;
     const d = Math.abs(w - want);
     if (d < bestDist) [best, bestDist] = [s, d];
@@ -45,15 +51,15 @@ async function pickFont(family: string, weight: number): Promise<FontName | null
   return best ?? styles[0]!;
 }
 
-/** Resolve family + weight to an installed font and load it. Falls back to Inter. */
-export async function resolveFont(family: string, weight: number, warnings: string[]): Promise<FontName> {
-  const key = `${family.toLowerCase()}|${Math.round(weight / 100) * 100}`;
+/** Resolve family + weight (+ italic) to an installed font and load it. Falls back to Inter. */
+export async function resolveFont(family: string, weight: number, warnings: string[], italic = false): Promise<FontName> {
+  const key = `${family.toLowerCase()}|${Math.round(weight / 100) * 100}|${italic ? "i" : ""}`;
   let font = resolved.get(key);
   if (!font) {
-    font = (await pickFont(family, weight)) ?? undefined;
+    font = (await pickFont(family, weight, italic)) ?? undefined;
     if (!font) {
       warnings.push(`Font "${family}" is not available; used Inter instead.`);
-      font = (await pickFont("Inter", weight)) ?? { family: "Inter", style: "Regular" };
+      font = (await pickFont("Inter", weight, italic)) ?? { family: "Inter", style: "Regular" };
     }
     resolved.set(key, font);
   }
@@ -68,5 +74,7 @@ export async function loadNodeFonts(t: TextNode): Promise<void> {
 }
 
 export function weightOf(font: FontName): number {
-  return WEIGHT_BY_STYLE[normalizeStyle(font.style)] ?? 400;
+  return styleWeight(font.style) ?? 400;
 }
+
+export const isItalic = (font: FontName) => ITALIC.test(font.style);
