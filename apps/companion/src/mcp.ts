@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { TOOL_INPUTS, type ScreenshotResult, type ToolName } from "@9design/shared";
+import { TOOL_INPUTS, type ScreenshotResult, type ToolName, type ToolSource } from "@9design/shared";
 import { PLUGIN_TOOL_DESCRIPTIONS } from "./agent";
 import type { Config } from "./config";
 import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
@@ -11,8 +11,11 @@ import { MCP_INSTRUCTIONS, workspaceSections } from "./prompt";
 import type { Connection } from "./server";
 
 /**
- * MCP endpoint for external agents running on the user's machine, primarily
- * the user's own Claude Code (signed in with their own Claude subscription).
+ * MCP endpoint used by the user's own Claude Code (signed in with their own
+ * Claude subscription), in two ways:
+ *  - started by the companion for one chat turn ("claude-code" engine), with a
+ *    per-turn token that routes to the plugin that sent the prompt
+ *  - started by the user in a terminal, with the pairing token
  * 9design never sees or handles those credentials: Claude Code is the agent and
  * calls these tools, which run in the Figma plugin the user is working in.
  *
@@ -22,11 +25,33 @@ import type { Connection } from "./server";
  */
 
 const MAX_BODY = 4 * 1024 * 1024;
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
+
+/**
+ * A short-lived token handed to a Claude Code process the companion started for
+ * one chat turn ("claude-code" engine). Its tool calls go to the plugin that
+ * sent the prompt and count as that turn's own calls (`source: "agent"`).
+ */
+export interface TurnBinding {
+  connection: Connection;
+  localTools: readonly LocalToolName[];
+}
 
 /** Tracks connected plugins; MCP calls go to the one the user touched last. */
 export class PluginHub {
   private connections: Connection[] = [];
+  private turns = new Map<string, TurnBinding>();
+
+  bindTurn(token: string, binding: TurnBinding) {
+    this.turns.set(token, binding);
+  }
+  unbindTurn(token: string) {
+    this.turns.delete(token);
+  }
+  turn(token: string): TurnBinding | undefined {
+    for (const [t, b] of this.turns) if (safeEqual(t, token)) return b;
+    return undefined;
+  }
 
   add(c: Connection) {
     this.touch(c);
@@ -55,7 +80,9 @@ export async function handleMcpRequest(
   if (req.headers.origin) return reply(res, 403, "Browser requests are not allowed");
   const host = req.headers.host ?? "";
   if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) return reply(res, 403, "Invalid Host header");
-  if (!authorized(req.headers.authorization, config.token)) {
+  const given = bearer(req.headers.authorization);
+  const turn = given ? hub.turn(given) : undefined;
+  if (!turn && !(given && safeEqual(given, config.token))) {
     return reply(res, 401, "Missing or invalid bearer token (use the 9design pairing token)");
   }
   if (req.method !== "POST") {
@@ -71,7 +98,11 @@ export async function handleMcpRequest(
   }
 
   // Stateless: a fresh server + transport per request (no session state to leak or expire).
-  const server = buildServer(hub);
+  const server = buildServer(
+    turn
+      ? { resolve: () => turn.connection, source: "agent", localTools: turn.localTools, instructions: BASE_SYSTEM_NOTE }
+      : { resolve: () => requirePlugin(hub), source: "mcp", localTools: DEFAULT_MCP_LOCAL_TOOLS, instructions: MCP_INSTRUCTIONS },
+  );
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();
@@ -81,8 +112,20 @@ export async function handleMcpRequest(
   await transport.handleRequest(req, res, body);
 }
 
-function buildServer(hub: PluginHub): McpServer {
-  const server = new McpServer({ name: "9design", version: VERSION }, { instructions: MCP_INSTRUCTIONS });
+interface Routing {
+  resolve: () => Connection;
+  source: ToolSource;
+  localTools: readonly LocalToolName[];
+  instructions: string;
+}
+
+/** External clients (the user's Claude Code terminal) get every local tool, including the /init one. */
+const DEFAULT_MCP_LOCAL_TOOLS = Object.keys(LOCAL_TOOLS) as LocalToolName[];
+/** Turn-scoped clients already got the full 9design system prompt from the companion. */
+const BASE_SYSTEM_NOTE = "Tools for the 9design Figma canvas. Follow the system prompt.";
+
+function buildServer({ resolve, source, localTools, instructions }: Routing): McpServer {
+  const server = new McpServer({ name: "9design", version: VERSION }, { instructions });
 
   const readOnly = new Set<ToolName>(["get_selection", "screenshot", "get_design_context", "get_page_overview"]);
   for (const name of Object.keys(TOOL_INPUTS) as ToolName[]) {
@@ -93,7 +136,7 @@ function buildServer(hub: PluginHub): McpServer {
         inputSchema: TOOL_INPUTS[name],
         annotations: { readOnlyHint: readOnly.has(name), destructiveHint: name === "update" || name === "render" },
       },
-      (args: unknown) => guard(async () => toResult(await requirePlugin(hub).callTool(name, args, "mcp"))),
+      (args: unknown) => guard(async () => toResult(await resolve().callTool(name, args, source))),
     );
   }
 
@@ -106,7 +149,7 @@ function buildServer(hub: PluginHub): McpServer {
     },
     () =>
       guard(async () => {
-        const c = requirePlugin(hub);
+        const c = resolve();
         const { fileName, pageName, selection } = c.context;
         const sel = selection.length ? selection.map((n) => `- ${n.name} (${n.type}, id ${n.id})`).join("\n") : "none";
         const sections = await workspaceSections(c.projectId);
@@ -117,11 +160,11 @@ function buildServer(hub: PluginHub): McpServer {
       }),
   );
 
-  for (const name of Object.keys(LOCAL_TOOLS) as LocalToolName[]) {
+  for (const name of localTools) {
     const t = LOCAL_TOOLS[name];
     server.registerTool(name, { description: t.description, inputSchema: t.schema }, (args: unknown) =>
       guard(async () => {
-        const c = requirePlugin(hub);
+        const c = resolve();
         const ctx: LocalToolContext = {
           projectId: c.projectId,
           notify: (msg) => c.notify(msg),
@@ -163,12 +206,14 @@ function toResult(result: unknown): CallToolResult {
   return text(typeof result === "string" ? result : JSON.stringify(result));
 }
 
-function authorized(header: string | undefined, token: string): boolean {
-  const m = /^Bearer\s+(.+)$/i.exec(header ?? "");
-  if (!m) return false;
-  const given = Buffer.from(m[1]!.trim());
-  const expected = Buffer.from(token);
-  return given.length === expected.length && timingSafeEqual(given, expected);
+function bearer(header: string | undefined): string | undefined {
+  return /^Bearer\s+(.+)$/i.exec(header ?? "")?.[1]?.trim();
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
 }
 
 function reply(res: ServerResponse, status: number, message: string) {

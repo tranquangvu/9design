@@ -108,6 +108,19 @@ export async function buildSystem(projectId: string): Promise<BetaTextBlockParam
   return blocks;
 }
 
+/**
+ * System prompt for the claude-code engine (replaces Claude Code's default
+ * coding prompt via --system-prompt-file). Claude Code records it with the
+ * session, so workspace changes apply to new sessions.
+ */
+export async function buildClaudeCodeSystem(projectId: string): Promise<string> {
+  const sections = await workspaceSections(projectId);
+  return [BASE_SYSTEM, CLAUDE_CODE_NOTE, ...sections].join("\n\n") + "\n";
+}
+
+const CLAUDE_CODE_NOTE = `# Tools in this session
+The 9design tools appear with an mcp__9design__ prefix (mcp__9design__render, mcp__9design__screenshot, …). They are the only tools you have.`;
+
 /** Volatile per-turn context goes in the user message, after the cached prefix. */
 export function formatUserMessage(text: string, ctx: PromptContext): string {
   const selection = ctx.selection.length
@@ -126,4 +139,8 @@ export const INIT_PROMPT = `Set up this project: write its PROJECT.md brief.
 Do not create or modify anything on the canvas.`;
 
 export const COMPACT_SYSTEM = `You summarize a design session between a user and 9design (an AI that designs on a Figma canvas) so the work can continue in a fresh session.
+Write a compact Markdown summary with: the goal, what was designed (frame names and Figma node ids when known), decisions and user preferences expressed, open issues and the next step the user expects. Max 300 words. Output only the summary.`;
+
+/** /compact for claude-code sessions: asked inside the session itself, with no tools available. */
+export const COMPACT_REQUEST = `Summarize our session so far so the work can continue in a fresh session. Do not call any tools.
 Write a compact Markdown summary with: the goal, what was designed (frame names and Figma node ids when known), decisions and user preferences expressed, open issues and the next step the user expects. Max 300 words. Output only the summary.`;

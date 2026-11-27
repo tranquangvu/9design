@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_PORT } from "@9design/shared";
+import { DEFAULT_PORT, type Engine } from "@9design/shared";
 import { readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
@@ -19,6 +19,10 @@ export interface Config {
   model: string;
   effort: Effort;
   port: number;
+  /** Who answers chats in the plugin. Unset: API key if there is one, else Claude Code. */
+  engine?: Engine;
+  /** Model for the claude-code engine (e.g. "opus", "sonnet"). Unset: Claude Code's own default. */
+  claudeCodeModel?: string;
 }
 
 const DEFAULTS: Omit<Config, "token"> = {

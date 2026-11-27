@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import type { HistoryItem, SessionSummary } from "@9design/shared";
+import type { Engine, HistoryItem, SessionSummary } from "@9design/shared";
 import { HOME } from "./config";
 
 /**
@@ -12,9 +12,20 @@ import { HOME } from "./config";
 
 export interface Session extends SessionSummary {
   projectId: string;
-  /** Full API transcript, appended verbatim (thinking blocks included). */
+  /** "api" sessions (default for older files): full API transcript, appended verbatim (thinking blocks included). */
   messages: BetaMessageParam[];
+  /**
+   * "claude-code" sessions: the transcript lives in Claude Code's own session
+   * store (same id). We keep only what the chat UI shows.
+   */
+  history?: HistoryItem[];
+  /** Claude Code confirmed the session exists, so later turns use --resume. */
+  claudeStarted?: boolean;
+  /** Summary from /compact, sent ahead of the first prompt of a claude-code session. */
+  preamble?: string;
 }
+
+export const sessionEngine = (s: Session): Engine => s.engine ?? "api";
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isSafeId = (id: string) => SAFE_ID.test(id);
@@ -25,10 +36,12 @@ export const projectDir = (projectId: string) => {
 };
 const sessionsDir = (projectId: string) => join(projectDir(projectId), "sessions");
 
-export function createSession(projectId: string, firstPrompt: string): Session {
+export function createSession(projectId: string, firstPrompt: string, engine: Engine = "api"): Session {
   const now = new Date().toISOString();
   const title = firstPrompt.replace(/\s+/g, " ").trim().slice(0, 60) || "Untitled";
-  return { id: randomUUID(), projectId, title, createdAt: now, updatedAt: now, messages: [] };
+  const session: Session = { id: randomUUID(), projectId, title, createdAt: now, updatedAt: now, engine, messages: [] };
+  if (engine === "claude-code") session.history = [];
+  return session;
 }
 
 export async function loadSession(projectId: string, sessionId: string): Promise<Session | null> {
@@ -60,9 +73,14 @@ export async function listSessions(projectId: string, limit = 50): Promise<Sessi
   const items: SessionSummary[] = [];
   for (const f of files) {
     const s = await loadSession(projectId, f.slice(0, -5));
-    if (s) items.push({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt });
+    if (s) items.push({ id: s.id, title: s.title, createdAt: s.createdAt, updatedAt: s.updatedAt, engine: sessionEngine(s) });
   }
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
+}
+
+/** What the chat UI shows for a session. */
+export function sessionHistory(s: Session): HistoryItem[] {
+  return sessionEngine(s) === "claude-code" ? (s.history ?? []) : toHistory(s.messages);
 }
 
 /** Reduce the API transcript to what the chat UI shows. */
