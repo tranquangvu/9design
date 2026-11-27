@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import {
+  INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
+  type CanvasToolName,
   type AssetMap,
   type ClientMessage,
   type ModelRef,
@@ -15,6 +17,7 @@ import {
 } from "@9design/shared";
 import type { MainToUi, UiToMain } from "../messages";
 import { CompanionConnection, type ConnStatus } from "./connection";
+import { DesignSystemPanel } from "./DesignSystem";
 import { ProjectPanel } from "./ProjectPanel";
 import { CopyCommand } from "./ClaudeCode";
 import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
@@ -56,6 +59,7 @@ export function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [showProject, setShowProject] = useState(false);
   const [showModels, setShowModels] = useState(false);
+  const [showDesign, setShowDesign] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
   const lastMcpCall = useRef(0);
 
@@ -119,6 +123,7 @@ export function App() {
         setMcpUrl(msg.mcpUrl);
         send({ type: "focus", context });
         send({ type: "list_sessions" });
+        send({ type: "get_workspace" });
         break;
       case "providers":
         setProviders(msg.providers);
@@ -177,14 +182,14 @@ export function App() {
         setToast(msg.text);
         break;
       case "error":
-        if (needsSetup || showModels) setNotice(msg.message);
+        if (needsSetup || showModels || showDesign) setNotice(msg.message);
         else push({ kind: "error", text: msg.message });
         break;
     }
   };
 
   function handleToolCall(callId: string, name: string, input: unknown, assets: AssetMap) {
-    const schema = TOOL_INPUTS[name as ToolName];
+    const schema = TOOL_INPUTS[name as ToolName] ?? INTERNAL_TOOL_INPUTS[name as keyof typeof INTERNAL_TOOL_INPUTS];
     push({ kind: "tool", callId, name, detail: describeTool(name, input), state: "running" });
     const parsed = schema?.safeParse(input);
     if (!parsed?.success) {
@@ -192,7 +197,7 @@ export function App() {
       send({ type: "tool_result", callId, ok: false, error: parsed ? parsed.error.message : `Unknown tool ${name}` });
       return;
     }
-    toMain({ type: "run_tool", callId, name: name as ToolName, input: parsed.data, assets });
+    toMain({ type: "run_tool", callId, name: name as CanvasToolName, input: parsed.data, assets });
   }
 
   function updateTool(callId: string, state: "ok" | "error") {
@@ -264,6 +269,22 @@ export function App() {
       </div>
     );
   }
+  if (showDesign) {
+    return (
+      <>
+        <DesignSystemPanel
+          state={workspace?.designSystem ?? null}
+          send={send}
+          error={notice}
+          onClose={() => {
+            setShowDesign(false);
+            setNotice("");
+          }}
+        />
+        {toast && <div class="toast">{toast}</div>}
+      </>
+    );
+  }
   if (showProject) {
     return (
       <ProjectPanel
@@ -300,12 +321,22 @@ export function App() {
         <button class="ghost" onClick={() => setShowModels(true)} title="API keys and signed-in CLIs">
           Models
         </button>
+        <button class="ghost" onClick={() => setShowDesign(true)} title="Style, colors, fonts and tokens the agent designs with">
+          Design
+        </button>
         <button class="ghost" onClick={() => setShowProject(true)} title="Project brief, memory and skills">
           Project
         </button>
       </header>
 
       <div class="log" ref={logRef}>
+        {items.length === 0 && workspace && !workspace.designSystem && (
+          <div class="ds-cta">
+            <strong>Start with a design system</strong>
+            <span class="muted small">Pick a style, colors, fonts and radius. The agent follows them in every design, and the file gets matching variables, text styles and a style guide.</span>
+            <button onClick={() => setShowDesign(true)}>Set up design system</button>
+          </div>
+        )}
         {items.length === 0 && (
           <div class="empty muted">
             Describe a screen or component. Select a frame first to edit it.

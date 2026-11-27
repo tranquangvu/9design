@@ -13,6 +13,7 @@ import {
   type Ctx,
   type Props,
 } from "./props";
+import { applyMode, usePage } from "./design";
 import { Tokens } from "./tokens";
 
 export interface RenderResult {
@@ -31,6 +32,7 @@ const FIT = { fill: "FILL", fit: "FIT", crop: "CROP" } as const;
 export async function render(input: RenderInput, assets: AssetMap = {}): Promise<RenderResult> {
   const ctx: Ctx = { warnings: [], tokens: new Tokens(), assets };
   validateTree(input.nodes);
+  if (input.page) await usePage(input.page);
 
   const created = new Map<string, SceneNode>();
   let root: SceneNode | null = null;
@@ -44,6 +46,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
     }
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
     await place(root!, input.replaceId, ctx);
+    if (input.mode) await applyMode(root!, input.mode, ctx.warnings);
     // 3. Sizing only works once nodes are attached to their auto-layout parents.
     for (const spec of input.nodes) {
       const node = created.get(spec.id)!;

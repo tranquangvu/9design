@@ -1,4 +1,4 @@
-import type { PromptContext, ToolName } from "@9design/shared";
+import type { CanvasToolName, PromptContext } from "@9design/shared";
 import type { AssetMap } from "@9design/shared/constants";
 
 /** Messages between the plugin UI iframe and the plugin main thread (figma.ui.postMessage). */
@@ -6,7 +6,7 @@ import type { AssetMap } from "@9design/shared/constants";
 export type UiToMain =
   | { type: "ready" }
   | { type: "save_token"; token: string }
-  | { type: "run_tool"; callId: string; name: ToolName; input: unknown; assets: AssetMap }
+  | { type: "run_tool"; callId: string; name: CanvasToolName; input: unknown; assets: AssetMap }
   | { type: "notify"; text: string };
 
 export type MainToUi =

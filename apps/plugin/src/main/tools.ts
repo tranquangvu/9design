@@ -1,6 +1,15 @@
-import type { GetDesignContextInput, RenderInput, ScreenshotInput, ScreenshotResult, ToolName, UpdateInput } from "@9design/shared";
+import type {
+  ApplyDesignSystemInput,
+  CanvasToolName,
+  GetDesignContextInput,
+  RenderInput,
+  ScreenshotInput,
+  ScreenshotResult,
+  UpdateInput,
+} from "@9design/shared";
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
+import { applyDesignSystem } from "./design";
 import { getLastRenderedId, render } from "./render";
 import { serializeSelection } from "./serialize";
 import { update } from "./update";
@@ -10,7 +19,7 @@ const SCREENSHOT_MAX = 1568;
 const MAX_COMPONENTS = 150;
 
 /** Execute a tool on the canvas. Inputs were already validated with Zod in the UI. */
-export async function runTool(name: ToolName, input: unknown, assets: AssetMap): Promise<unknown> {
+export async function runTool(name: CanvasToolName, input: unknown, assets: AssetMap): Promise<unknown> {
   switch (name) {
     case "render":
       return render(input as RenderInput, assets);
@@ -24,6 +33,8 @@ export async function runTool(name: ToolName, input: unknown, assets: AssetMap):
       return designContext(input as GetDesignContextInput);
     case "get_page_overview":
       return pageOverview();
+    case "apply_design_system":
+      return applyDesignSystem(input as ApplyDesignSystemInput);
   }
 }
 

@@ -94,3 +94,24 @@ button.icon { padding: 0 8px; line-height: 20px; }
 .model-custom { display: flex; gap: 4px; align-items: center; }
 .model-custom input { width: 180px; font-size: 11px; }
 .model-tag { font-size: 10px; color: var(--figma-color-text-secondary, #888); margin-bottom: 2px; }
+
+/* Design system panel */
+.ds { display: flex; flex-direction: column; gap: 14px; }
+.ds-group h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ds-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ds-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: transparent; color: var(--text); border: 1px solid var(--border); padding: 8px; }
+.ds-option.on, .ds-chip.on { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.ds-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.ds-swatch { display: flex; flex-direction: column; align-items: center; gap: 3px; background: transparent; color: var(--text); padding: 4px 0; border: 1px solid transparent; font-weight: 400; }
+.ds-swatch > span:first-child { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.ds-swatch.on { border-color: var(--brand); }
+.ds-swatch .small { font-size: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-chip { background: transparent; color: var(--text); border: 1px solid var(--border); padding: 4px 10px; font-weight: 400; }
+.ds-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ds-preview { padding: 16px; border-radius: 8px; border: 1px solid var(--border); }
+.ds-preview button { cursor: default; display: inline-flex; align-items: center; }
+.ds-actions { flex-direction: row; justify-content: flex-end; gap: 8px; }
+.ds-actions button { align-self: auto; }
+.ds-cta { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2); }
+.ds-cta button { align-self: flex-start; }
