@@ -84,8 +84,11 @@ export const LOCAL_TOOLS = {
       name: z.string().max(100).optional().describe("Layer name of the root frame"),
       replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
       flowPage: z.string().max(64).optional().describe("Id of the plan_flow page this is: sets its size, name and place in the flow's section"),
+      besideId: z.string().optional().describe("Place the new design next to this frame (another viewport, a state, a direction)"),
+      side: z.enum(["right", "below"]).optional().describe("With besideId: right (default) or below"),
+      page: z.string().min(1).max(100).optional().describe("Figma page to draw on (created if missing), e.g. 'Cover'"),
     }),
-    async run({ html, width: requestedWidth, height: requestedHeight, name: requestedName, replaceId, flowPage }, ctx) {
+    async run({ html, width: requestedWidth, height: requestedHeight, name: requestedName, replaceId, flowPage, besideId, side, page: pageName }, ctx) {
       // A page of the current flow takes the flow's size, the page's name and the flow's section.
       const flow = flowPage ? ctx.flow?.current() : null;
       const page = flow?.pages.find((p) => p.id === flowPage);
@@ -135,6 +138,8 @@ export const LOCAL_TOOLS = {
         ...(replaceId ? { replaceId } : {}),
         ...(mode ? { mode } : {}),
         ...(section ? { section } : {}),
+        ...(besideId && !replaceId ? { beside: { id: besideId, side: side ?? "right" } } : {}),
+        ...(pageName ? { page: pageName } : {}),
       })) as RenderResult;
       if (page) ctx.flow?.rendered(page.id, rendered.rootId);
       reportUse(found.photos, keys);

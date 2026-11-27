@@ -26,6 +26,16 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     "Make designs interactive in Figma prototypes: click/hover/press/drag/after-delay/key triggers that navigate between frames, open overlays, swap, scroll to a layer, change a component variant (hover and pressed states), go back or open a URL, with Smart Animate (layers with the same name morph between frames), dissolve, move, push or slide transitions. Also sets scrolling frames (overflow, fixed headers) and flow starting points. Use Figma ids from render results.",
   motion:
     "Animate layers on a Figma Motion timeline (Beta): keyframe tracks (opacity, x, y, scale, rotation, width, height, radius, fill, gap) with easing, and Figma animation styles (names from get_design_context's animationStyles). For entrances, loaders, hero and micro-animations inside one frame. Use prototype for transitions between screens or states.",
+  duplicate:
+    "Copy a frame next to the original, optionally in another variable mode (e.g. 'Dark' to check dark mode). Returns the copy's id: then edit it with update (states, variants, translations).",
+  get_texts:
+    "List every text layer inside a frame in reading order (Figma id, text). For copy edits, UX writing and translations: change texts with update.",
+  annotate:
+    "Add Dev Mode annotations (markdown notes, optional measured properties, a category such as Behavior, Interaction, Accessibility, Content, Spec) to layers, for developer handoff and accessibility notes (focus order, labels, alt text).",
+  organize:
+    "Organize the file: create pages in a given order (Cover, Flows, Components, Archive, …), move top-level frames or sections onto them, and rename layers.",
+  save_version:
+    "Save a named version in the file's version history (a checkpoint before big changes, or a milestone).",
   check_design:
     "Measure a design on the real Figma layout and list problems a screenshot hides: text cut off or spilling out, low contrast, tiny text, tight leading, long lines, cards of uneven height or misaligned actions in a row, unbalanced columns, text covered by other layers, blurry (upscaled) or broken images, heavy crops, small tap targets on phones, spacing off the scale, flat type hierarchy, and generic AI-template patterns. Each finding has a severity (P1 major, P2 minor, P3 polish), the layer's Figma id and a fix. Also lists the root's sections for section-by-section screenshots.",
 };

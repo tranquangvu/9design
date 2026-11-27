@@ -1,4 +1,5 @@
 import type { AssetMap, Fill, Shadow, TextFill, UpdateProps } from "@9design/shared";
+import { nodeImage } from "./canvas";
 import { gradientPaint, parseHex, solid } from "./color";
 import { isItalic, loadNodeFonts, resolveFont, weightOf } from "./fonts";
 import { applyColor, type Tokens } from "./tokens";
@@ -111,6 +112,8 @@ async function paintsFor(fill: Fill, ctx: Ctx, label: string): Promise<Paint[]> 
     return style?.type === "PAINT" ? [...(style as PaintStyle).paints] : [];
   }
   if (fill.type === "image") {
+    const layerImage = await nodeImage(fill.url, ctx);
+    if (layerImage) return [{ type: "IMAGE", imageHash: layerImage.hash, scaleMode: FIT[fill.fit ?? "fill"] }];
     const asset = ctx.assets[fill.url];
     if (asset?.kind === "image") {
       const image = figma.createImage(figma.base64Decode(asset.base64));

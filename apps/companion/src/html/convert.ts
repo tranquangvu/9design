@@ -726,7 +726,7 @@ class Converter {
         const fit = el.s["object-fit"] === "contain" || el.s["object-fit"] === "scale-down" ? "fit" : "fill";
         const out = this.common(item, parent, place, name ?? el.a.alt ?? "Image");
         if (query) this.photos.push({ id: out.id as string, query, width: item.w, height: item.h });
-        if (!/^https:\/\//.test(url)) {
+        if (!/^(https:\/\/|figma:\/\/node\/)/.test(url)) {
           this.note("images must be https URLs (placeholders used)");
           Object.assign(out, { type: "frame", layout: "none", width: place.width, height: place.height, fill: "#E5E7EB" });
           applyVisual(out, { ...vis, fills: ["#E5E7EB"] });

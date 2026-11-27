@@ -33,7 +33,8 @@ export async function resolveAssets(tool: ToolName, input: unknown): Promise<Ass
   const nodes: DslNode[] = tool === "render" ? (input as RenderInput).nodes : [];
   const fills = tool === "render" ? nodes.map((n) => ("fill" in n ? n.fill : undefined)) : (input as UpdateInput).changes.map((c) => c.set.fill);
   const icons = unique(nodes.flatMap((n) => (n.type === "icon" ? [n.icon] : [])));
-  const images = unique([...nodes.flatMap((n) => (n.type === "image" ? [n.url] : [])), ...fills.flatMap(fillImages)]);
+  // figma://node/<id> images are exported by the plugin itself.
+  const images = unique([...nodes.flatMap((n) => (n.type === "image" ? [n.url] : [])), ...fills.flatMap(fillImages)]).filter((u) => u.startsWith("https://"));
   if (!icons.length && !images.length) return undefined;
 
   const jobs: Promise<[string, Asset]>[] = [

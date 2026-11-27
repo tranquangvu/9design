@@ -44,7 +44,7 @@ export type Gradient = z.infer<typeof Gradient>;
 
 export const ImageFill = z.object({
   type: z.literal("image"),
-  url: z.string().url().describe("https URL of a PNG/JPEG/GIF"),
+  url: z.string().url().describe("https URL of a PNG/JPEG/GIF, or figma://node/<id> to show an existing layer as an image"),
   fit: z.enum(["fill", "fit", "crop"]).optional().describe("Default fill (cover)"),
 });
 export type ImageFill = z.infer<typeof ImageFill>;
@@ -216,7 +216,7 @@ export const ImageNode = z.object({
     .string()
     .url()
     .describe(
-      "https URL of a PNG/JPEG/GIF. For placeholder photos use https://picsum.photos/seed/<word>/<w>/<h> with the node's pixel size",
+      "https URL of a PNG/JPEG/GIF, or figma://node/<id> to show an existing layer (a screen) as an image, e.g. in slides and specs. For placeholder photos use https://picsum.photos/seed/<word>/<w>/<h> with the node's pixel size",
     ),
   width: Size,
   height: Size,
@@ -300,6 +300,10 @@ export const RenderInput = z.object({
     .max(60)
     .optional()
     .describe("Variable mode for the root, e.g. 'Dark': every collection with a mode of that name renders in it"),
+  beside: z
+    .object({ id: z.string(), side: z.enum(["right", "below"]).default("right") })
+    .optional()
+    .describe("Place the new design next to this node (its variants, states and other viewports sit together). Ignored with replaceId"),
 });
 export type RenderInput = z.infer<typeof RenderInput>;
 
@@ -400,6 +404,72 @@ export const MotionInput = z.object({
 });
 export type MotionInput = z.infer<typeof MotionInput>;
 
+export const DuplicateInput = z.object({
+  nodeId: z.string().describe("Figma id of the frame to copy"),
+  name: z.string().max(100).optional(),
+  mode: z.string().max(60).optional().describe("Variable mode for the copy, e.g. 'Dark' to check the design in dark mode"),
+  side: z.enum(["right", "below"]).default("right").describe("Where the copy goes, next to the original"),
+});
+export type DuplicateInput = z.infer<typeof DuplicateInput>;
+
+export const GetTextsInput = z.object({ nodeId: z.string().describe("Figma id of a frame: every text layer inside it, in reading order") });
+export type GetTextsInput = z.infer<typeof GetTextsInput>;
+
+const ANNOTATION_PROPERTIES = [
+  "width",
+  "height",
+  "maxWidth",
+  "minWidth",
+  "fills",
+  "strokes",
+  "effects",
+  "cornerRadius",
+  "textStyleId",
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "lineHeight",
+  "itemSpacing",
+  "padding",
+  "layoutMode",
+  "opacity",
+  "mainComponent",
+] as const;
+export const AnnotateInput = z.object({
+  notes: z
+    .array(
+      z.object({
+        nodeId: z.string(),
+        text: z.string().max(2000).describe("Markdown: behavior, states, rules, accessibility (focus order, labels), content notes"),
+        category: z.string().max(40).optional().describe("e.g. Behavior, Interaction, Accessibility, Content, Spec (created if missing)"),
+        properties: z.array(z.enum(ANNOTATION_PROPERTIES)).max(8).optional().describe("Measured properties Dev Mode shows with the note"),
+      }),
+    )
+    .max(100),
+  replace: z.boolean().default(true).describe("Replace a node's existing annotations (default) or add to them"),
+});
+export type AnnotateInput = z.infer<typeof AnnotateInput>;
+
+export const OrganizeInput = z.object({
+  pages: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(100).describe("Page name, created if missing (e.g. 'Cover', 'Flows', 'Components', 'Archive')"),
+        moveIds: z.array(z.string()).max(200).optional().describe("Top-level frames or sections to move onto this page"),
+      }),
+    )
+    .max(30)
+    .describe("Pages in the order they should appear; pages not listed keep their place after these"),
+  rename: z.array(z.object({ id: z.string(), name: z.string().min(1).max(100) })).max(500).optional().describe("Layer renames"),
+});
+export type OrganizeInput = z.infer<typeof OrganizeInput>;
+
+export const SaveVersionInput = z.object({
+  title: z.string().min(1).max(100),
+  description: z.string().max(1000).optional(),
+});
+export type SaveVersionInput = z.infer<typeof SaveVersionInput>;
+
 export const CheckDesignInput = z.object({
   nodeId: z.string().optional().describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
 });
@@ -487,6 +557,11 @@ export const TOOL_INPUTS = {
   check_design: CheckDesignInput,
   prototype: PrototypeInput,
   motion: MotionInput,
+  duplicate: DuplicateInput,
+  get_texts: GetTextsInput,
+  annotate: AnnotateInput,
+  organize: OrganizeInput,
+  save_version: SaveVersionInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */

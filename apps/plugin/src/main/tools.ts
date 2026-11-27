@@ -1,7 +1,12 @@
 import type {
   ApplyDesignSystemInput,
   CanvasToolName,
+  AnnotateInput,
   CheckDesignInput,
+  DuplicateInput,
+  GetTextsInput,
+  OrganizeInput,
+  SaveVersionInput,
   MotionInput,
   PrototypeInput,
   LinkFlowInput,
@@ -15,6 +20,7 @@ import type {
 } from "@9design/shared";
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
+import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
 import { applyDesignSystem, swapComponents } from "./design";
 import { linkFlow } from "./flow";
@@ -48,6 +54,16 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return prototype(input as PrototypeInput);
     case "motion":
       return motion(input as MotionInput);
+    case "duplicate":
+      return duplicate(input as DuplicateInput);
+    case "get_texts":
+      return getTexts(input as GetTextsInput);
+    case "annotate":
+      return annotate(input as AnnotateInput);
+    case "organize":
+      return organize(input as OrganizeInput);
+    case "save_version":
+      return saveVersion(input as SaveVersionInput);
     case "apply_design_system":
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":

@@ -14,6 +14,7 @@ import {
   type Props,
 } from "./props";
 import { applyMode, usePage } from "./design";
+import { nodeImage, placeBeside } from "./canvas";
 import { LINK_KEY, placeInSection } from "./flow";
 import { Tokens } from "./tokens";
 
@@ -42,7 +43,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
       else root = node;
     }
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
-    const replaced = await place(root!, input.replaceId, ctx, input.section);
+    const replaced = await place(root!, input.replaceId, ctx, input.section, input.beside);
     if (input.mode) await applyMode(root!, input.mode, ctx.warnings);
     // 3. Sizing only works once nodes are attached to their auto-layout parents.
     for (const spec of input.nodes) {
@@ -200,7 +201,11 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
       const r = figma.createRectangle();
       r.resize(num(spec.width, 200), num(spec.height, 150));
       const asset = ctx.assets[spec.url];
-      if (asset?.kind === "image") {
+      const layerImage = await nodeImage(spec.url, ctx);
+      if (layerImage) {
+        r.fills = [{ type: "IMAGE", imageHash: layerImage.hash, scaleMode: FIT[spec.fit ?? "fit"] }];
+        r.setPluginData("9design:src", spec.url);
+      } else if (asset?.kind === "image") {
         const image = figma.createImage(figma.base64Decode(asset.base64));
         r.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[spec.fit ?? "fill"] }];
         r.setPluginData("9design:src", spec.url);
@@ -284,7 +289,7 @@ interface Replaced {
   y: number;
 }
 
-async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, section?: string): Promise<Replaced | null> {
+async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, section?: string, beside?: RenderInput["beside"]): Promise<Replaced | null> {
   if (replaceId) {
     const old = await figma.getNodeByIdAsync(replaceId);
     if (old && old.type !== "DOCUMENT" && old.type !== "PAGE" && old.parent) {
@@ -307,7 +312,10 @@ async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, s
     }
     ctx.warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
   }
-  if (section) placeInSection(root, section);
+  const anchor = beside ? await figma.getNodeByIdAsync(beside.id) : null;
+  if (beside && (!anchor || !("x" in anchor))) ctx.warnings.push(`beside "${beside.id}" was not found; placed the design on its own.`);
+  if (anchor && "x" in anchor) placeBeside(root, anchor as SceneNode, beside!.side);
+  else if (section) placeInSection(root, section);
   else placeNew(root);
   return null;
 }
@@ -341,3 +349,4 @@ function placeNew(root: SceneNode) {
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === "number" ? v : fallback);
+
