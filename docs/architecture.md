@@ -63,6 +63,13 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `check_design` | plugin | Measured design checks on the real Figma layout (see [Design review](#design-review)) |
 | `prototype` | plugin | Prototype interactions: triggers (click, hover, press, drag, after-delay, mouse, key), actions (navigate, overlay, swap, scroll-to, change-to, back, close, url) with Smart Animate / dissolve / directional transitions; scrolling frames; flow starting points (see [Motion](#motion)) |
 | `motion` | plugin | Figma Motion timelines (Beta API): keyframe tracks and Figma animation styles on layers (see [Motion](#motion)) |
+| `duplicate` | plugin | Copy a frame next to the original, optionally in another variable mode (dark mode checks, states, translations) |
+| `get_texts` | plugin | Every text layer of a frame in reading order (copy edits, translations) |
+| `annotate` | plugin | Dev Mode annotations with categories (Behavior, Interaction, Accessibility, Content, Spec) and measured properties |
+| `organize` | plugin | Create and order pages, move top-level frames, rename layers |
+| `save_version` | plugin | A named version in the file's history |
+| `audit_design_system` | plugin | Values that match a token but are not bound (fix binds them), off-system colors and type, drawn layers that should be instances |
+| `wire_states` | plugin (internal) | Interactive components: Default → Hover on hover, → Pressed on press |
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
 | `node_info`, `nodes_exist`, `swap_components` | plugin (internal) | Sizes/names of nodes, existence checks, and moving instances to regenerated component sets |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
@@ -71,6 +78,13 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `remember` | companion | Append to user or project memory |
 | `write_project_brief` | companion | Write `PROJECT.md`. Only offered during `/init` |
 | `plan_flow` | companion | Plan a multi-screen flow before building it (see [Flows](#flows-apps-features-multi-screen-requests)) |
+| `plan_variants` | companion | Plan states of a screen or design directions, built one per turn ([Jobs](#jobs-responsive-states-directions)) |
+| `export_code` | companion | A design as React (TSX) or HTML + Tailwind with the project's theme.css, written to `projects/<id>/exports/` |
+| `draw_diagram` | companion → plugin | User-flow and sitemap diagrams, laid out in layers |
+| `make_chart` | companion | Data charts (SVG) in the design system's chart colors, for render_html |
+| `view_attachment` | companion | An image the user attached to the prompt |
+| `brand_from_url` | companion | A website's colors, fonts, radii and custom properties (SSRF-guarded text fetches, not rendered) |
+| `set_design_system` | companion | Save and apply the design system (when the user asked) |
 | `link_flow` | plugin (internal) | Wire a flow's `link`ed elements as prototype connections |
 | `submit_review` | companion | The reviewer's result. Only offered in review turns |
 
@@ -190,6 +204,44 @@ messages: <context> + new prompt          volatile
 3. `render_html` with `flowPage` takes the flow's size, the page's name and the flow's section (`render.section`: the plugin places pages side by side in one Figma section). It also marks the page done with its frame id. Building a page again replaces its frame. Elements with `data-link="<page id>"` carry DSL `link` (stored as plugin data).
 4. After the last page, the internal `link_flow` tool sets an On click → Navigate reaction on every linked element and registers the flow's starting point, so Present clicks through the app.
 5. Stop pauses the flow; unfinished pages go back to pending and `continue_flow` resumes them. Pages a turn did not render are marked failed and retried on Continue. The flow is saved with the session and shown in the plugin's flow card. Clicking a page there selects its frame.
+
+## Jobs (responsive, states, directions)
+
+Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a prototype), `responsive`, `states` or `directions`. Every kind is built one model turn per item by `runFlow`, with Stop/Continue, a review per item (not for states) and the plugin's card.
+
+- **`/responsive [mobile tablet desktop]`.** It needs no planning turn: one item per selected frame (or flow page) and viewport.
+  - The item prompt (`jobPrompt`) carries the viewport brief and the source frame's HTML (`get_selection` with `ids`).
+  - `render_html` places the version beside its source.
+- **`/states`.** A planning turn calls `plan_variants` (kind `states`, `sourceId`) with the states that matter: empty, loading, error, success, long content, permissions. Each state starts from the source HTML, keeps the layout and data-names (so Smart Animate works between states), and is placed below the screen.
+- **`/explore`, or natural requests for alternatives.** `plan_variants` (kind `directions`) plans 2-4 distinct directions, drawn into one section. The user then picks one.
+- **`/dark`.** No model turn: `duplicate` with mode `Dark`, then `check_design` reports contrast. The copies are reviewed when auto review is on.
+- **Flow diagram.** A flow first draws its user-flow diagram (`draw_diagram`'s layout) into its section.
+
+## Components, audit and handoff
+
+- **Component library.** It has 20 component sets:
+  - Button gains `State=Default|Hover|Pressed|Focus|Disabled`.
+  - New: Radio, Chip, Tab, Nav item, Menu item, Pagination item, Tooltip, Progress, Skeleton, Toast, Dialog.
+  - Kit classes cover menus, breadcrumbs, tables, empty states and `ds-state-*`.
+  - After the sheet renders, `wire_states` makes the stateful sets interactive components.
+  - `swap_components` matches a variant by its old properties when a set gains one (so existing Button instances land on `State=Default`).
+  - The resolver only sets properties a set has.
+- **`audit_design_system` / `/audit`.** It binds exact token matches (colors, text styles, spacing, radius) and lists drift.
+- **`/handoff`.** It runs:
+  1. a version checkpoint;
+  2. the audit;
+  3. annotations (behavior, interaction, accessibility, content);
+  4. `export_code`;
+  5. a spec page with the screens as `figma://node/<id>` images;
+  6. a final version.
+- **`figma://node/<id>`.** As an image URL, it makes the plugin export that layer (2×) as the image, for specs, slides and case studies.
+
+## References and pre-design
+
+- **Attachments.** Images pasted, dropped or picked in the composer are downscaled (1568px) in the plugin and sent with the prompt (`attachments`). The companion keeps them for the session and tells the model to look with `view_attachment`, which returns an image on every provider.
+- **`/brand <url>`.** `brand_from_url` fetches the page and up to 6 stylesheets with the SSRF guard (`fetchText`); nothing is rendered or executed. It reduces them to colors, fonts, radii and custom properties. The model maps that onto design-system choices with `set_design_system`.
+- **Built-in skills (also `/<skill>`):** `discovery` (brief, personas, IA and flows as diagrams), `wireframe`, `ux-writing` (copy, realistic content, localization), `accessibility`, `presentation`, `motion`, `design-review`.
+- **Other commands.** `/translate <language>` makes translated copies and checks the layout. `/organize` sets up pages, names and a cover. `/snapshot [title]` saves a named version.
 
 ## Motion
 

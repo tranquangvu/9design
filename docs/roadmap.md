@@ -84,6 +84,15 @@
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
 
+## A whole product ✅
+
+- Jobs: `/responsive`, `/states`, `/dark`, `/explore` (directions), built one per turn with review
+- 20 component sets with interaction states (interactive components), `/audit` to bind drift to tokens
+- `/handoff`: annotations, React/HTML export with theme.css, spec page, versions
+- References: image attachments, `/brand <url>`; discovery and wireframe skills; flow diagrams and charts
+- `/translate`, `/organize`, `/snapshot`; ux-writing, accessibility and presentation skills
+- Not yet: illustrations (needs an image model), Figma comments (REST API only)
+
 ## Motion ✅
 
 - `prototype`: Smart Animate state changes and screen transitions, overlays, after-delay sequences, interactive components (change-to between variants), scrolling frames, starting points
