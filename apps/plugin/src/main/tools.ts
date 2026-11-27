@@ -2,6 +2,8 @@ import type {
   ApplyDesignSystemInput,
   CanvasToolName,
   CheckDesignInput,
+  MotionInput,
+  PrototypeInput,
   LinkFlowInput,
   NodesExistInput,
   SwapComponentsInput,
@@ -16,6 +18,7 @@ import { toHex } from "./color";
 import { checkDesign } from "./check";
 import { applyDesignSystem, swapComponents } from "./design";
 import { linkFlow } from "./flow";
+import { animationStyles, motion, prototype } from "./motion";
 import { getLastRenderedId, render } from "./render";
 import { serializeSelection } from "./serialize";
 import { update } from "./update";
@@ -41,6 +44,10 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return pageOverview();
     case "check_design":
       return checkDesign(input as CheckDesignInput);
+    case "prototype":
+      return prototype(input as PrototypeInput);
+    case "motion":
+      return motion(input as MotionInput);
     case "apply_design_system":
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":
@@ -110,6 +117,7 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
     paintStyles,
     textStyles,
     components: includeComponents ? await components() : undefined,
+    animationStyles: animationStyles(),
     hint: "Use tokens as color values (e.g. fill: \"$color/primary\"), textStyle names on text nodes, and component ids in instance nodes.",
   };
 }

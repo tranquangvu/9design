@@ -57,7 +57,8 @@ export async function linkFlow(input: LinkFlowInput) {
                 type: "NODE",
                 destinationId: target,
                 navigation: "NAVIGATE",
-                transition: { type: "DISSOLVE", easing: { type: "EASE_OUT" }, duration: 0.25 },
+                // Smart Animate: shared layers (header, tab bar) stay put and the rest cross-fades.
+                transition: { type: "SMART_ANIMATE", easing: { type: "EASE_OUT" }, duration: 0.3 },
                 resetScrollPosition: true,
               },
             ],

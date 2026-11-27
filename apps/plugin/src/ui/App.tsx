@@ -479,10 +479,12 @@ function ChatRow({ item }: { item: ChatItem }) {
 }
 
 function describeTool(name: string, input: unknown): string {
-  const i = (input ?? {}) as { nodes?: unknown[]; changes?: unknown[]; delete?: unknown[]; name?: string };
+  const i = (input ?? {}) as { nodes?: unknown[]; changes?: unknown[]; delete?: unknown[]; name?: string; interactions?: unknown[]; tracks?: unknown[]; styles?: unknown[] };
   if (name === "render" && Array.isArray(i.nodes)) return `${i.nodes.length} nodes`;
   if (name === "update") return `${i.changes?.length ?? 0} changes${i.delete?.length ? `, ${i.delete.length} deleted` : ""}`;
   if (name === "load_skill" && i.name) return i.name;
+  if (name === "prototype") return `${i.interactions?.length ?? 0} interactions`;
+  if (name === "motion") return `${(i.tracks?.length ?? 0) + (i.styles?.length ?? 0)} animations`;
   return "";
 }
 
