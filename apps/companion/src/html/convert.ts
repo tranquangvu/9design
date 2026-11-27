@@ -81,6 +81,8 @@ interface Visual {
   backdrop: number;
   opacity: number;
   clip: boolean;
+  /** overflow: auto / scroll → a scrolling frame in the prototype. */
+  scroll?: "vertical" | "horizontal" | "both";
 }
 
 interface Base extends RawRect {
@@ -89,6 +91,8 @@ interface Base extends RawRect {
   autoW: boolean;
   autoH: boolean;
   absolute: boolean;
+  /** position: fixed → stays in place while the screen scrolls (hoisted to the root). */
+  fixed: boolean;
   z: number;
   names: string[];
 }
@@ -136,6 +140,8 @@ class Converter {
   private photos: ConvertResult["photos"] = [];
   private used = new Set<string>();
   private counter = 0;
+  /** position: fixed items, lifted to the root. */
+  private fixed: Item[] = [];
 
   private binder: Binder;
 
@@ -144,7 +150,8 @@ class Converter {
   }
 
   run(body: RawEl): ConvertResult {
-    const items = this.normalize(body);
+    const items = this.normalize(body).filter((i) => !(i.fixed && this.fixed.push(i)));
+    const fixed = this.fixed;
     let root = items.length === 1 && items[0]!.k === "box" ? (items[0] as BoxItem) : this.wrapBody(body, items);
     // <body> holding one full-width element: that element is the design (body only lends its background).
     const only = root.el === body && !root.abs.length && root.flow.length === 1 ? root.flow[0] : undefined;
@@ -154,7 +161,10 @@ class Converter {
     const bodyFill = root.vis.fills.length ? [] : this.visual(body).fills;
     if (!root.vis.fills.length) root.vis.fills = bodyFill.length ? bodyFill : ["#FFFFFF"];
     const name = this.opts.name ?? root.el.a["data-name"] ?? "Design";
-    root = { ...root, names: [name] };
+    root = { ...root, names: [name], abs: [...root.abs, ...fixed] };
+    // A fixed-height screen (a phone) with more content than fits scrolls in the prototype.
+    const contentBottom = Math.max(root.y + root.h, ...root.flow.map((k) => k.y + k.h));
+    if (this.opts.height && contentBottom > root.y + this.opts.height + EPS && !root.vis.scroll) root.vis = { ...root.vis, clip: true, scroll: "vertical" };
     this.emitBox(root, null, {
       width: this.opts.width,
       height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
@@ -205,6 +215,7 @@ class Converter {
       autoW: !!el.autoW,
       autoH: !!el.autoH,
       absolute: pos === "absolute" || pos === "fixed",
+      fixed: pos === "fixed",
       z: parseInt(el.s["z-index"] ?? "", 10) || 0,
       names: [el.a["data-name"] ?? ""].filter(Boolean),
     };
@@ -226,6 +237,9 @@ class Converter {
     const pad = pads(el);
     const kids: Item[] = [];
     for (const k of el.kids) kids.push(...(k.t === "text" ? [this.textItem(k, el)] : this.normalize(k)));
+    // position: fixed belongs to the screen, not to the element it sits in: lift it to the root
+    // (before its container can be dropped as empty).
+    for (let i = kids.length - 1; i >= 0; i--) if (kids[i]!.fixed) this.fixed.push(...kids.splice(i, 1));
     const flow = kids.filter((k) => !k.absolute && k.w >= 0.5 && k.h >= 0.5);
     // Grid cells are sized by their tracks, not their content.
     if ((el.s.display ?? "").endsWith("grid")) for (const k of flow) k.autoW = false;
@@ -260,7 +274,7 @@ class Converter {
     }
     // Wrappers that add nothing (no styling, no padding, same box as their only child) disappear.
     if (flow.length === 1 && !abs.length && !visible && noPad && !component && sameRect(el, only!)) {
-      return [{ ...only!, absolute: base.absolute, z: base.z, names: [...base.names, ...only!.names], grow: only!.grow || base.grow }];
+      return [{ ...only!, absolute: base.absolute, fixed: base.fixed || only!.fixed, z: base.z, names: [...base.names, ...only!.names], grow: only!.grow || base.grow }];
     }
     if (!flow.length && !abs.length && !visible) return [];
     return [{ ...base, k: "box", el, vis, pad, flow, abs }];
@@ -285,6 +299,7 @@ class Converter {
       autoW: true,
       autoH: true,
       absolute: false,
+      fixed: false,
       z: 0,
       names: [],
       k: "text",
@@ -358,6 +373,11 @@ class Converter {
     const step = this.opts.effectStyles && shadows.length ? matchShadow(shadows) : undefined;
 
     const overflow = [s["overflow-x"], s["overflow-y"]];
+    // overflow-y-auto computes overflow-x to auto as well: an axis scrolls only when its content overflows.
+    const right = Math.max(0, ...el.kids.map((k) => k.x + k.w));
+    const bottom = Math.max(0, ...el.kids.map((k) => k.y + k.h));
+    const overflows = [right > el.x + el.w + EPS, bottom > el.y + el.h + EPS];
+    const scrolls = overflow.map((o, i) => (o === "auto" || o === "scroll") && overflows[i]);
     return {
       fills,
       ...(stroke ? { stroke, borderStroke } : {}),
@@ -368,7 +388,8 @@ class Converter {
       backdrop: parseBlur(s["backdrop-filter"]),
       opacity: s.opacity === undefined || s.opacity === "" ? 1 : parseFloat(s.opacity),
       clip: overflow.some((o) => o === "hidden" || o === "clip" || o === "auto" || o === "scroll"),
-    };
+      ...(scrolls[0] || scrolls[1] ? { scroll: scrolls[0] && scrolls[1] ? "both" : scrolls[0] ? "horizontal" : "vertical" } : {}),
+    } as Visual;
   }
 
   // ---------- phase 2: emit ----------
@@ -424,6 +445,7 @@ class Converter {
       if (parent?.auto) out.position = "absolute";
       out.x = r2(place.absolute.x);
       out.y = r2(place.absolute.y);
+      if (item.fixed) out.fixed = true;
     }
     return out;
   }
@@ -637,7 +659,7 @@ class Converter {
 
   private spacer(frame: Frame, dir: Dir, size: number) {
     this.push({
-      id: this.newId({ x: 0, y: 0, w: 0, h: 0, grow: false, autoW: false, autoH: false, absolute: false, z: 0, names: [] }),
+      id: this.newId({ x: 0, y: 0, w: 0, h: 0, grow: false, autoW: false, autoH: false, absolute: false, fixed: false, z: 0, names: [] }),
       parent: frame.id,
       type: "frame",
       name: "Spacer",
@@ -666,6 +688,7 @@ class Converter {
       autoW: !fullWidth,
       autoH: true,
       absolute: false,
+      fixed: false,
       z: 0,
       names: ["Row"],
       k: "box",
@@ -947,6 +970,7 @@ function applyVisual(out: Out, v: Visual) {
   if (v.backdrop) out.backdropBlur = v.backdrop;
   if (v.opacity < 0.999) out.opacity = r2(v.opacity);
   if (v.clip) out.clip = true;
+  if (v.scroll) out.scroll = v.scroll;
 }
 
 /** Does a box have flow children spanning its full content width (blocks, images, wrapped text)? */

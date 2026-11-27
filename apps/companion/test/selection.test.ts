@@ -55,4 +55,18 @@ describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → ca
       nodes.map((n) => [n.type, n.layout, n.width, n.height, JSON.stringify(n.padding), n.gap, n.fill, n.textStyle, n.text, n.effectStyle, n.stroke?.align, JSON.stringify(n.spans)].join("|"));
     expect(sig(second.nodes)).toEqual(sig(first.nodes));
   });
+
+  it("keeps scrolling regions and fixed layers", async () => {
+    const screen = `<div data-name="Feed" class="flex flex-col bg-white">
+      <div data-name="Cards" class="flex gap-3 overflow-x-auto p-4">${'<div class="h-24 w-48 shrink-0 rounded-xl bg-slate-200"></div>'.repeat(4)}</div>
+      ${'<div class="h-40 m-4 rounded-xl bg-slate-100"></div>'.repeat(6)}
+      <div data-name="Tab bar" class="fixed inset-x-0 bottom-0 h-20 bg-white border-t"></div>
+    </div>`;
+    const first = await htmlToDsl({ html: screen, width: 393, height: 852 });
+    const [back] = dslToHtml(first.nodes as any, { radius: radiusScale(DEFAULT_DESIGN_SYSTEM), fonts: ["Inter"] });
+    const second = await htmlToDsl({ html: back!.html, width: 393, height: 852 });
+    const sig = (nodes: any[]) => nodes.map((n) => [n.name, n.scroll, n.fixed, n.x, n.y].join("|"));
+    expect(sig(first.nodes).filter((s) => /horizontal|vertical|true/.test(s))).toEqual(["Feed|vertical|||", "Cards|horizontal|||", "Tab bar||true|0|772"]);
+    expect(sig(second.nodes)).toEqual(sig(first.nodes));
+  });
 });

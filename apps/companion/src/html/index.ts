@@ -42,7 +42,8 @@ export function splitTailwindBlocks(html: string): { html: string; blocks: strin
 
 /** A full document with our stylesheet first, so the page's own styles win. Fragments get a body. */
 export function buildDocument(html: string, css: string): string {
-  const style = `<meta charset="utf-8"><style>${css.replace(/<\/style/gi, "<\\/style")}</style>`;
+  // Scrollbars would take space from scrolling regions (Figma has none).
+  const style = `<meta charset="utf-8"><style>*{scrollbar-width:none}${css.replace(/<\/style/gi, "<\\/style")}</style>`;
   if (/<head[\s>]/i.test(html)) return html.replace(/<head(\s[^>]*)?>/i, (m) => m + style);
   if (/<html[\s>]/i.test(html)) return html.replace(/<html(\s[^>]*)?>/i, (m) => `${m}<head>${style}</head>`);
   return `<!doctype html><html><head>${style}</head><body>${html}</body></html>`;

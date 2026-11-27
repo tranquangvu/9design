@@ -56,6 +56,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
     }
     // A replacement keeps the way the old node sat in its auto-layout parent (fill, absolute position).
     if (replaced) inheritPlacement(root!, replaced, ctx);
+    applyFixed(input.nodes, created, ctx);
   } catch (err) {
     root?.remove();
     throw err;
@@ -287,6 +288,34 @@ interface Replaced {
   absolute: boolean;
   x: number;
   y: number;
+}
+
+/**
+ * Fixed layers (tab bars, system bars) stay put while their frame scrolls. Figma keeps them as
+ * the frame's last children (drawn on top) and counts them with numberOfFixedChildren.
+ */
+function applyFixed(nodes: DslNode[], created: Map<string, SceneNode>, ctx: Ctx) {
+  const byParent = new Map<string, SceneNode[]>();
+  for (const spec of nodes) {
+    if (!spec.fixed || !spec.parent) continue;
+    const node = created.get(spec.id)!;
+    const parent = created.get(spec.parent) as FrameNode;
+    // In auto layout, moving a flow child to the end would move it in the layout too.
+    if (parent.layoutMode !== "NONE" && (node as FrameNode).layoutPositioning !== "ABSOLUTE") {
+      ctx.warnings.push(`${spec.id}: fixed needs position "absolute" in an auto-layout parent; it scrolls with the content.`);
+      continue;
+    }
+    byParent.set(spec.parent, [...(byParent.get(spec.parent) ?? []), node]);
+  }
+  for (const [parentId, fixed] of byParent) {
+    const parent = created.get(parentId) as FrameNode;
+    try {
+      for (const node of fixed) parent.appendChild(node);
+      parent.numberOfFixedChildren = fixed.length;
+    } catch (err) {
+      ctx.warnings.push(`${parentId}: could not fix layers when scrolling: ${err instanceof Error ? err.message : err}`);
+    }
+  }
 }
 
 async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, section?: string, beside?: RenderInput["beside"]): Promise<Replaced | null> {

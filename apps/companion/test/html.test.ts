@@ -8,6 +8,7 @@ import { convert, buildText } from "../src/html/convert";
 import { parseBackgroundImage, parseShadows, primaryFamily } from "../src/html/css";
 import type { RawEl, RawNode, RawRun } from "../src/html/extract";
 import { buildDocument, htmlToDsl, splitTailwindBlocks } from "../src/html";
+import { DEVICES, withDeviceChrome } from "../src/devices";
 import { candidates, tailwindCss } from "../src/html/tailwind";
 
 // ---------- pure parsing ----------
@@ -245,8 +246,8 @@ describe("html: document and Tailwind", () => {
     const { html, blocks } = splitTailwindBlocks(`<style type="text/tailwindcss">@theme { --color-x: red; }</style><div>hi</div>`);
     expect(blocks).toEqual(["@theme { --color-x: red; }"]);
     expect(html).toBe("<div>hi</div>");
-    expect(buildDocument("<div>hi</div>", "a{}")).toMatch(/^<!doctype html><html><head><meta charset="utf-8"><style>a\{\}<\/style><\/head><body><div>hi<\/div>/);
-    expect(buildDocument("<html><head><title>x</title></head><body></body></html>", "a{}")).toContain('<head><meta charset="utf-8"><style>a{}</style><title>');
+    expect(buildDocument("<div>hi</div>", "a{}")).toMatch(/^<!doctype html><html><head><meta charset="utf-8"><style>\*\{scrollbar-width:none\}a\{\}<\/style><\/head><body><div>hi<\/div>/);
+    expect(buildDocument("<html><head><title>x</title></head><body></body></html>", "a{}")).toContain('<head><meta charset="utf-8"><style>*{scrollbar-width:none}a{}</style><title>');
   });
 });
 
@@ -269,6 +270,36 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
   afterAll(async () => {
     canary.close();
     await browserPool.close();
+  });
+
+  it("draws a device screen: system bars and the tab bar fixed, the overflow scrolling", async () => {
+    const items = Array.from({ length: 14 }, (_, i) => `<li class="h-16 px-4 flex items-center border-b">Row ${i + 1}</li>`).join("");
+    const html = `<div data-name="Inbox" class="flex flex-col min-h-(--screen-height) bg-white pt-(--safe-top)">
+      <h1 class="px-4 text-3xl font-bold">Inbox</h1>
+      <div data-name="Stories" class="flex gap-3 overflow-x-auto px-4 py-3">${'<div class="w-40 h-24 shrink-0 rounded-xl bg-slate-200"></div>'.repeat(4)}</div>
+      <ul class="pb-28">${items}</ul>
+      <nav><div data-name="Tab bar" class="fixed inset-x-0 bottom-0 h-[83px] pb-(--safe-bottom) flex bg-white border-t"><span class="flex-1 text-center">Home</span></div></nav>
+    </div>`;
+    const d = DEVICES.iphone;
+    const { nodes } = await htmlToDsl({ html: withDeviceChrome(html, d, "dark"), width: d.width, height: d.height });
+    const root = nodes[0] as any;
+    expect(root).toMatchObject({ name: "Inbox", width: 393, height: 852, clip: true, scroll: "vertical" });
+    expect(root.padding?.[0] ?? root.padding).toBeGreaterThanOrEqual(56);
+    for (const name of ["Status bar", "Home indicator", "Tab bar"]) expect(byName(nodes, name)).toMatchObject({ parent: root.id, position: "absolute", fixed: true });
+    expect(byName(nodes, "Tab bar").y).toBe(852 - 83);
+    expect(byName(nodes, "Home indicator")).toMatchObject({ width: 134, height: 5, fill: "#000000" });
+    expect(byName(nodes, "Stories")).toMatchObject({ scroll: "horizontal" });
+    // The system bars are drawn last (on top) and in order.
+    const names = nodes.filter((n: any) => n.parent === root.id).map((n: any) => n.name);
+    expect(names.slice(-3)).toEqual(["Tab bar", "Status bar", "Home indicator"]);
+  });
+
+  it("lays the same HTML out differently at each breakpoint", async () => {
+    const html = `<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">${'<div class="h-40 rounded-xl bg-slate-200"></div>'.repeat(3)}</div>`;
+    const phone = await htmlToDsl({ html, width: 390 });
+    const desktop = await htmlToDsl({ html, width: 1440 });
+    expect((phone.nodes[0] as any).layout).toBe("vertical");
+    expect((desktop.nodes[0] as any).layout).toBe("horizontal");
   });
 
   it("converts a Tailwind page into auto-layout DSL", async () => {
@@ -315,5 +346,27 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     const texts = nodes.filter((n: any) => n.type === "text").map((n: any) => n.text);
     expect(texts).toEqual(["safe"]);
     expect(hits).toBe(0);
+  });
+});
+
+describe("html: scrolling and fixed layers", () => {
+  it("lifts position: fixed to the screen and scrolls a fixed-height screen with more content", () => {
+    const tab = el(0, 772, 393, 80, S({ position: "fixed", "background-color": "rgb(255, 255, 255)" }), [], { a: { "data-name": "Tab bar" }, autoW: false, autoH: false });
+    const screen = el(0, 0, 393, 1400, S({ display: "flex", "flex-direction": "column" }), [
+      el(0, 0, 393, 1400, S(), [el(0, 0, 393, 1400, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false }), tab]),
+    ]);
+    const { nodes } = convert(el(0, 0, 393, 1400, S(), [screen]), { width: 393, height: 852 });
+    const root = nodes[0] as any;
+    expect(root).toMatchObject({ height: 852, clip: true, scroll: "vertical" });
+    expect(byName(nodes, "Tab bar")).toMatchObject({ parent: root.id, fixed: true, x: 0, y: 772 });
+  });
+
+  it("scrolls only the axis whose content overflows", () => {
+    const row = el(0, 0, 400, 100, S({ display: "flex", "overflow-x": "auto", "overflow-y": "auto" }), [
+      el(0, 0, 300, 100, S({ "background-color": "rgb(255, 0, 0)" }), [], { autoW: false, autoH: false }),
+      el(300, 0, 300, 100, S({ "background-color": "rgb(0, 0, 255)" }), [], { autoW: false, autoH: false }),
+    ], { a: { "data-name": "Carousel" }, autoW: false, autoH: false });
+    const { nodes } = convert(el(0, 0, 400, 100, S(), [el(0, 0, 400, 100, S({ "padding-top": "0px" }), [row])]), { width: 400 });
+    expect(byName(nodes, "Carousel")).toMatchObject({ clip: true, scroll: "horizontal" });
   });
 });

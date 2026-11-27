@@ -79,10 +79,15 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
       const main = (axis === "width") === (parentDir === "horizontal");
       if (typeof value === "number") cls.push(`${axis === "width" ? "w" : "h"}-[${px(value)}]`, ...(parent && main ? ["shrink-0"] : []));
       else if (value === "fill") cls.push(parent && parentDir !== "none" ? (main ? "flex-1 min-w-0" : "self-stretch") : axis === "width" ? "w-full" : "h-full");
-      else if (value === "hug" && axis === "width" && n.type !== "text") cls.push("w-fit");
+      else if (value === "hug") {
+        if (axis === "width" && n.type !== "text") cls.push("w-fit");
+        // Figma never shrinks hugging children; CSS would, in a fixed-size or scrolling frame with more content.
+        if (parent && main && parentDir !== "none" && (parent.scroll || typeof parent[axis] === "number")) cls.push("shrink-0");
+      }
     };
     if (n.position === "absolute" || (parent && parent.layout === "none" && typeof n.x === "number")) {
-      cls.push("absolute", `left-[${px(n.x ?? 0)}]`, `top-[${px(n.y ?? 0)}]`);
+      // Fixed layers of the screen (the root) are position: fixed; elsewhere they stay absolute.
+      cls.push(n.fixed && parent && !parent.parent ? "fixed" : "absolute", `left-[${px(n.x ?? 0)}]`, `top-[${px(n.y ?? 0)}]`);
     }
     if (typeof n.opacity === "number" && n.opacity < 1) style.push(`opacity:${n.opacity}`);
     if (n.visible === false) cls.push("hidden");
@@ -143,7 +148,8 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
           if (typeof n.gap === "number" && n.gap) cls.push(n.gap < 0 ? spacing(layout === "horizontal" ? "space-x" : "space-y", n.gap) : spacing("gap", n.gap));
           if (n.padding !== undefined) cls.push(...paddingClasses(n.padding));
         }
-        if (layout === "none" || kids.some((k) => k.position === "absolute")) cls.push("relative");
+        // A positioned frame already anchors its absolute children (and relative would override it).
+        if ((layout === "none" || kids.some((k) => k.position === "absolute")) && !cls.includes("absolute") && !cls.includes("fixed")) cls.push("relative");
         size("width", n.width ?? "hug");
         size("height", n.height ?? (layout === "none" ? undefined : "hug"));
         if (n.type === "ellipse") cls.push("rounded-full");
@@ -155,7 +161,9 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
         else if (n.shadow) style.push(`box-shadow:${shadowCss(Array.isArray(n.shadow) ? n.shadow : [n.shadow])}`);
         if (n.blur) cls.push(`blur-[${px(n.blur)}]`);
         if (n.backdropBlur) cls.push(`backdrop-blur-[${px(n.backdropBlur)}]`);
-        if (n.clip) cls.push("overflow-hidden");
+        const scroll = { vertical: "overflow-y-auto", horizontal: "overflow-x-auto", both: "overflow-auto" }[n.scroll as string];
+        if (scroll) cls.push(scroll);
+        else if (n.clip) cls.push("overflow-hidden");
         if (n.note) attrs["data-note"] = n.note;
         const inner = kids.map((k) => render(k, n, depth + 1)).join("\n");
         return inner ? `${pad}${open("div")}\n${inner}\n${pad}</div>` : `${pad}${open("div")}</div>`;

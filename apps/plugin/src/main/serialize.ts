@@ -43,6 +43,11 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
   const parentNode = node.parent;
   const absolute = "layoutPositioning" in node && node.layoutPositioning === "ABSOLUTE";
   if (absolute) base.position = "absolute";
+  // Fixed layers are the parent's last numberOfFixedChildren children.
+  if (parentNode && "numberOfFixedChildren" in parentNode && parentNode.numberOfFixedChildren > 0) {
+    const kids = (parentNode as FrameNode).children;
+    if (kids.indexOf(node) >= kids.length - parentNode.numberOfFixedChildren) base.fixed = true;
+  }
   if (parent && parentNode && "layoutMode" in parentNode && (parentNode.layoutMode === "NONE" || absolute)) {
     base.x = Math.round(node.x);
     base.y = Math.round(node.y);
@@ -84,6 +89,7 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
       await shapeStyle(f, out);
       effectsOf(f, out);
       if (f.clipsContent) out.clip = true;
+      if (f.overflowDirection && f.overflowDirection !== "NONE") out.scroll = f.overflowDirection.toLowerCase();
       if (f.layoutMode !== "NONE" && f.strokesIncludedInLayout) out.strokeInLayout = true;
       if (typeof f.effectStyleId === "string" && f.effectStyleId) {
         const style = await figma.getStyleByIdAsync(f.effectStyleId);

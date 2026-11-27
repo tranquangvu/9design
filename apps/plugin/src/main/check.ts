@@ -224,6 +224,19 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
     }
   }
 
+  // ---------- safe areas (device screens: system bars drawn as fixed layers) ----------
+  if (top.type === "FRAME" && top.numberOfFixedChildren > 0) {
+    const fixed = top.children.slice(top.children.length - top.numberOfFixedChildren);
+    const bars = fixed.filter((c) => /^(Status bar|Home indicator|Gesture handle)$/.test(c.name)).map((c) => ({ node: c, b: box(c) })).filter((x) => x.b);
+    const inFixed = (n: SceneNode) => fixed.some((c) => c === n || isInside(n, c));
+    for (const n of shown) {
+      if (n === top || inFixed(n) || !(n.type === "TEXT" || interactive(n))) continue;
+      const b = box(n);
+      const bar = b && bars.find((x) => overlaps(b, x.b!));
+      if (bar) f.add("safe-area", "P1", n, `Sits under the ${bar.node.name.toLowerCase()}.`, bar.node.name === "Status bar" ? "Start the content below the safe area: pt-(--safe-top) on the screen or the top bar." : "Keep the content above the safe area: pb-(--safe-bottom) on the bottom bar.");
+    }
+  }
+
   // ---------- images ----------
   let imagesChecked = 0;
   for (const n of shown) {
@@ -423,4 +436,13 @@ function chroma(c: RGB3): number {
 function hex(c: RGB3): string {
   const ch = (v: number) => Math.round(v * 255).toString(16).padStart(2, "0");
   return `#${ch(c.r)}${ch(c.g)}${ch(c.b)}`;
+}
+
+function isInside(node: BaseNode, ancestor: BaseNode): boolean {
+  for (let p = node.parent; p; p = p.parent) if (p === ancestor) return true;
+  return false;
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width - 1 && a.x + a.width > b.x + 1 && a.y < b.y + b.height - 1 && a.y + a.height > b.y + 1;
 }

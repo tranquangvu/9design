@@ -93,6 +93,12 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     if (p.clip !== undefined) f.clipsContent = p.clip;
     else if (isNew) f.clipsContent = false;
   });
+  await attempt(ctx, `${label} scroll`, () => {
+    if (p.scroll === undefined) return;
+    f.overflowDirection = ({ none: "NONE", vertical: "VERTICAL", horizontal: "HORIZONTAL", both: "BOTH" } as const)[p.scroll];
+    // Content must overflow a clipped frame to scroll.
+    if (p.scroll !== "none") f.clipsContent = true;
+  });
   await attempt(ctx, `${label} effects`, () => applyEffects(f, p, ctx, label));
 }
 

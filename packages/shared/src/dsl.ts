@@ -98,6 +98,10 @@ const base = {
     .enum(["auto", "absolute"])
     .optional()
     .describe("'absolute' takes a child out of its auto-layout parent's flow (badges, overlays); place it with x/y relative to the parent"),
+  fixed: z
+    .boolean()
+    .optional()
+    .describe("Prototype: stays in place while its parent frame scrolls (tab bars, floating buttons, system bars). Absolute children of a scrolling frame"),
   link: z
     .string()
     .max(64)
@@ -123,6 +127,10 @@ const frameProps = {
   blur: z.number().min(0).optional().describe("Layer blur radius"),
   backdropBlur: z.number().min(0).optional().describe("Background blur radius (frosted glass; needs a translucent fill)"),
   clip: z.boolean().optional(),
+  scroll: z
+    .enum(["none", "vertical", "horizontal", "both"])
+    .optional()
+    .describe("Prototype: content that overflows the frame scrolls (a feed, a carousel). Clips the frame"),
   strokeInLayout: z.boolean().optional().describe("Strokes take layout space, like CSS box-sizing: border-box"),
   effectStyle: z
     .string()
