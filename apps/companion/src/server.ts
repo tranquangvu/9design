@@ -32,6 +32,7 @@ import {
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
 import { componentsHtml, INTERACTIVE_SETS } from "./design/components";
+import { diagramHtml } from "./diagram";
 import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
@@ -891,6 +892,7 @@ export class Connection {
     this.flowRunning = true;
     this.flowStop = false;
     try {
+      if ((flow.kind ?? "flow") === "flow" && !flow.diagramId) await this.drawFlowDiagram(flow);
       for (let page = nextPage(flow); page && flow.status === "building" && !this.flowStop; page = nextPage(flow)) {
         page.status = "building";
         this.sendFlow();
@@ -932,6 +934,26 @@ export class Connection {
     this.flowSessionId = session.id;
     this.flow = job;
     this.sendFlow();
+  }
+
+  /** The flow's user journey as a diagram, first in its section (before the screens). */
+  private async drawFlowDiagram(flow: Flow) {
+    try {
+      const ds = await loadDesignSystem(this.projectId);
+      const input = {
+        title: `${flow.name} · user flow`,
+        direction: "right" as const,
+        nodes: flow.pages.map((p) => ({ id: p.id, label: p.name, kind: "screen" as const, detail: p.purpose.slice(0, 100) })),
+        edges: flow.pages.flatMap((p) => p.links.map((to) => ({ from: p.id, to }))),
+      };
+      const html = diagramHtml(input, !!ds);
+      const width = Number(/width:(\d+)px/.exec(html)![1]);
+      const converted = await htmlToDsl({ html, width, ...(ds ? { design: htmlDesign(ds.system) } : {}) });
+      const rendered = (await this.callTool("render", { nodes: converted.nodes, section: flow.section }, "agent")) as RenderResult;
+      flow.diagramId = rendered.rootId;
+    } catch (err) {
+      this.send({ type: "notice", text: `Could not draw the flow diagram: ${errorText(err)}` });
+    }
   }
 
   private async pauseFlow() {

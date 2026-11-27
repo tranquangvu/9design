@@ -194,6 +194,8 @@ export interface Flow {
   status: "building" | "paused" | "done";
   /** Prototype connections made after the last page. */
   linked?: number;
+  /** The user-flow diagram drawn at the start of the flow's section. */
+  diagramId?: string;
 }
 
 export interface PromptContext {

@@ -1,11 +1,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ACCENT_IDS, BASE_COLOR_IDS, DEFAULT_DESIGN_SYSTEM, FONTS, ICON_LIBRARIES, STYLE_PRESETS, type CanvasToolName, type DesignSystem, type Flow, type ScreenshotResult } from "@9design/shared";
+import { ACCENT_IDS, BASE_COLOR_IDS, DEFAULT_DESIGN_SYSTEM, FONTS, ICON_LIBRARIES, resolveColors, STYLE_PRESETS, type CanvasToolName, type DesignSystem, type Flow, type ScreenshotResult } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./exportCode";
 import { brandFromUrl } from "./brand";
+import { chartHtml, ChartInput } from "./chart";
+import { DiagramInput, diagramHtml } from "./diagram";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { SubmitReviewInput } from "./review";
@@ -228,6 +230,33 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  draw_diagram: define({
+    description:
+      "Draw a user-flow diagram or sitemap on the canvas: boxes for screens, decisions, start/end points and notes, connected by arrows, laid out automatically in layers (left to right or top to bottom). Labels stay editable. Use it before designing an app (the journey, the information architecture) or to document a flow.",
+    schema: DiagramInput.extend({
+      page: z.string().min(1).max(100).optional().describe("Figma page to draw on, e.g. 'Flows'"),
+      besideId: z.string().optional(),
+    }),
+    async run({ page, besideId, ...diagram }, ctx) {
+      const ds = await loadDesignSystem(ctx.projectId);
+      const html = diagramHtml(diagram, !!ds);
+      const result = (await LOCAL_TOOLS.render_html.run({ html, width: Number(/width:(\d+)px/.exec(html)![1]), name: diagram.title, ...(page ? { page } : {}), ...(besideId ? { besideId } : {}) }, ctx)) as { rootId: string };
+      return { rootId: result.rootId, nodes: diagram.nodes.length, edges: diagram.edges.length };
+    },
+  }),
+
+  make_chart: define({
+    description:
+      "Make an accurate data chart (bar, stacked-bar, horizontal-bar, line, area, donut, pie) as HTML with an SVG, in the design system's chart colors, with nice axis ticks, gridlines and a legend. Returns HTML to put inside your render_html design (e.g. in a dashboard card). Use realistic data.",
+    schema: ChartInput,
+    async run(input, ctx) {
+      const ds = await loadDesignSystem(ctx.projectId);
+      const c = ds ? resolveColors(ds.system)[ds.system.mode === "dark" ? "dark" : "light"] : null;
+      const html = chartHtml(input, c ? { colors: ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"].map((k) => (c as Record<string, string>)[k]!.slice(0, 7)), muted: c["muted-foreground"], grid: c.border } : {});
+      return { html, hint: "Paste this HTML where the chart goes in your render_html markup." };
+    },
+  }),
+
   view_attachment: define({
     description: "Look at an image the user attached to their message (a screenshot, a reference, a sketch). Index from 1.",
     schema: z.object({ index: z.number().int().min(1).max(8) }),
@@ -352,6 +381,8 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "plan_flow",
   "plan_variants",
   "export_code",
+  "draw_diagram",
+  "make_chart",
   "view_attachment",
   "brand_from_url",
   "set_design_system",

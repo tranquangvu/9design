@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
 import { createFlow, pagePrompt } from "../src/flow";
 import { analyzeBrand } from "../src/brand";
+import { chartHtml, niceScale } from "../src/chart";
+import { diagramHtml, layers } from "../src/diagram";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
 import { normalizeBaseUrl } from "../src/providers";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
@@ -227,5 +229,42 @@ describe("brand from a website", () => {
     expect(b.colors.some((c) => c.value === "#ffffff")).toBe(false);
     expect(b.fonts).toEqual([{ family: "Plus Jakarta Sans", uses: 1 }]);
     expect(b.radii[0]).toEqual({ value: "8px", uses: 2 });
+  });
+});
+
+describe("diagrams and charts", () => {
+  it("lays a flow out in layers, back links included", () => {
+    const input = {
+      title: "Checkout",
+      direction: "right" as const,
+      nodes: ["cart", "address", "payment", "done", "help"].map((id) => ({ id, label: id, kind: "screen" as const })),
+      edges: [
+        { from: "cart", to: "address" },
+        { from: "address", to: "payment" },
+        { from: "cart", to: "payment", label: "saved address" },
+        { from: "payment", to: "done" },
+        { from: "payment", to: "cart" },
+      ],
+    };
+    expect(Object.fromEntries(layers(input))).toEqual({ cart: 0, address: 1, payment: 2, done: 3, help: 0 });
+    const html = diagramHtml(input, true);
+    expect(html.match(/<path d="M[^"]*C/g)?.length).toBe(5);
+    expect(html).toContain('stroke-dasharray="5 4"'); // payment → cart goes back
+    expect(html).toContain(">saved address<");
+    expect(html).not.toContain("<marker");
+  });
+
+  it("picks nice axis ticks and draws bars, lines and donuts", () => {
+    expect(niceScale(0, 87)).toEqual({ min: 0, max: 100, step: 20 });
+    expect(niceScale(0, 1234)).toEqual({ min: 0, max: 1250, step: 250 });
+    const bars = chartHtml({ type: "bar", labels: ["Jan", "Feb", "Mar"], series: [{ name: "A", values: [3, 5, 2] }, { name: "B", values: [1, 2, 4] }], width: 400, height: 200, legend: true }, { grid: "#FFFFFF1A" });
+    expect(bars.match(/<rect /g)?.length).toBe(6);
+    expect(bars).toContain('stroke="#FFFFFF" stroke-opacity="0.1"');
+    expect(bars).toContain('data-name="Legend"');
+    const donut = chartHtml({ type: "donut", labels: ["A", "B"], series: [{ name: "Share", values: [60, 40] }], width: 200, height: 200, legend: true });
+    expect(donut.match(/<path /g)?.length).toBe(2);
+    const line = chartHtml({ type: "area", labels: ["1", "2", "3"], series: [{ name: "Users", values: [10, 30, 20] }], width: 300, height: 150, legend: false, valuePrefix: "$" });
+    expect(line).toContain('fill-opacity="0.15"');
+    expect(line).toContain(">$30<");
   });
 });

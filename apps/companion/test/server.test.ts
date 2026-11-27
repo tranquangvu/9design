@@ -200,6 +200,8 @@ describe("agent turn", () => {
       "plan_flow",
       "plan_variants",
       "export_code",
+      "draw_diagram",
+      "make_chart",
       "view_attachment",
       "brand_from_url",
       "set_design_system",
@@ -449,25 +451,29 @@ describe("flows: plan an app, build every page, link the prototype", () => {
     let flow;
     do flow = (await p.next("flow")).flow;
     while (flow?.status !== "done");
+    // 7:1 is the user-flow diagram, drawn first in the section.
+    expect(flow.diagramId).toBe("7:1");
     expect(flow.pages.map((x: any) => [x.id, x.status, x.frameId])).toEqual([
-      ["welcome", "done", "7:1"],
-      ["sign-up", "done", "7:2"],
-      ["home", "done", "7:3"],
+      ["welcome", "done", "7:2"],
+      ["sign-up", "done", "7:3"],
+      ["home", "done", "7:4"],
     ]);
     expect(flow.linked).toBe(2);
 
-    const renders = calls.filter((c) => c.name === "render");
-    expect(renders.map((r) => r.input.section)).toEqual(["Quill · flow", "Quill · flow", "Quill · flow"]);
+    const [diagram, ...renders] = calls.filter((c) => c.name === "render");
+    expect(diagram!.input.nodes[0].name).toBe("Quill · user flow");
+    expect(diagram!.input.nodes.filter((n: any) => n.type === "text").map((n: any) => n.text)).toEqual(expect.arrayContaining(["Welcome", "Sign up", "Home"]));
+    expect([diagram, ...renders].map((r) => r!.input.section)).toEqual(["Quill · flow", "Quill · flow", "Quill · flow", "Quill · flow"]);
     expect(renders[0]!.input.nodes[0]).toMatchObject({ name: "Welcome", width: 390, height: 844 });
     expect(renders[0]!.input.nodes.some((n: any) => n.link === "sign-up")).toBe(true);
     expect(calls.find((c) => c.name === "link_flow")!.input).toEqual({
       name: "Quill",
       pages: [
-        { id: "welcome", frameId: "7:1" },
-        { id: "sign-up", frameId: "7:2" },
-        { id: "home", frameId: "7:3" },
+        { id: "welcome", frameId: "7:2" },
+        { id: "sign-up", frameId: "7:3" },
+        { id: "home", frameId: "7:4" },
       ],
-      startFrameId: "7:1",
+      startFrameId: "7:2",
     });
     // Each page was its own turn, prompted by the companion.
     const prompts = api.requests.map((r: any) => {
