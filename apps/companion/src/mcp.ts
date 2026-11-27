@@ -186,6 +186,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           flow: c.flowHooks(source === "agent"),
           review: c.reviewHooks(),
           photoKeys: () => c.photoKeys(),
+          imageKeys: () => c.imageKeys(),
           attachment: (i) => c.attachmentAt(i),
           replyComment: (id, message) => c.replyCommentFromTool(id, message),
           ...(c.usabilityContext() ? { usability: c.usabilityContext()! } : {}),

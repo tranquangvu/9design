@@ -10,6 +10,7 @@ import { chartHtml, ChartInput } from "./chart";
 import { DiagramInput, diagramHtml } from "./diagram";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
+import { generateIllustrations, isIllustrationMarker, type ImageKeys } from "./illustrations";
 import { SubmitReviewInput } from "./review";
 import { SubmitUsabilityInput } from "./usability";
 import { htmlToDsl } from "./html";
@@ -30,6 +31,8 @@ export interface LocalToolContext {
   signal?: AbortSignal;
   /** Multi-page flows of the connection's current session. */
   flow?: FlowHooks;
+  /** The user's OpenAI / Gemini keys for generated illustrations (<img data-illustration>). */
+  imageKeys?(): Promise<ImageKeys>;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
   photoKeys?(): Promise<PhotoKeys>;
   /** Set during a usability test turn: where submit_usability delivers the result. */
@@ -140,9 +143,22 @@ export const LOCAL_TOOLS = {
         ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
       });
       // Described photos: find one per box (Unsplash / Pexels with the user's key), then swap the marker URLs.
-      const keys = converted.photos.length ? ((await ctx.photoKeys?.()) ?? {}) : {};
-      const found = converted.photos.length ? await findPhotos(converted.photos, keys) : { photos: [], warnings: [] };
-      const photoFor = new Map(converted.photos.map((p, i) => [p.id, found.photos[i]!]));
+      const photoRequests = converted.photos.filter((p) => p.kind !== "illustration");
+      const drawRequests = converted.photos.filter((p) => p.kind === "illustration");
+      const keys = photoRequests.length ? ((await ctx.photoKeys?.()) ?? {}) : {};
+      const found = photoRequests.length ? await findPhotos(photoRequests, keys) : { photos: [], warnings: [] };
+      const photoFor = new Map(photoRequests.map((p, i) => [p.id, found.photos[i]!]));
+      // Illustrations: generated with the user's image model, swapped in like photos.
+      const drawn = drawRequests.length ? await generateIllustrations(drawRequests, (await ctx.imageKeys?.()) ?? {}) : { urls: [], warnings: [] as string[], provider: undefined };
+      drawRequests.forEach((r, i) => {
+        const url = drawn.urls[i];
+        const node = (converted.nodes as Record<string, unknown>[]).find((n) => n.id === r.id);
+        if (!node || !url) return;
+        if (typeof node.url === "string" && isIllustrationMarker(node.url)) node.url = url;
+        if (Array.isArray(node.fill)) node.fill = node.fill.map((f) => (f && typeof f === "object" && isIllustrationMarker((f as { url?: string }).url ?? "") ? { ...f, url } : f));
+        node.name = `${String(node.name ?? "Illustration").slice(0, 50)} · generated (${drawn.provider})`;
+      });
+      found.warnings.push(...drawn.warnings);
       for (const node of converted.nodes as Record<string, unknown>[]) {
         const photo = photoFor.get(node.id as string);
         if (!photo) continue;

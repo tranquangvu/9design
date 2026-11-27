@@ -1171,6 +1171,12 @@ export class Connection {
 
   // ---------- design review ----------
 
+  /** OpenAI / Gemini keys for illustrations (never sent to the plugin). */
+  async imageKeys(): Promise<{ openai?: string; gemini?: string }> {
+    const [openai, gemini] = await Promise.all([resolveKey(this.config, "openai"), resolveKey(this.config, "gemini")]);
+    return { ...(openai ? { openai } : {}), ...(gemini ? { gemini } : {}) };
+  }
+
   /** The user's photo service keys (never sent to the plugin). */
   photoKeys(): Promise<PhotoKeys> {
     return resolvePhotoKeys(this.config);
@@ -1393,6 +1399,7 @@ export class Connection {
       flow: this.flowHooks(true),
       review: this.reviewHooks(),
       photoKeys: () => this.photoKeys(),
+      imageKeys: () => this.imageKeys(),
       attachment: (i) => this.attachmentAt(i),
       replyComment: (id, message) => this.replyComment(id, message),
       ...(this.usabilityHooks ? { usability: this.usabilityHooks } : {}),
