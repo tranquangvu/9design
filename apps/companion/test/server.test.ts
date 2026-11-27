@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -189,6 +189,7 @@ describe("agent turn", () => {
       "get_page_overview",
       "render_html",
       "load_skill",
+      "read_skill_file",
       "remember",
     ]);
     expect(req.tools.every((t: any) => t.eager_input_streaming)).toBe(true);
@@ -374,6 +375,42 @@ describe("design system setup", () => {
 
     p.send({ type: "set_design_system", system: { style: "nope" } as any, apply: false });
     expect((await p.next("error")).message).toMatch(/Invalid design system/);
+    p.close();
+  });
+});
+
+describe("skills from the chat", () => {
+  it("/<skill> puts the skill in the prompt; switching it off hides it from the agent", async () => {
+    const dir = join(process.env.NINEDESIGN_HOME!, "skills", "demo-taste");
+    mkdirSync(join(dir, "references"), { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), "---\nname: demo-taste\ndescription: >-\n  Gives pages taste.\n---\n# Demo taste\nUse one section per screen.");
+    writeFileSync(join(dir, "references", "layout.md"), "# Layout");
+    const p = new FakePlugin();
+    await p.pair("proj-skill-chat");
+    p.send({ type: "get_workspace" });
+    expect((await p.next("workspace")).workspace.skills.find((s) => s.name === "demo-taste")).toMatchObject({ source: "user", enabled: true });
+
+    api.script({ blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("/demo-taste a hero for a coffee shop");
+    await p.next("turn_end");
+    const req = api.requests.at(-1)!;
+    const first = req.messages[0].content;
+    const text = typeof first === "string" ? first : first.map((b: any) => b.text ?? "").join("");
+    expect(text).toContain('<skill name="demo-taste">');
+    expect(text).toContain("Use one section per screen.");
+    expect(text).toContain("- references/layout.md");
+    expect(text).toContain("a hero for a coffee shop");
+    expect(req.system[1].text).toContain("- demo-taste: Gives pages taste.");
+
+    p.send({ type: "set_skill_enabled", name: "demo-taste", enabled: false });
+    expect((await p.next("workspace")).workspace.skills.find((s) => s.name === "demo-taste")?.enabled).toBe(false);
+    api.script({ blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("another page");
+    await p.next("turn_end");
+    expect(api.requests.at(-1)!.system[1].text).not.toContain("demo-taste");
+
+    p.send({ type: "remove_skill", name: "demo-taste", scope: "user" });
+    expect((await p.next("workspace")).workspace.skills.some((s) => s.name === "demo-taste")).toBe(false);
     p.close();
   });
 });

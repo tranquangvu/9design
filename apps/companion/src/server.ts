@@ -51,7 +51,8 @@ import {
   type Thread,
 } from "./sessions";
 import { handleMcpRequest, PluginHub } from "./mcp";
-import { loadSkills } from "./skills";
+import { installSkills, removeSkill } from "./skillInstall";
+import { loadSkills, setSkillEnabled, skillBriefing } from "./skills";
 import { toolSpecs } from "./tools";
 
 const AUTH_TIMEOUT_MS = 10_000;
@@ -198,7 +199,32 @@ export class Connection {
         return this.sendWorkspace();
       case "set_design_system":
         return this.setDesignSystem(msg.system, msg.apply === true);
+      case "install_skill":
+        return this.installSkill(msg.source, msg.scope === "project" ? "project" : "user");
+      case "remove_skill":
+        await removeSkill(msg.scope === "project" ? "project" : "user", this.projectId, msg.name);
+        this.send({ type: "notice", text: `Removed skill ${msg.name}` });
+        return this.sendWorkspace();
+      case "set_skill_enabled":
+        await setSkillEnabled(this.projectId, msg.name, msg.enabled === true);
+        return this.sendWorkspace();
     }
+  }
+
+  // ---------- skills ----------
+
+  private async installSkill(source: string, scope: "user" | "project") {
+    try {
+      const installed = await installSkills(String(source ?? ""), scope, this.projectId);
+      const skipped = installed.reduce((n, s) => n + s.skippedFiles, 0);
+      this.send({
+        type: "notice",
+        text: `Installed ${installed.map((s) => s.name).join(", ")} (${installed.reduce((n, s) => n + s.files, 0)} files${skipped ? `, ${skipped} images/binaries/large files skipped` : ""}).`,
+      });
+    } catch (err) {
+      this.send({ type: "error", message: `Could not install the skill: ${errorText(err)}` });
+    }
+    await this.sendWorkspace();
   }
 
   // ---------- design system ----------
@@ -371,9 +397,17 @@ export class Connection {
         await this.sendWorkspace();
         return endWith("command");
       }
-      default:
-        this.send({ type: "error", message: `Unknown command ${command}. Available: ${COMMANDS_HELP}` });
+      default: {
+        // /<skill name> runs the prompt with that skill's guide in hand.
+        const skill = (await loadSkills(this.projectId, { includeDisabled: true })).find((s) => `/${s.name}` === command);
+        if (skill) {
+          const request = arg || "Apply this skill to the current selection, or to a new design if nothing is selected.";
+          const modelText = `The user invoked the "${skill.name}" skill for this request. Follow it.\n\n<skill name="${skill.name}">\n${await skillBriefing(skill)}\n</skill>\n\n${request}`;
+          return this.modelTurn(sessionId, trimmed, modelText, context, DEFAULT_LOCAL_TOOLS, model, true);
+        }
+        this.send({ type: "error", message: `Unknown command ${command}. Available: ${COMMANDS_HELP}, or /<skill name>.` });
         return endWith("error");
+      }
     }
   }
 
@@ -385,6 +419,8 @@ export class Connection {
     context: PromptContext,
     localTools: LocalToolName[],
     requested: ModelRef | null,
+    /** Attach the selected layers (normal prompts and skill invocations; not /init). */
+    withSelection = displayText === modelText,
   ): Promise<TurnEnd> {
     const ref = requested ?? this.catalog.defaultModel(await this.catalog.list());
     if (!ref) {
@@ -409,7 +445,7 @@ export class Connection {
 
     const thread = threadFor(session, ref);
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
-    const selection = displayText === modelText && context.selection.length ? await this.selectionSnapshot() : undefined;
+    const selection = withSelection && context.selection.length ? await this.selectionSnapshot() : undefined;
     const userText = [threadRecap(session, thread), formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
     const recorder = new Recorder(session.log, modelLabel(ref));
     session.log.push({ role: "user", text: displayText });
@@ -635,7 +671,7 @@ export class Connection {
       readOptional(join(HOME, "INSTRUCTIONS.md")),
       readMemory("user", this.projectId),
       readMemory("project", this.projectId),
-      loadSkills(this.projectId),
+      loadSkills(this.projectId, { includeDisabled: true }),
       loadDesignSystem(this.projectId),
     ]);
     const workspace: Workspace = {
@@ -643,7 +679,7 @@ export class Connection {
       brief: brief ?? "",
       instructions: instructions ?? "",
       memory: { user, project },
-      skills: skills.map(({ name, description, source }) => ({ name, description, source })),
+      skills: skills.map(({ name, description, source, enabled, origin }) => ({ name, description, source, enabled, ...(origin ? { origin } : {}) })),
       paths: { home: HOME, project: projectDir(this.projectId) },
       designSystem,
     };

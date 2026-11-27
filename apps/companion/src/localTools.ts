@@ -6,7 +6,7 @@ import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
-import { loadSkills } from "./skills";
+import { loadSkills, readSkillFile, skillBriefing } from "./skills";
 
 /** Tools that run inside the companion (filesystem), not on the Figma canvas. */
 
@@ -118,7 +118,20 @@ export const LOCAL_TOOLS = {
       const skills = await loadSkills(ctx.projectId);
       const skill = skills.find((s) => s.name === name);
       if (!skill) throw new Error(`No skill named "${name}". Available: ${skills.map((s) => s.name).join(", ") || "none"}`);
-      return `# Skill: ${skill.name}\n\n${skill.body}`;
+      return skillBriefing(skill);
+    },
+  }),
+
+  read_skill_file: define({
+    description: "Read a reference file of a skill (Markdown and other text files listed by load_skill), e.g. references/layout.md.",
+    schema: z.object({
+      skill: z.string().describe("Skill name"),
+      path: z.string().min(1).max(300).describe("Path inside the skill folder, as listed by load_skill"),
+    }),
+    async run({ skill: name, path }, ctx) {
+      const skill = (await loadSkills(ctx.projectId, { includeDisabled: true })).find((s) => s.name === name);
+      if (!skill) throw new Error(`No skill named "${name}".`);
+      return readSkillFile(skill, path);
     },
   }),
 
@@ -152,4 +165,4 @@ export const LOCAL_TOOLS = {
 export type LocalToolName = keyof typeof LOCAL_TOOLS;
 
 /** Local tools available on every normal turn. */
-export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "load_skill", "remember"];
+export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "load_skill", "read_skill_file", "remember"];

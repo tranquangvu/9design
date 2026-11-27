@@ -7,7 +7,7 @@ import type { DesignSystem, DesignSystemState } from "./design";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /**
  * Where a model runs.
@@ -96,6 +96,10 @@ export interface SkillSummary {
   name: string;
   description: string;
   source: "builtin" | "user" | "project";
+  /** Off for this project (hidden from the agent; /<name> still works). */
+  enabled: boolean;
+  /** Where an installed skill came from. */
+  origin?: { url: string; repo?: string; installedAt?: string };
 }
 
 /** Everything the "Project" panel shows: the Claude Code-style per-project files. */
@@ -142,6 +146,10 @@ export type ClientMessage =
   | { type: "set_default_model"; model: ModelRef }
   /** Re-check CLIs (install, sign-in) and refresh model lists. Replies `providers`. */
   | { type: "refresh_providers" }
+  /** Install every skill at a GitHub location (repo, folder, owner/repo) or a SKILL.md URL, for all projects ("user") or this one. */
+  | { type: "install_skill"; source: string; scope: "user" | "project" }
+  | { type: "remove_skill"; name: string; scope: "user" | "project" }
+  | { type: "set_skill_enabled"; name: string; enabled: boolean }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
   | { type: "set_design_system"; system: DesignSystem; apply: boolean };
 
