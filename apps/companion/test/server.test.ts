@@ -196,6 +196,7 @@ describe("agent turn", () => {
       "organize",
       "save_version",
       "audit_design_system",
+      "componentize",
       "render_html",
       "plan_flow",
       "plan_variants",
@@ -539,6 +540,37 @@ describe("references: images attached to a prompt", () => {
     const results = api.requests.at(-1)!.messages.at(-1).content;
     expect(JSON.stringify(results)).toContain(`"media_type":"image/png","data":"${png}"`);
     p.close();
+  });
+});
+
+describe("learning from the designer's edits", () => {
+  it("snapshots what it drew and tells the model what the designer changed by hand", async () => {
+    process.env.NINEDESIGN_EDIT_TRACKING = "on";
+    try {
+      let padding = 24;
+      const p = new FakePlugin("null", (name, input) => {
+        if (name === "render") return { ...rendered(input), rootId: "6:1" };
+        if (name === "get_selection")
+          return { nodes: [{ id: "6:1", parent: null, name: "Card", type: "frame", padding }, { id: "6:2", parent: "6:1", name: "Title", type: "text", text: "Hello" }] };
+        return { ok: true };
+      });
+      await p.pair("proj-edits");
+      api.script({ blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Card" }] } }] }, { blocks: [{ type: "text", text: "Drew a card." }] });
+      p.prompt("Design a card");
+      const { session } = await p.next("session");
+      await p.next("turn_end");
+
+      padding = 32; // the designer edits the card by hand
+      api.script({ blocks: [{ type: "text", text: "Noted." }] });
+      p.prompt("Now a second card", session.id);
+      await p.next("turn_end");
+      const last = JSON.stringify(api.requests.at(-1)!.messages.at(-1));
+      expect(last).toContain("<designer_edits>");
+      expect(last).toContain('Card: \\"Card\\" padding: 24 → 32');
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_EDIT_TRACKING = "off";
+    }
   });
 });
 

@@ -41,6 +41,7 @@ import { dslToHtml } from "./html/fromDsl";
 import { HOME, readOptional, removePhotoKey, resolveKey, resolvePhotoKeys, saveConfig, storePhotoKey, writePrivate, type Config } from "./config";
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { monthSpend, recordSpend, turnCost } from "./spend";
+import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "./edits";
 import { runSelfTest, selftestReport } from "./selftest";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
@@ -169,7 +170,7 @@ const HANDOFF_PROMPT = (targets: string, extra: string) =>
 Finish with a short summary of what a developer needs to know.`;
 
 const AUDIT_PROMPT = (scope: string, id?: string) =>
-  `Audit ${scope} against the project's design system. Call audit_design_system${id ? ` with nodeId "${id}"` : ""} and fix: true to bind every value that matches a token. Then deal with what is left: colors and text outside the system (move them to the nearest token or text style with update when that keeps the design's intent; otherwise list them), and drawn layers that should be component instances (replace them with render_html replaceId using kit markup, which becomes instances). Finish with a short report: what was bound, what you changed, and what needs a decision.`;
+  `Audit ${scope} against the project's design system. Call audit_design_system${id ? ` with nodeId "${id}"` : ""} and fix: true to bind every value that matches a token. Then deal with what is left: colors and text outside the system (move them to the nearest token or text style with update when that keeps the design's intent; otherwise list them), drawn layers that should be component instances (replace them with render_html replaceId using kit markup, which becomes instances), and repeated structures (the repeated list: turn clear repeats such as cards, rows and list items into components with componentize and a good name). Finish with a short report: what was bound, what you changed, and what needs a decision.`;
 
 const EXPLORE_PROMPT = (what: string) =>
   `Explore design directions for ${what}. Call plan_variants with kind "directions" and 3 genuinely different directions (for example editorial vs. product-led vs. bold graphic), each with a concept brief: layout, typography, color use, imagery, mood, and what makes it distinct. Do not draw in this turn.`;
@@ -779,9 +780,11 @@ export class Connection {
     if (!opts.ephemeral) this.renderedRoots = [];
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
     const selection = withSelection && context.selection.length ? await this.selectionSnapshot() : undefined;
+    const tracking = process.env.NINEDESIGN_EDIT_TRACKING !== "off";
+    const edits = opts.ephemeral || !tracking ? "" : await this.designerEdits(session);
     const userText = opts.ephemeral
       ? formatUserMessage(modelText, context)
-      : [threadRecap(session, thread), formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
+      : [threadRecap(session, thread), edits, formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
     const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
     session.log.push({ role: "user", text: displayText });
 
@@ -808,6 +811,7 @@ export class Connection {
       this.turn = null;
       this.rejectPending("Turn ended", "agent");
       thread.logIndex = session.log.length;
+      if (!opts.ephemeral && tracking && this.renderedRoots.length) await this.snapshotRoots(session, this.renderedRoots);
       // The designer's thread does not need the reviewer's turn as a recap: the review comes in its next prompt.
       if (opts.ephemeral && own && ownCaughtUp) own.logIndex = session.log.length;
       session.lastModel = ref;
@@ -1207,6 +1211,66 @@ export class Connection {
   }
 
   // ---------- canvas tools ----------
+
+  /** The frames' DSL grouped by root (for edit tracking); null when the plugin does not answer quickly. */
+  private async readRoots(ids: string[]): Promise<Map<string, Snap[]> | null> {
+    try {
+      const result = (await Promise.race([
+        this.callTool("get_selection", { ids: ids.slice(0, 10) }, "agent"),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), SELECTION_TIMEOUT_MS)),
+      ])) as { nodes?: Snap[] };
+      const nodes = result.nodes ?? [];
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      const rootOf = (n: Snap): string | undefined => {
+        let cur: Snap | undefined = n;
+        for (let i = 0; cur && i < 100; i++) {
+          if (ids.includes(cur.id)) return cur.id;
+          cur = cur.parent ? byId.get(String(cur.parent)) : undefined;
+        }
+        return undefined;
+      };
+      const out = new Map<string, Snap[]>();
+      for (const n of nodes) {
+        const r = rootOf(n);
+        if (r) out.set(r, [...(out.get(r) ?? []), n]);
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keep the DSL of the frames this turn drew, to notice the designer's edits before the next prompt. */
+  private async snapshotRoots(session: Session, roots: string[]) {
+    const read = await this.readRoots(roots.slice(-5));
+    if (!read) return;
+    session.snapshots ??= {};
+    for (const [id, nodes] of read) session.snapshots[id] = trimSnapshot(nodes);
+    // Keep the most recent few.
+    const keys = Object.keys(session.snapshots);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 8))) delete session.snapshots[k];
+  }
+
+  /** What the designer changed by hand since the frames were drawn, as a prompt block (and refresh the snapshots). */
+  private async designerEdits(session: Session): Promise<string> {
+    const snaps = session.snapshots;
+    if (!snaps || !Object.keys(snaps).length) return "";
+    const read = await this.readRoots(Object.keys(snaps));
+    if (!read) return "";
+    const lines: string[] = [];
+    for (const [id, before] of Object.entries(snaps)) {
+      const after = read.get(id);
+      if (!after) {
+        lines.push(`Deleted the whole frame "${String(before[0]?.name ?? id)}"`);
+        delete snaps[id];
+        continue;
+      }
+      const trimmed = trimSnapshot(after);
+      for (const l of describeEdits(before as Snap[], trimmed)) lines.push(`${String(before[0]?.name ?? id)}: ${l}`);
+      snaps[id] = trimmed;
+    }
+    return lines.length ? `<designer_edits>\n${EDITS_NOTE}\n${lines.slice(0, 30).map((l) => `- ${l}`).join("\n")}\n</designer_edits>` : "";
+  }
 
   /** A layer as HTML + Tailwind (for job prompts that start from an existing frame). */
   private nodeHtml(id: string): Promise<string | undefined> {

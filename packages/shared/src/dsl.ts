@@ -473,6 +473,12 @@ export const SaveVersionInput = z.object({
 });
 export type SaveVersionInput = z.infer<typeof SaveVersionInput>;
 
+export const ComponentizeInput = z.object({
+  ids: z.array(z.string()).min(1).max(100).describe("Figma ids of repeated frames (from audit_design_system's repeated list): the first becomes the main component, the others its instances"),
+  name: z.string().min(1).max(80).describe("Component name, e.g. 'Product card'"),
+});
+export type ComponentizeInput = z.infer<typeof ComponentizeInput>;
+
 export const AuditInput = z.object({
   nodeId: z.string().optional().describe("Frame to audit; default: every top-level frame on the current page"),
   fix: z.boolean().default(false).describe("Bind values that exactly match a token (colors, text styles, spacing, radius) in place"),
@@ -578,6 +584,7 @@ export const TOOL_INPUTS = {
   organize: OrganizeInput,
   save_version: SaveVersionInput,
   audit_design_system: AuditInput,
+  componentize: ComponentizeInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */

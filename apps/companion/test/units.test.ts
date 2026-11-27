@@ -3,6 +3,7 @@ import { codexArgs } from "../src/cli/codex";
 import { createFlow, pagePrompt } from "../src/flow";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
+import { describeEdits, trimSnapshot } from "../src/edits";
 import { runSelfTest, selftestReport } from "../src/selftest";
 import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { chartHtml, niceScale } from "../src/chart";
@@ -336,5 +337,30 @@ describe("selftest", () => {
     const failing = results.filter((r) => r.status === "fail").map((r) => r.name);
     expect(failing.every((f) => f.startsWith("render_html") || f.startsWith("prototype"))).toBe(true);
     expect(selftestReport(results)).toMatch(/^Self-test: \d+ passed/);
+  });
+});
+
+describe("designer edits", () => {
+  it("describes what the designer changed by hand, without layout noise", () => {
+    const before = trimSnapshot([
+      { id: "1", parent: null, name: "Hero", type: "frame", padding: 24, gap: 16, fill: "#FFFFFF", x: 0, width: 1440 },
+      { id: "2", parent: "1", name: "Eyebrow", type: "text", text: "NEW", fontSize: 12 },
+      { id: "3", parent: "1", name: "Title", type: "text", text: "Ship faster", fontSize: 48, color: "#111111" },
+      { id: "4", parent: "1", name: "Badge", type: "frame" },
+      { id: "5", parent: "4", name: "Badge label", type: "text", text: "Beta" },
+    ]);
+    const after = trimSnapshot([
+      { id: "1", parent: null, name: "Hero", type: "frame", padding: 32, gap: 16, fill: "#FFFFFF", x: 200, width: 1200 },
+      { id: "3", parent: "1", name: "Title", type: "text", text: "Ship faster", fontSize: 56, color: "$primary" },
+      { id: "9", parent: "1", name: "Note", type: "text", text: "No credit card" },
+    ]);
+    expect(describeEdits(before, after)).toEqual([
+      '"Hero" padding: 24 → 32',
+      'Deleted "Eyebrow" (text "NEW")',
+      '"Title" color: "#111111" → "$primary"',
+      '"Title" fontSize: 48 → 56',
+      'Deleted "Badge"',
+      'Added text "Note" in "Hero" (text "No credit card")',
+    ]);
   });
 });

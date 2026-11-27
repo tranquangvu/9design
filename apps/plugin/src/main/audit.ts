@@ -154,16 +154,45 @@ export async function auditDesignSystem(input: AuditInput) {
     if (node.type === "FRAME" && componentNames.has(node.name.toLowerCase()) && node.parent?.type !== "PAGE") note(drawn, node, node.name);
   }
 
+  const repeated = repeatedPatterns(nodes);
   const total = colors.count + type.count + spacing.count + radius.count;
   return {
     checkedNodes: nodes.length,
     fixable: { colors, type, spacing, radius },
     offSystem: { colors: offPalette, type: offScaleType },
     drawnComponents: drawn,
+    repeated,
     summary: input.fix
       ? `Bound ${colors.fixed + type.fixed + spacing.fixed + radius.fixed} of ${total} values to tokens. ${offPalette.count} colors and ${offScaleType.count} text layers are outside the design system; ${drawn.count} drawn layers look like components.`
       : `${total} values match a token but are not bound (run with fix to bind them). ${offPalette.count} colors and ${offScaleType.count} text layers are outside the design system; ${drawn.count} drawn layers look like components.`,
   };
+}
+
+/**
+ * Frames that repeat the same structure (layer types and nesting, similar size)
+ * three or more times without being instances: candidates for a component.
+ */
+function repeatedPatterns(nodes: SceneNode[]) {
+  const signature = (n: SceneNode, depth = 0): string => {
+    if (depth > 3) return n.type[0]!;
+    const kids = "children" in n ? (n as FrameNode).children.filter((c) => c.visible) : [];
+    return `${n.type[0]}${kids.length ? `(${kids.map((k) => signature(k, depth + 1)).join(",")})` : ""}`;
+  };
+  const groups = new Map<string, FrameNode[]>();
+  for (const n of nodes) {
+    if (n.type !== "FRAME" || !("children" in n) || n.children.length < 2 || n.width < 60 || n.height < 32) continue;
+    const key = `${signature(n)}|${Math.round(n.width / 16)}x${Math.round(n.height / 16)}`;
+    if (key.length > 600) continue;
+    groups.set(key, [...(groups.get(key) ?? []), n as FrameNode]);
+  }
+  // Keep the outermost repeats (a card's inner rows repeat with the cards).
+  const all = [...groups.values()].filter((g) => g.length >= 3);
+  const ids = new Set(all.flatMap((g) => g.map((n) => n.id)));
+  const outer = all.filter((g) => !g.some((n) => { for (let p = n.parent; p; p = p.parent) if (ids.has(p.id)) return true; return false; }));
+  return outer
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 10)
+    .map((g) => ({ name: g[0]!.name.slice(0, 50), count: g.length, ids: g.slice(0, 40).map((n) => n.id) }));
 }
 
 function insideInstance(n: BaseNode): boolean {

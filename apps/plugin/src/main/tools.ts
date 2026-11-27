@@ -3,6 +3,7 @@ import type {
   CanvasToolName,
   AnnotateInput,
   AuditInput,
+  ComponentizeInput,
   CheckDesignInput,
   GetSelectionInput,
   DuplicateInput,
@@ -23,6 +24,7 @@ import type {
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
 import { auditDesignSystem } from "./audit";
+import { componentize } from "./componentize";
 import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
@@ -70,6 +72,8 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return saveVersion(input as SaveVersionInput);
     case "audit_design_system":
       return auditDesignSystem(input as AuditInput);
+    case "componentize":
+      return componentize(input as ComponentizeInput);
     case "apply_design_system":
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":

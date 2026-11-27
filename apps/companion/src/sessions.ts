@@ -37,6 +37,8 @@ export interface Session extends SessionSummary {
   version: 2;
   /** A multi-page flow planned in this session, with per-page progress. */
   flow?: Flow;
+  /** DSL of the frames the model drew last (by root id), to notice the designer's edits. */
+  snapshots?: Record<string, Record<string, unknown>[]>;
 }
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
