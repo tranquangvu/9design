@@ -31,6 +31,13 @@
 - The plugin's "Use my Claude subscription via Claude Code" mode with a copyable `claude mcp add` command, and MCP activity shown in the log
 - Routing to the most recently focused file. `get_project_context` for brief, memory and skills
 
+## Chat on your Claude plan ✅
+
+- `claude-code` engine: the companion runs the user's own Claude Code headless (`claude -p`, stream-json) for chats in the plugin
+- No built-in tools, strict MCP config, `dontAsk` permissions, per-turn MCP token routed to the prompting plugin
+- Install and sign-in check (`claude auth status`), engine switch in the plugin and `9design engine`
+- Sessions resume Claude Code's own session. `/init`, `/compact` and `/remember` work on both engines
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
@@ -49,6 +56,8 @@
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Optional providers** (OpenAI, Gemini) behind a provider interface
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
+- **Long-lived Claude Code process** per session (keep stdin open) to avoid per-message startup
+- **Windows** `.cmd` shim handling for spawning `claude`
 - **Smaller UI bundle:** `zod/mini` in the plugin UI (~460 KB today)
 
 ## Known limitations

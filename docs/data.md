@@ -11,17 +11,19 @@
 ├── MEMORY.md                       what the agent remembered about you
 ├── skills/<name>/SKILL.md          your skills, available in every project
 ├── companion.log                   when installed as a login item
+├── run/                            per-turn files for the claude-code engine (0600, deleted after each turn)
 └── projects/
     └── <projectId>/
         ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
         ├── MEMORY.md               decisions for this project
         ├── skills/<name>/SKILL.md  project-only skills
-        └── sessions/<sessionId>.json   full API transcript + title + timestamps
+        └── sessions/<sessionId>.json   title, timestamps, engine; api: full transcript; claude-code: display history
 ```
 
 - All of these are plain files. Edit them by hand, sync them, or put them in git.
 - Memory files are Markdown bullet lists (`- item (YYYY-MM-DD)`), capped at 100 entries each.
 - Skills follow the Claude Code shape: a folder with `SKILL.md` carrying frontmatter `name` (lowercase, dashes) and `description`. Precedence: built-in → user → project (same name overrides).
+- `claude-code` sessions keep their real transcript in Claude Code's own store (`~/.claude/projects/<encoded ~/.9design/projects/<id>>/<sessionId>.jsonl`, same id). The 9design file only holds what the chat shows and whether the Claude Code session has started.
 - Sessions are written atomically (temp file + rename) and hold the verbatim transcript, thinking blocks included, so a resumed session continues exactly where it stopped. Screenshots are part of tool results, so image-heavy sessions get large. `/compact` starts a smaller one.
 
 ## OS keychain
@@ -46,7 +48,7 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 | Destination | When | What is sent |
 | --- | --- | --- |
 | `api.anthropic.com` | every built-in agent turn | prompts, canvas data, screenshots, with your key |
-| your Claude Code (local) | when you drive 9design from Claude Code | tool results over `localhost` MCP. Claude Code then talks to Anthropic with your own login |
+| your Claude Code (local) | `claude-code` engine turns, or when you drive 9design from a Claude Code terminal | prompts, system prompt and tool results over stdin and `localhost` MCP. Claude Code then talks to Anthropic with your own login |
 | `api.iconify.design` | renders with icon nodes | icon names only |
 | image hosts (e.g. `picsum.photos`) | renders with image nodes | an HTTPS GET to the URL |
 
