@@ -229,6 +229,12 @@ export interface Attachment {
   height: number;
 }
 
+/** A text file the user attached (alone or from a folder), by its path relative to what they picked. */
+export interface AttachedFile {
+  path: string;
+  text: string;
+}
+
 export type ClientMessage =
   | { type: "hello"; token: string; projectId: string; protocol: number }
   /** Verify and store a key for an API provider. baseUrl only for "compatible" (key may be empty for local servers). */
@@ -238,7 +244,7 @@ export type ClientMessage =
    * Text starting with "/" is a command: /init, /compact, /remember <text>.
    * model: the model for this prompt (null = the saved default).
    */
-  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext; model: ModelRef | null; attachments?: Attachment[] }
+  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext; model: ModelRef | null; attachments?: Attachment[]; files?: AttachedFile[] }
   | { type: "tool_result"; callId: string; ok: true; result: unknown }
   | { type: "tool_result"; callId: string; ok: false; error: string }
   | { type: "abort" }

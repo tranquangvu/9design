@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Undo2Icon, PaperclipIcon, ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { CheckIcon, ChevronRightIcon, CpuIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, PlusIcon, SparklesIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -24,16 +24,17 @@ import { CopyCommand } from "./ClaudeCode";
 import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "./components/ui/select";
-import { Textarea } from "./components/ui/textarea";
+import { ScrollArea } from "./components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { parseMarkdown, type Inline } from "./markdown";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
-import { readImage } from "./attachments";
+import type { TextFile } from "./attachments";
+import { activityLabel, foldRepeats, isHiddenTool } from "./activity";
+import { Composer } from "./Composer";
 import { GettingStarted } from "./GettingStarted";
 import { ReviewCard } from "./Review";
-import { Switch } from "./components/ui/switch";
 import { cn } from "./lib/utils";
 import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
 import { Panel } from "./Panel";
@@ -44,7 +45,7 @@ import { SkillsPanel } from "./Skills";
 type ChatItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string; model?: string }
-  | { kind: "tool"; callId: string; name: string; detail: string; state: "running" | "ok" | "error" }
+  | { kind: "tool"; callId: string; name: string; label: string; state: "running" | "ok" | "error" }
   | { kind: "error" | "info"; text: string };
 
 const COMMANDS = [
@@ -70,15 +71,7 @@ const COMMANDS = [
   { name: "/help", help: "List commands" },
 ];
 
-/** One-tap edits offered while layers are selected. */
-const SELECTION_SUGGESTIONS = [
-  "Tighten the spacing",
-  "More whitespace and clearer hierarchy",
-  "Make a dark version",
-  "Use the design system's components and tokens",
-  "Make a mobile version (390px)",
-  "Give me 3 variations",
-];
+
 
 const NEW_SESSION = "__new__";
 
@@ -115,6 +108,13 @@ export function App() {
   const [reviewStale, setReviewStale] = useState(false);
   const [undoAvailable, setUndoAvailable] = useState(false);
   const [update, setUpdate] = useState("");
+  const [prefs, setPrefs] = useState<Record<string, unknown>>({});
+  const [hasDesigns, setHasDesigns] = useState(false);
+  /** The draft preview fills the window. */
+  const [draftOpen, setDraftOpen] = useState(false);
+  /** /selftest: one progress line instead of every tool call. */
+  const [quiet, setQuiet] = useState<{ done: number; label: string } | null>(null);
+  const quietRef = useRef(false);
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -131,6 +131,8 @@ export function App() {
         setProjectId(msg.projectId);
         setToken(msg.token);
         setContext(msg.context);
+        setPrefs(msg.prefs ?? {});
+        setHasDesigns(!!msg.hasDesigns);
         setReady(true);
       } else if (msg.type === "context") {
         setContext(msg.context);
@@ -200,14 +202,18 @@ export function App() {
         break;
       case "history":
         setItems(
-          msg.items.map((h): ChatItem =>
-            h.role === "tool"
-              ? { kind: "tool", callId: "", name: h.name, detail: "", state: "ok" }
-              : h.role === "assistant"
-                ? { kind: "assistant", text: h.text, ...(h.model ? { model: h.model } : {}) }
-                : { kind: "user", text: h.text },
-          ),
+          msg.items
+            .filter((h) => h.role !== "tool" || !isHiddenTool(h.name))
+            .map((h): ChatItem =>
+              h.role === "tool"
+                ? { kind: "tool", callId: "", name: h.name, label: activityLabel(h.name), state: "ok" }
+                : h.role === "assistant"
+                  ? { kind: "assistant", text: h.text, ...(h.model ? { model: h.model } : {}) }
+                  : { kind: "user", text: h.text },
+            ),
         );
+        // The undo step belongs to the turn just run in another session.
+        setUndoAvailable(false);
         break;
       case "text_delta":
         setItems((prev) => {
@@ -226,10 +232,13 @@ export function App() {
         break;
       case "draft_preview":
         setDraft(msg.image ? { image: msg.image, width: msg.width ?? 1, height: msg.height ?? 1 } : null);
+        if (!msg.image) setDraftOpen(false);
         break;
       case "turn_end":
         setBusy(false);
         setDraft(null);
+        quietRef.current = false;
+        setQuiet(null);
         toMain({ type: "turn_boundary", end: true });
         if (msg.usage.inputTokens || msg.usage.outputTokens) setUsage({ ...msg.usage, ...(msg.costUsd !== undefined ? { costUsd: msg.costUsd } : {}) });
         break;
@@ -262,7 +271,8 @@ export function App() {
 
   function handleToolCall(callId: string, name: string, input: unknown, assets: AssetMap) {
     const schema = TOOL_INPUTS[name as ToolName] ?? INTERNAL_TOOL_INPUTS[name as keyof typeof INTERNAL_TOOL_INPUTS];
-    push({ kind: "tool", callId, name, detail: describeTool(name, input), state: "running" });
+    if (quietRef.current) setQuiet((q) => ({ done: (q?.done ?? 0) + 1, label: activityLabel(name, input) }));
+    else if (!isHiddenTool(name)) push({ kind: "tool", callId, name, label: activityLabel(name, input), state: "running" });
     const parsed = schema?.safeParse(input);
     if (!parsed?.success) {
       updateTool(callId, "error");
@@ -286,6 +296,7 @@ export function App() {
   }
 
   function newSession() {
+    setUndoAvailable(false);
     setSession(null);
     setItems([]);
     setUsage(null);
@@ -295,6 +306,17 @@ export function App() {
 
   /** A flow being built keeps the chat busy across its page turns. */
   const working = busy || flow?.status === "building" || review?.status === "reviewing" || review?.status === "fixing";
+
+  // Applying a design system to a file that already had designs leaves those frames on raw values.
+  const appliedAt = workspace ? (workspace.designSystem?.appliedAt ?? null) : undefined;
+  /** undefined until the first workspace arrives, so loading it does not count as applying. */
+  const lastApplied = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (appliedAt === undefined) return;
+    if (lastApplied.current !== undefined && appliedAt && appliedAt !== lastApplied.current && hasDesigns)
+      push({ kind: "info", text: "The design system is in the file. Designs made before it still use their own colors and sizes: select them and run /audit to bind them to the tokens." });
+    lastApplied.current = appliedAt;
+  }, [appliedAt]);
 
   // A turn does not survive a lost connection (a restarted companion starts with no turns),
   // so end it here; otherwise the chat waits for a turn_end that never comes.
@@ -309,20 +331,30 @@ export function App() {
     toMain({ type: "turn_boundary", end: true });
   }, [status]);
 
-  function sendPrompt(text: string, attachments: Attachment[] = []) {
+  function sendPrompt(text: string, attachments: Attachment[] = [], files: TextFile[] = []) {
     if (working) return;
     const command = text.split(/\s+/, 1)[0]!.toLowerCase();
     if (command === "/clear") return newSession();
     if (command === "/help") return push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
     toMain({ type: "turn_boundary", end: false });
-    push({ kind: "user", text: attachments.length ? `${text}\n📎 ${attachments.length} image${attachments.length > 1 ? "s" : ""}` : text });
+    const attached = [attachments.length && `${attachments.length} image${attachments.length > 1 ? "s" : ""}`, files.length && `${files.length} file${files.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+    push({ kind: "user", text: attached ? `${text}\n📎 ${attached}` : text });
+    quietRef.current = command === "/selftest";
+    setQuiet(quietRef.current ? { done: 0, label: "Starting" } : null);
     setBusy(true);
     setUsage(null);
     setReviewStale(!!review);
-    send({ type: "prompt", sessionId: session?.id ?? null, text, context, model, ...(attachments.length ? { attachments } : {}) });
+    send({ type: "prompt", sessionId: session?.id ?? null, text, context, model, ...(attachments.length ? { attachments } : {}), ...(files.length ? { files } : {}) });
   }
 
   const needsSetup = providers.length > 0 && !providers.some((p) => p.ready);
+  // A new project starts with its design system: an empty page, no system yet, the Design editor.
+  const dsSkipKey = `ds-skipped:${projectId}`;
+  const needsDesignSystem = !!workspace && !workspace.designSystem && (context.editor ?? "figma") === "figma" && !hasDesigns && !prefs[dsSkipKey] && items.length === 0;
+  const skipDesignSystem = () => {
+    toMain({ type: "set_pref", key: dsSkipKey, value: true });
+    setPrefs((p) => ({ ...p, [dsSkipKey]: true }));
+  };
   const chooseModel = (ref: ModelRef) => {
     setModel(ref);
     send({ type: "set_default_model", model: ref });
@@ -344,6 +376,8 @@ export function App() {
         <ModelsPanel providers={providers} send={send} error={notice} />
       </Panel>
     );
+  else if (needsDesignSystem && !showModels && !showSkills && !showProject)
+    screen = <DesignSystemPanel state={null} send={send} error={notice} firstRun onSkip={skipDesignSystem} />;
   else if (showModels)
     screen = (
       <Panel title="Models" onClose={() => setShowModels(false)}>
@@ -386,12 +420,17 @@ export function App() {
             disabled={working}
             onValueChange={(id) => {
               if (typeof id !== "string") return;
+              setUndoAvailable(false);
               if (id === NEW_SESSION) newSession();
               else send({ type: "load_session", sessionId: id });
             }}
           >
-            <SelectTrigger size="sm" className="min-w-0 flex-1 border-transparent shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent">
-              <SelectValue>{(id: string) => sessions.find((s) => s.id === id)?.title ?? "New session"}</SelectValue>
+            <SelectTrigger
+              size="sm"
+              title={session?.title ?? "New session"}
+              className="max-w-[60%] min-w-0 flex-initial justify-start gap-1 border-transparent px-2 shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent"
+            >
+              <SelectValue className="flex-initial">{(id: string) => sessions.find((s) => s.id === id)?.title ?? "New session"}</SelectValue>
             </SelectTrigger>
             <SelectContent className="max-h-72">
               <SelectItem value={NEW_SESSION}>New session</SelectItem>
@@ -403,6 +442,7 @@ export function App() {
               ))}
             </SelectContent>
           </Select>
+          <div className="flex-1" />
           <IconButton label="New session" onClick={newSession} disabled={working}>
             <PlusIcon />
           </IconButton>
@@ -420,7 +460,8 @@ export function App() {
           </IconButton>
         </header>
 
-        <div ref={logRef} className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+        <ScrollArea className="flex-1" viewportRef={logRef}>
+        <div className="flex flex-col gap-3 p-3">
           {update && (
             <Alert>
               <SparklesIcon />
@@ -442,21 +483,27 @@ export function App() {
               onSend={(text) => sendPrompt(text)}
             />
           )}
-          {items.map((it, i) => (
-            <ChatRow key={i} item={it} />
-          ))}
+          {groupItems(items).map((g, gi, all) =>
+            g.kind === "run" ? <ToolRun key={g.key} steps={g.steps} live={working && gi === all.length - 1} /> : <ChatRow key={g.key} item={g.item} />,
+          )}
           {working && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2Icon className="size-3.5 animate-spin" /> {draft ? "Drafting… (preview, not in Figma yet)" : "Working…"}
+              <Loader2Icon className="size-3.5 animate-spin" />
+              {quiet ? `Self-test · ${quiet.done} checks · ${quiet.label}` : draft ? "Drafting… (preview, not in Figma yet)" : "Working…"}
             </div>
           )}
           {working && draft && (
-            <img
-              src={`data:image/jpeg;base64,${draft.image}`}
-              alt="Draft of the design being written"
-              className="max-h-80 w-full rounded-md border object-contain object-top"
-              style={{ aspectRatio: `${draft.width} / ${draft.height}` }}
-            />
+            <button className="group relative block w-full cursor-zoom-in overflow-hidden rounded-md border" title="Click to enlarge" onClick={() => setDraftOpen(true)}>
+              <img
+                src={`data:image/jpeg;base64,${draft.image}`}
+                alt="Draft of the design being written"
+                className="max-h-80 w-full object-contain object-top"
+                style={{ aspectRatio: `${draft.width} / ${draft.height}` }}
+              />
+              <span className="absolute right-1.5 bottom-1.5 flex items-center gap-1 rounded bg-foreground/80 px-1.5 py-0.5 text-[11px] text-background opacity-80 group-hover:opacity-100">
+                <Maximize2Icon className="size-3" /> Click to enlarge
+              </span>
+            </button>
           )}
           {usage && (
             <div className="text-right text-[11px] text-muted-foreground">
@@ -465,6 +512,7 @@ export function App() {
             </div>
           )}
         </div>
+        </ScrollArea>
 
         {flow && (
           <FlowCard
@@ -486,6 +534,7 @@ export function App() {
           <ReviewCard review={review} stale={reviewStale} onShow={(id) => toMain({ type: "show_node", id })} onDismiss={() => setReview(null)} />
         )}
         <Composer
+          commands={COMMANDS}
           skills={workspace?.skills ?? []}
           busy={working}
           context={context}
@@ -493,7 +542,8 @@ export function App() {
           onStop={() => send({ type: "abort" })}
           autoReview={workspace?.autoReview ?? true}
           onAutoReview={(enabled) => send({ type: "set_auto_review", enabled })}
-          picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={working} />}
+          onManageSkills={() => setShowSkills(true)}
+          picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={working} compact />}
         />
       </div>
     );
@@ -501,7 +551,9 @@ export function App() {
   return (
     <TooltipProvider>
       {screen}
+      {draftOpen && draft && working && <DraftOverlay draft={draft} onClose={() => setDraftOpen(false)} />}
       {toastView}
+      <ResizeGrip />
     </TooltipProvider>
   );
 }
@@ -551,7 +603,7 @@ function Markdown({ text }: { text: string }) {
   );
 }
 
-function ChatRow({ item }: { item: ChatItem }) {
+function ChatRow({ item }: { item: Exclude<ChatItem, { kind: "tool" }> }) {
   switch (item.kind) {
     case "user":
       return <div className="max-w-[85%] self-end rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{item.text}</div>;
@@ -562,182 +614,127 @@ function ChatRow({ item }: { item: ChatItem }) {
           <Markdown text={item.text} />
         </div>
       );
-    case "tool":
-      return (
-        <div className={cn("flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground", item.state === "error" && "text-destructive-foreground")}>
-          {item.state === "running" ? <Loader2Icon className="size-3 animate-spin" /> : item.state === "ok" ? <CheckIcon className="size-3 text-success" /> : <XIcon className="size-3" />}
-          {item.name} {item.detail}
-        </div>
-      );
     case "error":
       return <div className="text-sm whitespace-pre-wrap text-destructive-foreground">{item.text}</div>;
     case "info":
-      return <div className="font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">{item.text}</div>;
+      return <div className="text-xs whitespace-pre-wrap text-muted-foreground">{item.text}</div>;
   }
 }
 
-function describeTool(name: string, input: unknown): string {
-  const i = (input ?? {}) as { nodes?: unknown[]; changes?: unknown[]; delete?: unknown[]; name?: string; interactions?: unknown[]; tracks?: unknown[]; styles?: unknown[] };
-  if (name === "render" && Array.isArray(i.nodes)) return `${i.nodes.length} nodes`;
-  if (name === "update") return `${i.changes?.length ?? 0} changes${i.delete?.length ? `, ${i.delete.length} deleted` : ""}`;
-  if (name === "load_skill" && i.name) return i.name;
-  if (name === "prototype") return `${i.interactions?.length ?? 0} interactions`;
-  if (name === "motion") return `${(i.tracks?.length ?? 0) + (i.styles?.length ?? 0)} animations`;
-  return "";
+/** A run of tool steps: plain-language lines, repeats folded, a finished run collapsed to one line. */
+function ToolRun({ steps, live }: { steps: Extract<ChatItem, { kind: "tool" }>[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const lines = foldRepeats(steps.map((t) => ({ label: t.label, name: t.name, state: t.state })));
+  const failed = steps.filter((t) => t.state === "error").length;
+  const running = steps.some((t) => t.state === "running");
+  // Long finished runs fold into one line; the live one stays open so the user sees progress.
+  if (!live && !running && lines.length > 3 && !open)
+    return (
+      <button className="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
+        <CheckIcon className="size-3 text-success" />
+        {steps.length} steps{failed ? ` · ${failed} failed` : ""}
+        <ChevronRightIcon className="size-3" />
+      </button>
+    );
+  const shown = live && lines.length > 6 && !open ? lines.slice(-6) : lines;
+  return (
+    <div className="flex flex-col gap-1">
+      {shown.length < lines.length && (
+        <button className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
+          {lines.length - shown.length} earlier steps
+        </button>
+      )}
+      {shown.map((l, i) => (
+        <div key={i} title={l.name} className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", l.state === "error" && "text-destructive-foreground")}>
+          {l.state === "running" ? <Loader2Icon className="size-3 animate-spin" /> : l.state === "ok" ? <CheckIcon className="size-3 text-success" /> : <XIcon className="size-3" />}
+          <span className="truncate">
+            {l.label}
+            {l.count > 1 && <span className="text-muted-foreground/70"> ×{l.count}</span>}
+          </span>
+        </div>
+      ))}
+      {!live && !running && lines.length > 3 && open && (
+        <button className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(false)}>
+          Hide steps
+        </button>
+      )}
+    </div>
+  );
 }
 
-function Composer({
-  skills,
-  busy,
-  context,
-  onSend,
-  onStop,
-  picker,
-  autoReview,
-  onAutoReview,
-}: {
-  skills: SkillSummary[];
-  busy: boolean;
-  context: PromptContext;
-  onSend: (text: string, attachments: Attachment[]) => void;
-  onStop: () => void;
-  picker: ReactNode;
-  autoReview: boolean;
-  onAutoReview: (enabled: boolean) => void;
-}) {
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [attachError, setAttachError] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
-  const addFiles = async (list: ArrayLike<File>) => {
-    const files = Array.from(list);
-    setAttachError("");
-    for (const f of files) {
-      if (!f.type.startsWith("image/")) continue;
-      try {
-        const a = await readImage(f);
-        setAttachments((prev) => (prev.length >= 4 ? prev : [...prev, a]));
-      } catch (err) {
-        setAttachError(err instanceof Error ? err.message : String(err));
-      }
-    }
+/** Chat items with consecutive tool steps grouped into runs. */
+function groupItems(items: ChatItem[]): ({ kind: "run"; steps: Extract<ChatItem, { kind: "tool" }>[]; key: number } | { kind: "item"; item: Exclude<ChatItem, { kind: "tool" }>; key: number })[] {
+  const out: ReturnType<typeof groupItems> = [];
+  items.forEach((it, i) => {
+    const last = out[out.length - 1];
+    if (it.kind === "tool") {
+      if (last?.kind === "run") last.steps.push(it);
+      else out.push({ kind: "run", steps: [it], key: i });
+    } else out.push({ kind: "item", item: it, key: i });
+  });
+  return out;
+}
+
+/** Drag the bottom-right corner to resize the plugin window; double-click resets it. */
+function ResizeGrip() {
+  const start = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const frame = useRef(0);
+  const sizeAt = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const s = start.current!;
+    return { width: s.w + e.screenX - s.x, height: s.h + e.screenY - s.y };
   };
-  const submit = () => {
-    if (busy || !text.trim()) return;
-    onSend(text.trim(), attachments);
-    setText("");
-    setAttachments([]);
-  };
-  const sel = context.selection;
-  // Slash suggestions: commands, then skills (/<name> applies a skill to this prompt).
-  const all = [...COMMANDS, ...skills.map((s) => ({ name: `/${s.name}`, help: `Skill · ${s.description}` }))];
-  const suggestions = text.startsWith("/") && !text.includes(" ") ? all.filter((c) => c.name.startsWith(text.toLowerCase())).slice(0, 8) : [];
   return (
-    <footer className="flex shrink-0 flex-col gap-2 border-t p-2">
-      {suggestions.length > 0 && (
-        <div className="flex flex-col rounded-md border bg-popover p-1 shadow-md">
-          {suggestions.map((c) => (
-            <button
-              key={c.name}
-              className="flex items-baseline gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
-              onClick={() => setText(c.name === "/remember" || c.help.startsWith("Skill") ? `${c.name} ` : c.name)}
-            >
-              <span className="shrink-0 font-medium">{c.name}</span>
-              <span className="truncate text-xs text-muted-foreground">{c.help}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="truncate text-xs text-muted-foreground">
-        {sel.length ? (
-          <>
-            Editing <span className="font-medium text-foreground">{sel.map((s) => s.name).join(", ")}</span> · only the selection changes
-          </>
-        ) : (
-          `Page: ${context.pageName} · select a layer to edit it`
-        )}
-      </div>
-      {sel.length > 0 && !text && !busy && (
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-          {SELECTION_SUGGESTIONS.map((s) => (
-            <Button key={s} variant="outline" size="xs" className="rounded-full font-normal" onClick={() => setText(s)}>
-              {s}
-            </Button>
-          ))}
-        </div>
-      )}
-      <div
-        className="flex flex-col rounded-lg border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          void addFiles(e.dataTransfer.files);
-        }}
-      >
-        {attachments.length > 0 && (
-          <div className="flex gap-2 px-2 pt-2">
-            {attachments.map((a, i) => (
-              <div key={i} className="relative">
-                <img src={`data:${a.mediaType};base64,${a.data}`} alt={a.name ?? "attachment"} className="size-12 rounded-md border object-cover" />
-                <button
-                  aria-label="Remove image"
-                  className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-foreground text-background"
-                  onClick={() => setAttachments(attachments.filter((_, j) => j !== i))}
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <Textarea
-          value={text}
-          rows={3}
-          className="min-h-16 border-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-          placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
-          onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => {
-            const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
-            if (files.length) {
-              e.preventDefault();
-              void addFiles(files);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-        />
-        <div className="flex items-center gap-2 p-1.5">
-          <div className="flex min-w-0 flex-1">{picker}</div>
-          <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} />
-          <Button variant="ghost" size="icon-sm" aria-label="Attach images" title="Attach images (or paste / drop them)" onClick={() => fileInput.current?.click()}>
-            <PaperclipIcon />
-          </Button>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-                  <Switch size="sm" checked={autoReview} onCheckedChange={(v) => onAutoReview(v)} />
-                  Review
-                </label>
-              }
-            />
-            <TooltipContent>Review each new design with fresh eyes, then fix what the reviewer finds (uses more tokens)</TooltipContent>
-          </Tooltip>
-          {busy ? (
-            <Button variant="destructive" size="icon-sm" aria-label="Stop" onClick={onStop}>
-              <SquareIcon className="fill-current" />
-            </Button>
-          ) : (
-            <Button size="icon-sm" aria-label="Send" onClick={submit} disabled={!text.trim()}>
-              <ArrowUpIcon />
-            </Button>
-          )}
-        </div>
-      </div>
-    </footer>
+    <div
+      aria-label="Resize the window"
+      title="Drag to resize · double-click to reset"
+      className="fixed right-0 bottom-0 z-50 size-4 cursor-nwse-resize touch-none text-muted-foreground/60 hover:text-muted-foreground"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = { x: e.screenX, y: e.screenY, w: window.innerWidth, h: window.innerHeight };
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return;
+        const size = sizeAt(e);
+        cancelAnimationFrame(frame.current);
+        frame.current = requestAnimationFrame(() => toMain({ type: "resize", ...size }));
+      }}
+      onPointerUp={(e) => {
+        if (!start.current) return;
+        toMain({ type: "resize", ...sizeAt(e), save: true });
+        start.current = null;
+      }}
+      onDoubleClick={() => toMain({ type: "resize", width: 420, height: 680, save: true })}
+    >
+      <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
+        <path d="M13 6 6 13M13 10l-3 3" />
+      </svg>
+    </div>
+  );
+}
+
+/** The draft preview over the whole window: fit to width or 100%, follows the draft as it grows. */
+function DraftOverlay({ draft, onClose }: { draft: { image: string; width: number; height: number }; onClose: () => void }) {
+  const [actual, setActual] = useState(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-background">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+        <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
+        <div className="flex-1 truncate text-sm">Draft · not in Figma yet</div>
+        <Button variant="ghost" size="xs" onClick={() => setActual(!actual)}>
+          {actual ? "Fit width" : "100%"}
+        </Button>
+        <Button variant="ghost" size="icon-sm" aria-label="Close the preview" onClick={onClose}>
+          <XIcon />
+        </Button>
+      </header>
+      <ScrollArea className="flex-1">
+        <img src={`data:image/jpeg;base64,${draft.image}`} alt="Draft of the design being written" className={cn("block", actual ? "max-w-none" : "w-full")} style={actual ? { width: draft.width } : undefined} />
+      </ScrollArea>
+    </div>
   );
 }

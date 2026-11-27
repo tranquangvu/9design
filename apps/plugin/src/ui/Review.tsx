@@ -3,6 +3,7 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleDotIcon, Loader2Icon, 
 import type { Review, ReviewIssue } from "@9design/shared";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import { ScrollArea } from "./components/ui/scroll-area";
 import { cn } from "./lib/utils";
 
 const SEVERITY_CLASS: Record<ReviewIssue["severity"], string> = {
@@ -51,7 +52,8 @@ export function ReviewCard({ review, stale, onShow, onDismiss }: { review: Revie
       </div>
       {review.summary && open && <p className="text-xs text-muted-foreground">{review.summary}</p>}
       {open && issues.length > 0 && (
-        <div className="flex max-h-40 flex-col overflow-y-auto">
+        <ScrollArea viewportClassName="max-h-40">
+          <div className="flex flex-col">
           {issues.map((i) => (
             <button
               key={i.n}
@@ -73,7 +75,8 @@ export function ReviewCard({ review, stale, onShow, onDismiss }: { review: Revie
               <span className={cn("min-w-0 flex-1", i.status === "resolved" && "text-muted-foreground line-through")}>{i.problem}</span>
             </button>
           ))}
-        </div>
+          </div>
+        </ScrollArea>
       )}
       {review.status === "stopped" && <p className="text-xs text-muted-foreground">Review stopped. Type /review to run it again.</p>}
     </div>

@@ -206,6 +206,7 @@ describe("agent turn", () => {
       "draw_diagram",
       "make_chart",
       "view_attachment",
+      "read_attachment",
       "brand_from_url",
       "set_design_system",
       "load_skill",
@@ -610,6 +611,32 @@ describe("references: images attached to a prompt", () => {
     expect(first).toContain("The user attached 1 image(s)");
     const results = api.requests.at(-1)!.messages.at(-1).content;
     expect(JSON.stringify(results)).toContain(`"media_type":"image/png","data":"${png}"`);
+    p.close();
+  });
+});
+
+describe("references: text files and folders attached to a prompt", () => {
+  it("lists the files for the model and hands them over with read_attachment, secrets left out", async () => {
+    const p = new FakePlugin("null", () => ({ ok: true }));
+    await p.pair("proj-files");
+    api.script({ blocks: [{ type: "tool_use", name: "read_attachment", input: { path: "brand/brief.md" } }] }, { blocks: [{ type: "text", text: "Read it." }] });
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "Design from this brief",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [] },
+      files: [
+        { path: "brand/brief.md", text: "# Kiln\nCeramics studio in Leith. Classes on Saturdays." },
+        { path: "brand/.env", text: "SECRET=1" },
+      ],
+    });
+    await p.next("turn_end");
+    const first = JSON.stringify(api.requests.at(-2)!.messages.at(-1));
+    expect(first).toContain("<attached_files>");
+    expect(first).toContain("brand/brief.md");
+    expect(first).not.toContain(".env");
+    expect(JSON.stringify(api.requests.at(-1)!.messages.at(-1))).toContain("Ceramics studio in Leith");
     p.close();
   });
 });

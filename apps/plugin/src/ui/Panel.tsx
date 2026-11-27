@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "./components/ui/button";
+import { ScrollArea } from "./components/ui/scroll-area";
 import { cn } from "./lib/utils";
 
 /** Full-height screen with a title bar, a scrolling body and an optional action footer. */
@@ -14,9 +15,9 @@ export function Panel({ title, onClose, footer, children }: { title: ReactNode; 
           </Button>
         )}
       </header>
-      <div className="flex-1 overflow-y-auto">
+      <ScrollArea className="flex-1">
         <div className="flex flex-col gap-6 p-3">{children}</div>
-      </div>
+      </ScrollArea>
       {footer && <footer className="flex shrink-0 items-center justify-end gap-2 border-t p-3">{footer}</footer>}
     </div>
   );

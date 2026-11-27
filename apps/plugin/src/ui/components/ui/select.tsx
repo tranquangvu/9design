@@ -14,7 +14,7 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
   return <SelectPrimitive.Value data-slot="select-value" className={cn("flex flex-1 items-center gap-2 truncate text-left", className)} {...props} />;
 }
 
-function SelectTrigger({ className, size = "default", children, ...props }: SelectPrimitive.Trigger.Props & { size?: "sm" | "default" }) {
+function SelectTrigger({ className, size = "default", hideIcon, children, ...props }: SelectPrimitive.Trigger.Props & { size?: "sm" | "default"; hideIcon?: boolean }) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
@@ -26,7 +26,7 @@ function SelectTrigger({ className, size = "default", children, ...props }: Sele
       {...props}
     >
       {children}
-      <SelectPrimitive.Icon render={<ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground opacity-70" />}>{null}</SelectPrimitive.Icon>
+      {!hideIcon && <SelectPrimitive.Icon render={<ChevronDownIcon className="pointer-events-none size-4 text-muted-foreground opacity-70" />}>{null}</SelectPrimitive.Icon>}
     </SelectPrimitive.Trigger>
   );
 }

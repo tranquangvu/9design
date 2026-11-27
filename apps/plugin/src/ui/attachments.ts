@@ -30,3 +30,111 @@ export async function readImage(file: File): Promise<Attachment> {
     URL.revokeObjectURL(url);
   }
 }
+
+// ---------- files and folders ----------
+
+/** A text file attached to a prompt (from a folder or picked on its own), by its relative path. */
+export interface TextFile {
+  path: string;
+  text: string;
+}
+
+const TEXT_FILE = /\.(md|mdx|markdown|txt|json|csv|tsv|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|vue|svelte|astro|svg|ya?ml|toml|xml)$/i;
+/** Never sent: dependencies, build output, version control, secrets. */
+const SKIP_DIR = /(^|\/)(node_modules|\.git|dist|build|out|\.next|\.nuxt|\.cache|coverage|\.turbo|vendor)(\/|$)/;
+const SECRET = /(^|\/)(\.env[^/]*|[^/]*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|\.pypirc|credentials[^/]*)$/i;
+export const MAX_TEXT_FILE = 200_000;
+export const MAX_TEXT_TOTAL = 600_000;
+export const MAX_FILES = 200;
+export const MAX_IMAGES = 4;
+
+export type FileKind = { kind: "image" } | { kind: "text" } | { kind: "skip"; reason: string; quiet?: boolean };
+
+/** What to do with a file the user attached; `path` is relative to the folder they picked. */
+export function classifyFile(path: string, size: number, type: string): FileKind {
+  if (SKIP_DIR.test(path)) return { kind: "skip", reason: "dependency or build folder", quiet: true };
+  if (/(^|\/)\.(DS_Store|gitkeep)$/.test(path)) return { kind: "skip", reason: "system file", quiet: true };
+  if (SECRET.test(path)) return { kind: "skip", reason: "may hold secrets" };
+  if (type.startsWith("image/") && !/svg/.test(type)) return { kind: "image" };
+  if (TEXT_FILE.test(path) || type.startsWith("text/")) {
+    if (size > MAX_TEXT_FILE) return { kind: "skip", reason: `larger than ${Math.round(MAX_TEXT_FILE / 1000)} KB` };
+    return { kind: "text" };
+  }
+  if (/\.pdf$/i.test(path) || type === "application/pdf") return { kind: "skip", reason: "PDFs are not supported yet; paste the text or a screenshot" };
+  return { kind: "skip", reason: "not an image or a text file" };
+}
+
+const relPath = (f: File & { webkitRelativePath?: string; fullPath?: string }) => (f.fullPath ?? f.webkitRelativePath ?? f.name).replace(/^\/+/, "") || f.name;
+
+/** Files under dropped folders (DataTransfer entries), with their paths. */
+export async function filesFromDrop(items: DataTransferItemList): Promise<File[]> {
+  const out: File[] = [];
+  const walk = async (entry: FileSystemEntry): Promise<void> => {
+    if (out.length > MAX_FILES * 5 || SKIP_DIR.test(entry.fullPath)) return;
+    if (entry.isFile) {
+      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+      out.push(Object.assign(file, { fullPath: entry.fullPath }));
+      return;
+    }
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    // readEntries returns batches until an empty one.
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch.length) break;
+      for (const e of batch) await walk(e);
+    }
+  };
+  const entries = Array.from(items)
+    .map((i) => i.webkitGetAsEntry?.())
+    .filter((e): e is FileSystemEntry => !!e);
+  for (const e of entries) await walk(e);
+  return out;
+}
+
+export interface ReadResult {
+  images: Attachment[];
+  files: TextFile[];
+  /** Explained to the user (quiet skips such as node_modules are counted, not listed). */
+  skipped: string[];
+}
+
+/** Sort what the user attached into images (up to MAX_IMAGES) and text files, within the budgets. */
+export async function readAttached(list: File[], have: { images: number; textChars: number; files: number }): Promise<ReadResult> {
+  const out: ReadResult = { images: [], files: [], skipped: [] };
+  let quiet = 0;
+  let chars = have.textChars;
+  for (const f of list) {
+    const path = relPath(f);
+    const kind = classifyFile(path, f.size, f.type);
+    if (kind.kind === "skip") {
+      if (kind.quiet) quiet++;
+      else out.skipped.push(`${path}: ${kind.reason}`);
+      continue;
+    }
+    if (kind.kind === "image") {
+      if (have.images + out.images.length >= MAX_IMAGES) {
+        out.skipped.push(`${path}: only ${MAX_IMAGES} images per message`);
+        continue;
+      }
+      try {
+        out.images.push(await readImage(f));
+      } catch (err) {
+        out.skipped.push(`${path}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      continue;
+    }
+    if (have.files + out.files.length >= MAX_FILES) {
+      out.skipped.push(`${path}: more than ${MAX_FILES} files`);
+      continue;
+    }
+    const text = await f.text();
+    if (chars + text.length > MAX_TEXT_TOTAL) {
+      out.skipped.push(`${path}: over the ${Math.round(MAX_TEXT_TOTAL / 1000)} KB of text per message`);
+      continue;
+    }
+    chars += text.length;
+    out.files.push({ path, text });
+  }
+  if (quiet) out.skipped.push(`${quiet} file${quiet > 1 ? "s" : ""} in node_modules, .git or build folders`);
+  return out;
+}

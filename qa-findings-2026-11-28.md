@@ -39,6 +39,16 @@ Priority: B10 (check_design dead once a design system exists) → B9 → B2 → 
 - Seen: a fresh "New session" with an empty chat shows "Not what you wanted? · Undo AI changes". Pressing it undoes the last turn of the previous session, which the user cannot see.
 - Fix: hide the bar when the session changes (the Figma undo step stays available with Cmd+Z), or keep it but name the turn it undoes ("Undo "A pricing page…"").
 
+### B16 — White scrollbar track on hover in Figma's dark theme
+- Where: `apps/plugin/src/ui/index.css` sets no `color-scheme` and no scrollbar styling, so the iframe is treated as a light page and Chromium draws light scrollbars.
+- Seen: dark theme, chat log: hovering or scrolling shows a white/light-gray scrollbar track beside the messages (screenshot from the owner).
+- Fix (decided: shadcn's scroll area):
+  - Add shadcn's `ScrollArea` in its Base UI version (`@base-ui/react/scroll-area`, already in `@base-ui/react` 1.9.0) as `components/ui/scroll-area.tsx`, with `cn-*` classes replaced by utilities and the thumb in theme tokens (e.g. `bg-border`, hover `bg-muted-foreground/40`); thin, overlaid, shown on hover and while scrolling.
+  - Use it for the four scroll containers: the chat log (`App.tsx:423`), the panel body (`Panel.tsx:17`, covers Design system, Skills, Models, Project), the flow page list (`Flow.tsx:34`) and the review issue list (`Review.tsx:54`).
+  - The chat's auto-scroll to the newest message (`logRef.scrollTo`) moves to the ScrollArea's viewport ref.
+  - Still set `color-scheme: light` / `.figma-dark { color-scheme: dark }` so what stays native (dropdown lists, text areas, inputs) draws dark scrollbars and controls too.
+  - Check both themes, mouse wheel and trackpad, and keyboard scrolling (the viewport must stay focusable).
+
 ### B1 — Plugin error after /selftest: "in off: The node with id "1:2" does not exist"
 - Where: `apps/plugin/src/main/code.ts:62` (`watchPage`).
 - Repro: run `/selftest` in a new file. The scratch page becomes the current page, then cleanup removes it. On the next `currentpagechange`, `watched.off("nodechange", …)` runs on the removed page and Figma throws. Red error toast stays on screen.
@@ -201,6 +211,24 @@ Priority: B10 (check_design dead once a design system exists) → B9 → B2 → 
 - What looks wrong: disabled buttons use `disabled:opacity-50` (`components/ui/button.tsx:7`). The empty-composer Send button is Figma blue at 50% over the dark panel, a dull navy that matches nothing in Figma. Figma draws disabled buttons with its disabled tokens (gray), not a faded brand color.
 - Fix: map disabled states to Figma's tokens (`--figma-color-bg-disabled`, `--figma-color-text-ondisabled`, `--figma-color-border-disabled`) for the primary/default button variants instead of opacity; keep opacity only for ghost/icon buttons. Also check hover (`--figma-color-bg-brand-hover`) and pressed (`--figma-color-bg-brand-pressed`) so they follow Figma too.
 
+### U15 — Let the user enlarge the draft preview
+- Today: the "Drafting…" preview (U1) is a thumbnail capped at 320px tall in the chat (`apps/plugin/src/ui/App.tsx`, `max-h-80 object-contain`). A 1440 landing page shrinks to an unreadable strip, and the picture is only ~420px wide (`previewHtml` scales to 420), so enlarging it as is would be blurry.
+- Proposal:
+  - Click (or Enter) on the preview opens it over the whole plugin window: fit to width, scroll down the page, a zoom toggle (fit / 100%), Esc or a close button to return; the overlay keeps updating while the draft grows and closes itself when the real render starts.
+  - Capture at a higher resolution: ~840px wide (2× today) for the stored frame; keep sending the small one for the thumbnail and send the large one only while the overlay is open (a `draft_preview` field `large`, or a request from the UI) so the WebSocket traffic stays small.
+  - A hint on the thumbnail ("Click to enlarge") and a cursor that says it is clickable.
+- Where: `App.tsx` (thumbnail + overlay), `preview.ts` / `html/browser.ts` (`previewHtml` width), protocol `draft_preview`.
+
+### U16 — The plugin window cannot be resized
+- Today: `figma.showUI(__html__, { width: 420, height: 680 })` (`apps/plugin/src/main/code.ts:8`) and nothing calls `figma.ui.resize`. Figma has no native resize for plugin windows, so the window stays 420×680: long chats, the review card, the draft preview (U15) and the design-system panel are cramped.
+- Proposal:
+  - A resize grip in the bottom-right corner of the UI (and the right/bottom edges): pointer drag in the iframe (`setPointerCapture`), sends `{ type: "resize", width, height }` to main, which calls `figma.ui.resize` (throttled to one call per animation frame).
+  - Limits: at least 360×480, at most about 1000×1200 (Figma clamps to the screen).
+  - Remember the size per user in `figma.clientStorage` and reopen at it; double-click the grip to reset to 420×680.
+  - Optional: an "expand" button in the header that toggles a compact and a large preset (e.g. 420×680 / 720×900).
+  - The layout already flexes (`flex h-full`), so the chat, composer and panels follow; check the header (U12) and composer (U13) at both sizes.
+- Where: `apps/plugin/src/ui/App.tsx` (grip), `messages.ts` (`resize` UI → main), `main/code.ts` (`figma.ui.resize`, stored size on start).
+
 ### Tried and reverted: landing-page rewritten from tasteskill
 - d8bceb2 replaced the built-in `landing-page` skill with an adaptation of tasteskill (Leonxlnx, MIT) and attached it automatically to website prompts. In Figma the yoga landing came out plainer and less varied than with the old skill (the copy improved: no default-cast names, a plain h1 with a fact; but the layouts were uniform, and without a photo key its data-photo advice gave random placeholder photos). The owner chose the old skill; the change was reverted. If marketing pages are revisited: keep the copy rules (no invented names/figures) as a small addition to the old skill rather than replacing it, and never steer the model from known image URLs to data-photo when no photo key is set.
 
@@ -240,6 +268,23 @@ Third round:
 | U6 | `/responsive sync` for copy-only hand edits: the edited version is compared with its snapshot (`textOnlyEdits`); the same texts are updated in the other versions and in the source (`applyTextEdits`), no model turn. Anything beyond copy still goes to the model. Also: snapshots are read one frame per call (a shared `get_selection` read was cut at 400 nodes, which broke both this and `<designer_edits>`), truncated frames are not snapshotted, tracked frames are refreshed after every turn (the model's own updates were reported as designer edits), the versions of a selected responsive design are tracked, and a snapshot is found in recent sessions when the plugin was reopened | ✅ in Figma: hand edit of the Mobile pricing title → `/responsive sync` → "update 2 changes", no model turn, all 3 widths and the source have the new title; unit + e2e tests |
 
 Not done: U5 (page per job, needs a product decision), U6 (text-only `/responsive sync`), the blank band under the Button row in the component sheet.
+
+## Fourth round (UI batch)
+
+| Item | Fix | Verified |
+|---|---|---|
+| B13 | `selftest_cleanup` clears the turn's change flag: no Undo after /selftest | ✅ in Figma |
+| B14 | The composer says what it did not attach and why | unit tests (`classifyFile`) |
+| B15 | Switching or starting a session hides the Undo bar | build only |
+| B16 | shadcn `ScrollArea` (Base UI) for the chat, panels, flow and review lists; `color-scheme` per theme for native controls | build; seen in Figma |
+| U9 | New empty projects open on the design-system step (Quick start, or skip when the file has its own styles); applying to a file with designs suggests /audit | build only (this QA file already has a system) |
+| U10 | Plain-language activity lines, internal tools hidden, repeats folded, finished runs collapsed, /selftest as one progress line | ✅ in Figma (/selftest); unit tests |
+| U11 | Files and folders: + menu, ⌘U, drop anywhere; secrets/build folders/binaries skipped; `files` on the prompt; `read_attachment` | e2e + unit tests; picker not exercised in Figma |
+| U12 | Session picker sized to its content, icons on the right | ✅ in Figma |
+| U13 | Composer: + menu (files, folder, slash commands, skills), compact model button, Review beside it, round Send/Stop, drop overlay, chips | ✅ in Figma (menu, layout); the Skills submenu needs a hover, not checked |
+| U14 | Disabled primary buttons use Figma's disabled tokens; hover/pressed use brand-hover/pressed | ✅ in Figma (gray Send) |
+| U15 | Draft preview: click to enlarge over the window (fit / 100%), 840px capture | build only |
+| U16 | Resize grip (360×480 to 1000×1200), size remembered, double-click resets | build only |
 
 ## Notes
 - "New Design file" from the Recents page created the file in "Team project", not Drafts (Figma's default team). Not a 9design bug.

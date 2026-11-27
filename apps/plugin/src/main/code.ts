@@ -5,7 +5,20 @@ import { runTool } from "./tools";
 const PROJECT_KEY = "9design:projectId";
 const TOKEN_KEY = "pairToken";
 
-figma.showUI(__html__, { width: 420, height: 680, themeColors: true, title: "9design" });
+const DEFAULT_SIZE = { width: 420, height: 680 };
+const SIZE_KEY = "ui-size";
+const PREFS_KEY = "prefs";
+figma.showUI(__html__, { ...DEFAULT_SIZE, themeColors: true, title: "9design" });
+// Reopen at the size the user dragged the window to last time.
+void figma.clientStorage.getAsync(SIZE_KEY).then((size: { width?: number; height?: number } | undefined) => {
+  if (size?.width && size?.height) figma.ui.resize(clampWidth(size.width), clampHeight(size.height));
+});
+function clampWidth(w: number) {
+  return Math.round(Math.min(1000, Math.max(360, w)));
+}
+function clampHeight(h: number) {
+  return Math.round(Math.min(1200, Math.max(480, h)));
+}
 
 const post = (msg: MainToUi) => figma.ui.postMessage(msg);
 
@@ -113,7 +126,8 @@ figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
     case "ready": {
       const token = ((await figma.clientStorage.getAsync(TOKEN_KEY)) as string | undefined) ?? "";
-      post({ type: "init", projectId: projectId(), token, context: context() });
+      const prefs = ((await figma.clientStorage.getAsync(PREFS_KEY)) as Record<string, unknown> | undefined) ?? {};
+      post({ type: "init", projectId: projectId(), token, context: context(), prefs, hasDesigns: figma.currentPage.children.length > 0 });
       break;
     }
     case "save_token":
@@ -140,6 +154,19 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     case "notify":
       figma.notify(msg.text);
       break;
+    case "resize": {
+      const width = clampWidth(msg.width);
+      const height = clampHeight(msg.height);
+      figma.ui.resize(width, height);
+      if (msg.save) await figma.clientStorage.setAsync(SIZE_KEY, { width, height });
+      break;
+    }
+    case "set_pref": {
+      const prefs = ((await figma.clientStorage.getAsync(PREFS_KEY)) as Record<string, unknown> | undefined) ?? {};
+      prefs[msg.key] = msg.value;
+      await figma.clientStorage.setAsync(PREFS_KEY, prefs);
+      break;
+    }
     case "show_node": {
       const node = await figma.getNodeByIdAsync(msg.id);
       if (!node || node.type === "DOCUMENT" || node.type === "PAGE") break;
@@ -155,6 +182,8 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       if (!READ_ONLY.has(msg.name)) turnChanged = true;
       try {
         const result = await runTool(msg.name, msg.input, msg.assets ?? {});
+        // The self-test removed what it drew: there is nothing of the turn to undo (undoing would bring it back).
+        if (msg.name === "selftest_cleanup") turnChanged = false;
         post({ type: "tool_done", callId: msg.callId, ok: true, result });
         await followWork(touchedIds(msg.name, msg.input, result)).catch(() => undefined);
       } catch (err) {

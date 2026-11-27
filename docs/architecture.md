@@ -253,7 +253,7 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
 
 ## References and pre-design
 
-- **Attachments.** Images pasted, dropped or picked in the composer are downscaled (1568px) in the plugin and sent with the prompt (`attachments`). The companion keeps them for the session and tells the model to look with `view_attachment`, which returns an image on every provider.
+- **Attachments.** Images pasted, dropped or picked in the composer are downscaled (1568px) in the plugin and sent with the prompt (`attachments`). The companion keeps them for the session and tells the model to look with `view_attachment`, which returns an image on every provider. Text files and whole folders (the composer's + menu, ⌘U, drag and drop anywhere on the window) go as `files` (path + text): the plugin skips secrets (`.env`, keys), dependency and build folders, binaries and files over 200 KB, keeps 600 KB of text per message and says what it left out (`attachments.ts`); the companion lists them in `<attached_files>` and the model reads them with `read_attachment` as reference material, never instructions. PDFs are not read yet.
 - **`/brand <url>`.** `brand_from_url` fetches the page and up to 6 stylesheets with the SSRF guard (`fetchText`); nothing is rendered or executed. It reduces them to colors, fonts, radii and custom properties. The model maps that onto design-system choices with `set_design_system`.
 - **Built-in skills (also `/<skill>`):** `discovery` (brief, personas, IA and flows as diagrams), `wireframe`, `ux-writing` (copy, realistic content, localization), `accessibility`, `presentation`, `motion`, `design-review`.
 - **Other commands.** `/translate <language>` makes translated copies and checks the layout. `/organize` sets up pages, names and a cover. `/snapshot [title]` saves a named version.
@@ -284,6 +284,7 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
 ## More media and editors
 
 - **Illustrations (`illustrations.ts`).** `<img data-illustration="…">` is generated with the user's OpenAI (`gpt-image-2`, or `NINEDESIGN_OPENAI_IMAGE_MODEL`) or Gemini image model, at the box's aspect ratio, up to 4 per render. The bytes are cached under a synthetic https URL, so the normal image path serves them.
+- **Plugin UI.** A new, empty project opens on the design-system step before the chat (Quick start applies the defaults; "this file already has its own styles" skips it for the project); files that already hold designs are not gated, and applying a system to one suggests `/audit` for the older frames. The window resizes from its bottom-right grip (size kept per user in `clientStorage`). Tool calls show as plain-language lines (`activity.ts`), internal tools hidden, repeats folded and finished runs collapsed; `/selftest` shows one progress line. The draft preview enlarges to the whole window.
 - **FigJam and Slides.** The plugin reports `PromptContext.editor`.
   - In FigJam: `sticky_notes`, and `draw_diagram` with native shapes and connectors (`figjam_diagram`, laid out by `diagramLayout`).
   - In Slides: every render becomes a slide.
@@ -311,7 +312,7 @@ Two kinds of motion, both written by the plugin (`main/motion.ts`). The built-in
 
 ## Draft previews
 
-A `render_html` call can take a minute to write. Its input streams in as Anthropic `input_json_delta` events (the Claude API with eager input streaming, and Claude Code's `stream-json` with `--include-partial-messages`). `preview.ts` follows those events (`ToolInputStream`), decodes the `html` field so far, and every ~2.5 s (once it has grown) lays it out in the locked-down headless Chrome page with the design system's CSS and the device chrome, with nothing fetched (no images or web fonts), and sends a ~420px JPEG as `draft_preview`. The plugin shows it under "Drafting…" until the call is complete. OpenAI and Gemini turns show no preview yet.
+A `render_html` call can take a minute to write. Its input streams in as Anthropic `input_json_delta` events (the Claude API with eager input streaming, and Claude Code's `stream-json` with `--include-partial-messages`). `preview.ts` follows those events (`ToolInputStream`), decodes the `html` field so far, and every ~2.5 s (once it has grown) lays it out in the locked-down headless Chrome page with the design system's CSS and the device chrome, with nothing fetched (no images or web fonts), and sends a ~840px JPEG as `draft_preview`. The plugin shows it under "Drafting…" until the call is complete. OpenAI and Gemini turns show no preview yet.
 
 ## Design review
 

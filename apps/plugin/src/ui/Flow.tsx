@@ -3,6 +3,7 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleIcon, Loader2Icon, Pla
 import type { Flow } from "@9design/shared";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import { ScrollArea } from "./components/ui/scroll-area";
 import { cn } from "./lib/utils";
 
 const KIND_LABEL = { flow: "Flow", responsive: "Responsive", states: "States", directions: "Directions" } as const;
@@ -31,7 +32,8 @@ export function FlowCard({ flow, working, onShow, onContinue }: { flow: Flow; wo
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(done / flow.pages.length) * 100}%` }} />
       </div>
       {open && (
-        <div className="flex max-h-36 flex-col overflow-y-auto">
+        <ScrollArea viewportClassName="max-h-36">
+          <div className="flex flex-col">
           {flow.pages.map((p, i) => (
             <button
               key={p.id}
@@ -57,7 +59,8 @@ export function FlowCard({ flow, working, onShow, onContinue }: { flow: Flow; wo
               {p.links.length > 0 && <span className="truncate text-[10px] text-muted-foreground">→ {p.links.join(", ")}</span>}
             </button>
           ))}
-        </div>
+          </div>
+        </ScrollArea>
       )}
       {flow.status === "paused" && !working && left > 0 && (
         <Button size="sm" className="self-start" onClick={onContinue}>

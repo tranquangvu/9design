@@ -221,12 +221,12 @@ export async function screenshotHtml(document: string, width: number): Promise<{
 
 /**
  * A quick look at HTML that is still being written: the same locked-down page, but nothing is
- * fetched (no images, no web fonts) so it takes a fraction of a second. JPEG, scaled to ~420px wide.
+ * fetched (no images, no web fonts) so it takes a fraction of a second. JPEG, scaled to ~840px wide (sharp enough to enlarge).
  */
 export async function previewHtml(document: string, width: number, viewportHeight: number, maxHeight: number): Promise<{ base64: string; width: number; height: number }> {
   const { page, release } = await browserPool.page();
   try {
-    const scale = Math.min(1, 420 / width);
+    const scale = Math.min(1, 840 / width);
     await page.setViewport({ width, height: viewportHeight, deviceScaleFactor: scale });
     await page.setRequestInterception(true);
     page.on("request", (req) => void answer(req, document, new Set(), true));

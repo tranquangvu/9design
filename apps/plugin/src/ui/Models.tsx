@@ -323,7 +323,20 @@ const decode = (v: string): ModelRef => {
 };
 
 /** Model picker in the composer. "Other…" lets the user type any model id for a provider. */
-export function ModelPicker({ providers, value, onChange, disabled }: { providers: ProviderInfo[]; value: ModelRef | null; onChange: (ref: ModelRef) => void; disabled: boolean }) {
+export function ModelPicker({
+  providers,
+  value,
+  onChange,
+  disabled,
+  compact,
+}: {
+  providers: ProviderInfo[];
+  value: ModelRef | null;
+  onChange: (ref: ModelRef) => void;
+  disabled: boolean;
+  /** A small text button (the composer), opening upwards. */
+  compact?: boolean;
+}) {
   const [custom, setCustom] = useState<ModelRef["provider"] | null>(null);
   const [customId, setCustomId] = useState("");
   const ready = providers.filter((p) => p.ready);
@@ -364,10 +377,15 @@ export function ModelPicker({ providers, value, onChange, disabled }: { provider
         } else onChange(decode(v));
       }}
     >
-      <SelectTrigger size="sm" className="min-w-0 max-w-60" title="Model for this prompt">
+      <SelectTrigger
+        size="sm"
+        hideIcon={compact}
+        className={cn("min-w-0 max-w-60", compact && "h-7 border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground dark:bg-transparent dark:hover:bg-accent")}
+        title="Model for this prompt"
+      >
         <SelectValue>{(v: string | null) => (v ? modelLabel(providers, decode(v)) : "Choose a model")}</SelectValue>
       </SelectTrigger>
-      <SelectContent className="max-h-80">
+      <SelectContent className="max-h-80" side={compact ? "top" : "bottom"}>
         {ready.map((p, i) => (
           <SelectGroup key={p.id}>
             {i > 0 && <SelectSeparator />}

@@ -60,7 +60,23 @@ const EDITABLE: ThemeToken[] = [
  * style, colors, fonts, radius, icons and appearance, preview it live, then
  * write it into the file (variables, text styles, components, a style guide page).
  */
-export function DesignSystemPanel({ state, send, error, onClose }: { state: DesignSystemState | null; send: (msg: ClientMessage) => void; error: string; onClose: () => void }) {
+export function DesignSystemPanel({
+  state,
+  send,
+  error,
+  onClose,
+  firstRun,
+  onSkip,
+}: {
+  state: DesignSystemState | null;
+  send: (msg: ClientMessage) => void;
+  error: string;
+  onClose?: () => void;
+  /** A new project: this step comes before designing pages. */
+  firstRun?: boolean;
+  /** Leave the step (the file already has its own styles or a team library). */
+  onSkip?: () => void;
+}) {
   const [ds, setDs] = useState<DesignSystem>(state?.system ?? DEFAULT_DESIGN_SYSTEM);
   const [saving, setSaving] = useState(false);
   useEffect(() => setSaving(false), [state, error]);
@@ -81,20 +97,26 @@ export function DesignSystemPanel({ state, send, error, onClose }: { state: Desi
       if (!Object.keys(mode).length) delete overrides[d.mode];
       return { ...d, overrides };
     });
-  const save = (apply: boolean) => {
+  const save = (apply: boolean, system: DesignSystem = ds) => {
     setSaving(true);
-    send({ type: "set_design_system", system: ds, apply });
+    send({ type: "set_design_system", system, apply });
   };
 
   return (
     <Panel
-      title="Design system"
-      onClose={onClose}
+      title={firstRun ? "Start with the design system" : "Design system"}
+      onClose={firstRun ? undefined : onClose}
       footer={
         <>
-          <Button variant="outline" size="sm" disabled={saving} onClick={() => save(false)}>
-            Save only
-          </Button>
+          {firstRun ? (
+            <Button variant="ghost" size="sm" className="mr-auto" disabled={saving} title="Apply the defaults (Vega, neutral, Inter); change them any time" onClick={() => save(true, DEFAULT_DESIGN_SYSTEM)}>
+              Quick start
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" disabled={saving} onClick={() => save(false)}>
+              Save only
+            </Button>
+          )}
           <Button size="sm" disabled={saving} onClick={() => save(true)}>
             {saving ? "Applying…" : state?.appliedAt ? "Save & update file" : "Save & apply to file"}
           </Button>
@@ -102,6 +124,22 @@ export function DesignSystemPanel({ state, send, error, onClose }: { state: Desi
       }
     >
       <div className="flex flex-col gap-3">
+        {firstRun && (
+          <div className="flex flex-col gap-1.5 text-sm">
+            <p>
+              Pick the style, colors, fonts and radius first. Applying draws the Design System page (tokens, text styles, components), and every page you design
+              afterwards uses it, so the screens look like one product.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Matching an existing brand? Use Quick start, then type <code className="rounded bg-muted px-1">/brand https://…</code> to take its colors and fonts.{" "}
+              {onSkip && (
+                <button className="underline underline-offset-2 hover:text-foreground" onClick={onSkip}>
+                  This file already has its own styles
+                </button>
+              )}
+            </p>
+          </div>
+        )}
         <Preview ds={ds} />
         {issues.length > 0 && (
           <Alert variant="warning">

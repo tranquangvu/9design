@@ -17,6 +17,11 @@
   --popover-foreground: var(--figma-color-text, #1e1e1e);
   --primary: var(--figma-color-bg-brand, #0d99ff);
   --primary-foreground: var(--figma-color-text-onbrand, #ffffff);
+  --primary-hover: var(--figma-color-bg-brand-hover, #0768cf);
+  --primary-pressed: var(--figma-color-bg-brand-pressed, #0768cf);
+  /* Figma draws disabled buttons gray, not as a faded brand color. */
+  --disabled: var(--figma-color-bg-disabled, #d9d9d9);
+  --disabled-foreground: var(--figma-color-text-ondisabled, #ffffff);
   --secondary: var(--figma-color-bg-secondary, #f5f5f5);
   --secondary-foreground: var(--figma-color-text, #1e1e1e);
   --muted: var(--figma-color-bg-secondary, #f5f5f5);
@@ -42,6 +47,10 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -67,6 +76,16 @@
   /* Figma-like density: 13px rem keeps shadcn's proportions at the size of Figma's own panels. */
   html {
     font-size: 13px;
+    /* Native controls and scrollbars follow Figma's theme (a light page would draw white tracks). */
+    color-scheme: light;
+  }
+  html.figma-dark {
+    color-scheme: dark;
+  }
+  /* What stays native (dropdown lists, text areas) gets a thin scrollbar in the theme's colors. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
   }
   * {
     @apply border-border outline-ring/50;

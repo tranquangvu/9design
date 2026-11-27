@@ -300,7 +300,7 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     const before = hits;
     const doc = `<!doctype html><html><body><div style="width:1440px;padding:24px"><h1>Draft</h1><img src="${canaryUrl}/photo.png"><section style="height:400px;background:#ddd"`;
     const shot = await previewHtml(doc, 1440, 900, 3600);
-    expect(shot.width).toBe(420);
+    expect(shot.width).toBe(840);
     expect(Buffer.from(shot.base64, "base64").subarray(0, 2).toString("hex")).toBe("ffd8"); // JPEG
     expect(hits).toBe(before); // no request left the page
   });
