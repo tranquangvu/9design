@@ -14,6 +14,9 @@ Tick each item and note the Figma version. On a failure, paste the plugin's chat
 ## Rendering
 - [ ] A landing page from a one-line prompt: layout matches the HTML (spacing, alignment, wrapping), fonts load, icons and photos appear, layers are named, auto layout everywhere it should be.
 - [ ] A phone screen (390): nothing touches the screen edges, tab bar inside the frame.
+- [ ] An iPhone app screen (`device`): status bar and home indicator on top, content below the safe area. In Present on an iPhone 16 device, a long feed scrolls while the status bar and tab bar stay put (the layers panel shows them in the "Fixed" section).
+- [ ] A horizontal carousel (`overflow-x-auto`) drags sideways in Present.
+- [ ] A responsive landing page (`breakpoints`): Desktop, Tablet and Mobile frames side by side, the same content, the mobile one stacked with a menu button.
 - [ ] Select a card, "make it more compact": it is replaced in place and keeps its position in the parent's auto layout.
 - [ ] Kit markup becomes instances of the design system's components (check the layer panel), with the right variant.
 

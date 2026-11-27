@@ -19,7 +19,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claudeCode.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `localTools.ts`: tools that run in the companion (`render_html`, `plan_flow`, `submit_review`, `load_skill`, `read_skill_file`, `remember`, `write_project_brief`).
   - `flow.ts`: multi-page flows (plan validation, the per-page prompt, the flow guide); `Connection.runFlow` in `server.ts` drives one turn per page and links the prototype at the end. Local tools get `callTool` to reach the canvas.
-  - `spend.ts` (turn costs, monthly ledger, budget), `edits.ts` (designer edit diffs), `kit.ts` (team kit in the file), `comments.ts` (Figma REST comments), `usability.ts` (personas), `illustrations.ts` (image models), `selftest.ts`, `eval.ts` (`9design eval`), `doctor.ts` (`9design doctor`, update check), `version.ts` (the companion version, with package.json).
+  - `devices.ts` (device screens: sizes, safe areas, system bars as fixed layers), `spend.ts` (turn costs, monthly ledger, budget), `edits.ts` (designer edit diffs), `kit.ts` (team kit in the file), `comments.ts` (Figma REST comments), `usability.ts` (personas), `illustrations.ts` (image models), `selftest.ts`, `eval.ts` (`9design eval`), `doctor.ts` (`9design doctor`, update check), `version.ts` (the companion version, with package.json).
   - `exportCode.ts`: HTML (from fromDsl) → clean HTML or a React component for `export_code`.
   - `brand.ts`: a brand from a website (SSRF-guarded `fetchText` of the page and stylesheets, never rendered).
   - `diagram.ts` (layered flow/sitemap layout → HTML + SVG), `chart.ts` (SVG charts with nice ticks).

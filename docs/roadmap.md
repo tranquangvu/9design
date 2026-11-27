@@ -84,6 +84,12 @@
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
 
+## Web and app platforms ✅
+
+- Responsive web from one HTML at every breakpoint (`breakpoints`, also per flow)
+- Device screens (iPhone, Android, iPad) with system bars, safe areas, fixed bars and prototype scrolling
+- `mobile-app` (HIG, Material 3) and `responsive-web` skills; safe-area check
+
 ## Trust, verification, learning, team, distribution ✅
 
 - Undo per AI turn; turn cost, monthly budget, routine model

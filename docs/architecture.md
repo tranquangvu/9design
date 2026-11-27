@@ -210,6 +210,13 @@ messages: <context> + new prompt          volatile
 4. After the last page, the internal `link_flow` tool sets an On click → Navigate reaction on every linked element and registers the flow's starting point, so Present clicks through the app.
 5. Stop pauses the flow; unfinished pages go back to pending and `continue_flow` resumes them. Pages a turn did not render are marked failed and retried on Continue. The flow is saved with the session and shown in the plugin's flow card. Clicking a page there selects its frame.
 
+## Platforms (responsive web, app screens)
+
+- **Responsive web.** `render_html` with `breakpoints` lays one HTML out at every width (mobile-first Tailwind) and draws a frame per width side by side. `plan_flow` with `breakpoints` does it for every page of a flow; the first width carries the prototype links. One source keeps content and structure identical across widths, and the HTML is what developers get at handoff.
+- **App screens.** `render_html` (or `plan_flow`) with `device` (`devices.ts`: iPhone, iPhone Pro Max, iPhone SE, Android, Android compact, iPad) sets the screen size, draws the system bars as fixed layers and exposes the safe areas as CSS variables. `position: fixed` (tab bars, FABs) and `overflow: auto` (feeds, carousels) become fixed layers and scrolling frames (`fixed`, `scroll` in the DSL), so Present scrolls like a phone.
+- **Conventions.** The `mobile-app` skill (Apple HIG, Material 3, iPad) and the `responsive-web` skill. `check_design` adds `safe-area` (text or controls under the system bars) to the touch-target checks.
+- `/responsive` still rebuilds existing frames per viewport with a model turn each, for designs that were not written responsive.
+
 ## Jobs (responsive, states, directions)
 
 Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a prototype), `responsive`, `states` or `directions`. Every kind is built one model turn per item by `runFlow`, with Stop/Continue, a review per item (not for states) and the plugin's card.
@@ -257,7 +264,7 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
 ## Verification
 
 - **`/selftest`** (`selftest.ts` with the plugin's `inspect_node` / `selftest_cleanup`). It runs every canvas tool on a scratch page in the open file and checks what Figma stored. The page is removed unless a check failed. [qa-checklist.md](qa-checklist.md) covers what needs eyes.
-- **`9design eval`** (`eval.ts`) runs 12 fixed prompts through the real server with the chosen model:
+- **`9design eval`** (`eval.ts`) runs 13 fixed prompts through the real server with the chosen model:
   - The plugin is an in-memory canvas: it keeps the DSL like Figma would (replace, update, delete, duplicate) and renders it back to HTML in Chrome for screenshots (`screenshotHtml`, exactly the design's box).
   - The product's reviewer scores each design.
   - `results.json`, `summary.md` (with the change since the previous run) and screenshots go to `~/.9design/evals/<time>/`.

@@ -40,6 +40,8 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
   - For Unsplash, it reports the use to `download_location` (API guidelines; only ever sent to `api.unsplash.com`).
   - Without a key, the image gets a sized Lorem Picsum placeholder and a warning.
 - **Line checks:** Figma wraps text greedily and has no line metrics, so the browser measures line breaks: the result's `lineChecks` lists paragraphs whose last line is one or two words (`straggler`) and headings (≥ 20px) whose last line is under 40% of the line above (`unbalanced-heading`), with the Figma id. `text-wrap: balance/pretty` are not carried to Figma.
+- **Devices (`device`):** app screens get the device's size, the status bar and home indicator (iOS) or gesture handle (Android) as fixed layers named "Status bar" / "Home indicator" / "Gesture handle" (`devices.ts`, icons from Ionicons / Material Symbols, dark or light per `systemBars`, light by default in a dark design system), and CSS variables `--safe-top`, `--safe-bottom`, `--screen-height` for `pt-(--safe-top)` and friends.
+- **Breakpoints (`breakpoints`):** the same HTML is laid out at each width and rendered as one frame per width ("… · Desktop / Tablet / Mobile"), each beside the previous one (below it in a flow, where the first width is the flow page). The result lists `versions`. Tailwind's responsive variants (`md:`, `lg:`) do the rest.
 - **Prototype links:** `data-link="<flow page id>"` on an element becomes a click → navigate connection to that page when its flow is linked.
 - **Components:** `data-component="Button"`, `data-variant="Variant=Outline, Size=Sm"` and `data-prop="Label"` mark main components, variants and text properties (used for the design system's component sheet). With a design system, kit markup becomes instances (see [design-system.md](design-system.md#base-components)).
 - **Design system:**
@@ -58,7 +60,9 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 | block flow | inferred from geometry: stacked → vertical, side by side → horizontal |
 | `gap`, margins, `space-y-*` | measured from the laid-out boxes. The smallest gap becomes `gap`. Larger gaps are absorbed into a plain neighbour's padding, or become a "Spacer" |
 | padding, border | `padding` = CSS padding; borders become inside strokes with `strokeInLayout` (border-box), transparent borders too |
-| `position: absolute/fixed` | `position: "absolute"` with x/y relative to the parent. A negative `z-index` puts it behind the flow |
+| `position: absolute` | `position: "absolute"` with x/y relative to the parent. A negative `z-index` puts it behind the flow |
+| `position: fixed` | Lifted to the root (wherever it sits in the HTML), absolute at its viewport position, `fixed: true` |
+| `overflow: auto / scroll` | `clip` plus `scroll` on the axes whose content actually overflows (`overflow-y-auto` computes `overflow-x` to `auto` too). A fixed-height root (`height`, `device`) with more content scrolls vertically. Scrollbars are hidden while laying out |
 | width/height `auto` | `hug`. The extractor toggles the inline size to `auto` and checks whether the box changes. A box spanning its parent is `fill` |
 | width-capped box (`max-w-*`) with stretching children | fixed width, so its children can `fill` |
 | wrapper with no styling, padding or size of its own | removed |

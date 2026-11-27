@@ -60,6 +60,7 @@ An auto-layout container by default.
 | `blur` | number | — | layer blur |
 | `backdropBlur` | number | — | background blur (needs a translucent fill) |
 | `clip` | boolean | false | `clipsContent` |
+| `scroll` | `"none"` \| `"vertical"` \| `"horizontal"` \| `"both"` | none | `overflowDirection` (prototype scrolling; also clips) |
 | `effectStyle` | string | — | Local effect style by name (e.g. `"shadow/md"`), applied instead of `shadow` when the file has it |
 | `strokeInLayout` | boolean | false | `strokesIncludedInLayout` (CSS border-box: strokes take layout space) |
 | `component` | string | — | Make the frame a main component with this name. Frames with the same name in one render are combined into a component set (`combineAsVariants`) |
@@ -111,7 +112,7 @@ Fonts are matched to the closest installed style of the family (italic or uprigh
 
 ### Common fields
 
-`name` (layer name, defaults to `id`), `opacity` (0–1), `x`/`y` (children of `layout: "none"` frames, or absolute children), and `position`: `"absolute"` takes a child of an auto-layout frame out of the flow (`layoutPositioning = ABSOLUTE`) and places it at `x`/`y` relative to the parent: badges, overlays, floating buttons.
+`name` (layer name, defaults to `id`), `opacity` (0–1), `x`/`y` (children of `layout: "none"` frames, or absolute children), and `position`: `"absolute"` takes a child of an auto-layout frame out of the flow (`layoutPositioning = ABSOLUTE`) and places it at `x`/`y` relative to the parent: badges, overlays, floating buttons. `fixed: true` keeps an absolute child (or a child of a `layout: "none"` frame) in place while its frame scrolls in the prototype: the plugin moves fixed children to the end of the frame (on top) and sets `numberOfFixedChildren`; reading a frame back marks its last `numberOfFixedChildren` children `fixed`.
 
 ## Sizing
 
