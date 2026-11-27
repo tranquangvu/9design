@@ -84,6 +84,12 @@
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
 
+## Design review ✅
+
+- `check_design`: measured checks on the real Figma layout (overflow, contrast, uneven cards, misaligned actions, unbalanced columns, occlusion, blurry/broken images, tap targets, spacing scale, type hierarchy, template tells); stragglers and unbalanced headings measured in Chrome
+- Fresh-context reviewer with read-only tools and the `design-review` rubric (8 criteria 0-4, P0-P3, specificity, evidence), fix rounds with a verdict pass; per flow page; `/review`; Review switch
+- Next: content-aware photos from Unsplash / Pexels (user keys), reviewer on a different model
+
 ## Whole apps and features ✅
 
 - `plan_flow`: the agent plans every screen of an app, feature or flow (purpose, content, links) before drawing

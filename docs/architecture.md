@@ -60,6 +60,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `screenshot` | plugin | PNG of a node (≤ 1568 px long edge) for visual self-review |
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
+| `check_design` | plugin | Measured design checks on the real Figma layout (see [Design review](#design-review)) |
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
 | `node_info`, `nodes_exist`, `swap_components` | plugin (internal) | Sizes/names of nodes, existence checks, and moving instances to regenerated component sets |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
@@ -67,6 +68,9 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `read_skill_file` | companion | Read a text file of a skill (references, examples) |
 | `remember` | companion | Append to user or project memory |
 | `write_project_brief` | companion | Write `PROJECT.md`. Only offered during `/init` |
+| `plan_flow` | companion | Plan a multi-screen flow before building it (see [Flows](#flows-apps-features-multi-screen-requests)) |
+| `link_flow` | plugin (internal) | Wire a flow's `link`ed elements as prototype connections |
+| `submit_review` | companion | The reviewer's result. Only offered in review turns |
 
 ## A turn, end to end
 
@@ -184,6 +188,40 @@ messages: <context> + new prompt          volatile
 3. `render_html` with `flowPage` takes the flow's size, the page's name and the flow's section (`render.section`: the plugin places pages side by side in one Figma section). It also marks the page done with its frame id. Building a page again replaces its frame. Elements with `data-link="<page id>"` carry DSL `link` (stored as plugin data).
 4. After the last page, the internal `link_flow` tool sets an On click → Navigate reaction on every linked element and registers the flow's starting point, so Present clicks through the app.
 5. Stop pauses the flow; unfinished pages go back to pending and `continue_flow` resumes them. Pages a turn did not render are marked failed and retried on Continue. The flow is saved with the session and shown in the plugin's flow card. Clicking a page there selects its frame.
+
+## Design review
+
+A design is reviewed by a reviewer that did not draw it, with evidence, a fixed rubric, and a fix loop. The structure comes from Impeccable's critique and finish-reviewer ([github.com/pbakaus/impeccable](https://github.com/pbakaus/impeccable), Apache-2.0). The rubric and the checks are written for Figma.
+
+1. **Measured checks.** `check_design` (plugin, `main/check.ts`) walks the real Figma layout with real fonts and image sizes. It reports findings with a severity (P1 major, P2 minor, P3 polish), the layer id, the measurement and a fix:
+   - text cut off by a clipping frame or spilling out;
+   - contrast against the composited background (WCAG AA), tiny text, tight leading, long lines;
+   - cards of unequal height in a row, actions that do not line up, unbalanced columns;
+   - text covered by an opaque layer;
+   - blurry (upscaled), broken or heavily cropped images;
+   - tap targets under 44px and text at the screen edge on phones;
+   - spacing off the Tailwind scale, a flat type hierarchy, too many sizes or families;
+   - template tells (`kind: "slop"`): kickers above headings, gradient text, nested cards, side-stripe cards, glows.
+
+   Rule ids follow Impeccable's detector names where the meaning matches. Line breaks have no Figma API, so `render_html` measures them in Chrome: `lineChecks` lists stragglers and unbalanced headings.
+2. **Reviewer turn.** After a design turn that rendered something, when auto review is on (the Review switch, `Config.autoReview`, default on), `Connection.reviewLoop` runs the reviewer:
+   - It uses the same model in a fresh, unsaved thread. It gets no conversation and no recap, just "fresh eyes".
+   - Its canvas tools are read-only: `screenshot`, `check_design` and `get_design_context`. API adapters get a filtered tool list (`toolSpecs(local, canvas)`) and `executeTool` rejects anything else. CLIs get an MCP server that only registers those tools.
+   - Its prompt carries the `design-review` skill, a built-in skill that users can override with their own copy. The rubric:
+     - look first, then measure;
+     - score 8 criteria 0-4;
+     - give a specificity verdict;
+     - list at most 10 issues (P0-P3) with evidence and fixes;
+     - name what to keep.
+   - It finishes with `submit_review`.
+3. **Fix round.** The disposition is derived: any open P0-P2 issue means `fix`, whatever the reviewer said, and `rebuild` is kept. The designer then gets the issues as a prompt in its own thread (`fixPrompt`) and fixes them with `update` or `render_html` + `replaceId`. Renders that replace a frame are followed (`replacedNode`).
+4. **Verdict pass.** The reviewer runs again with fresh context. It marks every previous issue resolved, partial or unresolved from new screenshots and measurements, and adds at most three regressions.
+5. **Rounds and other triggers.**
+   - Normal prompts: up to 2 fix rounds.
+   - Flow pages: 1 fix round per page, before the next page is built.
+   - `/review` reviews the selection (or the last design) on demand.
+   - Stop ends the loop.
+   - The plugin shows a review card: score per round, issues with status, click an issue to select its layer.
 
 ## Security model
 

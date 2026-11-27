@@ -33,6 +33,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Images:** `<img src="https://…" class="h-64 w-full object-cover rounded-2xl">` becomes an `image` node, or a frame with an image fill when it has a border or shadow. CSS `background-image: url(https://…)` becomes an image fill.
 - **Fonts:** any Google Font by name. Defaults are Inter, Source Serif 4 and JetBrains Mono, which are all available in Figma.
 - **Layer names:** `data-name="Hero"`. Without it, semantic tags give names (Header, Navigation, Section, Button, Link, List, …).
+- **Line checks:** Figma wraps text greedily and has no line metrics, so the browser measures line breaks: the result's `lineChecks` lists paragraphs whose last line is one or two words (`straggler`) and headings (≥ 20px) whose last line is under 40% of the line above (`unbalanced-heading`), with the Figma id. `text-wrap: balance/pretty` are not carried to Figma.
 - **Prototype links:** `data-link="<flow page id>"` on an element becomes a click → navigate connection to that page when its flow is linked.
 - **Components:** `data-component="Button"`, `data-variant="Variant=Outline, Size=Sm"` and `data-prop="Label"` mark main components, variants and text properties (used for the design system's component sheet). With a design system, kit markup becomes instances (see [design-system.md](design-system.md#base-components)).
 - **Design system:**
