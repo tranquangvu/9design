@@ -201,6 +201,9 @@ Priority: B10 (check_design dead once a design system exists) → B9 → B2 → 
 - What looks wrong: disabled buttons use `disabled:opacity-50` (`components/ui/button.tsx:7`). The empty-composer Send button is Figma blue at 50% over the dark panel, a dull navy that matches nothing in Figma. Figma draws disabled buttons with its disabled tokens (gray), not a faded brand color.
 - Fix: map disabled states to Figma's tokens (`--figma-color-bg-disabled`, `--figma-color-text-ondisabled`, `--figma-color-border-disabled`) for the primary/default button variants instead of opacity; keep opacity only for ghost/icon buttons. Also check hover (`--figma-color-bg-brand-hover`) and pressed (`--figma-color-bg-brand-pressed`) so they follow Figma too.
 
+### Tried and reverted: landing-page rewritten from tasteskill
+- d8bceb2 replaced the built-in `landing-page` skill with an adaptation of tasteskill (Leonxlnx, MIT) and attached it automatically to website prompts. In Figma the yoga landing came out plainer and less varied than with the old skill (the copy improved: no default-cast names, a plain h1 with a fact; but the layouts were uniform, and without a photo key its data-photo advice gave random placeholder photos). The owner chose the old skill; the change was reverted. If marketing pages are revisited: keep the copy rules (no invented names/figures) as a small addition to the old skill rather than replacing it, and never steer the model from known image URLs to data-photo when no photo key is set.
+
 ## Fixes on branch `fix/qa-2026-11-28` (not committed)
 
 | Bug | Fix | Verified |
