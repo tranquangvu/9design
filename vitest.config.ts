@@ -20,6 +20,7 @@ export default defineConfig({
       NINEDESIGN_EDIT_TRACKING: "off",
       // No team kit sync (kit_read/kit_write calls) in tests.
       NINEDESIGN_KIT: "off",
+      NINEDESIGN_UPDATE_CHECK: "off",
     },
     testTimeout: 20_000,
   },

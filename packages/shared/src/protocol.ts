@@ -264,7 +264,7 @@ export type ClientMessage =
 // ---------- companion -> plugin ----------
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
-  | { type: "hello_ok"; protocol: number; mcpUrl: string; providers: ProviderInfo[]; defaultModel: ModelRef | null }
+  | { type: "hello_ok"; protocol: number; mcpUrl: string; providers: ProviderInfo[]; defaultModel: ModelRef | null; /** Companion version, and a newer published one when there is. */ version?: string; update?: string }
   /** Provider list and default model changed (keys saved, CLIs checked, model lists loaded). */
   | { type: "providers"; providers: ProviderInfo[]; defaultModel: ModelRef | null }
   | { type: "auth_error"; message: string }

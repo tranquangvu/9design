@@ -1,5 +1,6 @@
 {
   "name": "@9design/companion",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "bin": {

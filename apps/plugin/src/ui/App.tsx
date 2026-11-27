@@ -30,6 +30,7 @@ import { CompanionConnection, type ConnStatus } from "./connection";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
 import { readImage } from "./attachments";
+import { GettingStarted } from "./GettingStarted";
 import { ReviewCard } from "./Review";
 import { Switch } from "./components/ui/switch";
 import { cn } from "./lib/utils";
@@ -108,6 +109,7 @@ export function App() {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [undoAvailable, setUndoAvailable] = useState(false);
+  const [update, setUpdate] = useState("");
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -163,6 +165,7 @@ export function App() {
   handler.current = (msg: ServerMessage) => {
     switch (msg.type) {
       case "hello_ok":
+        setUpdate(msg.update ?? "");
         setProviders(msg.providers);
         setModel(msg.defaultModel);
         setMcpUrl(msg.mcpUrl);
@@ -392,19 +395,27 @@ export function App() {
         </header>
 
         <div ref={logRef} className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
-          {items.length === 0 && workspace && !workspace.designSystem && (
+          {update && (
             <Alert>
-              <PaletteIcon />
-              <AlertTitle>Start with a design system</AlertTitle>
+              <SparklesIcon />
+              <AlertTitle>9design {update} is available</AlertTitle>
               <AlertDescription>
-                <p>Pick a style, colors, fonts and radius. The agent follows them in every design, and the file gets matching tokens, components and a style guide.</p>
-                <Button size="sm" className="mt-1" onClick={() => setShowDesign(true)}>
-                  Set up design system
-                </Button>
+                <p>
+                  Update the companion with <code className="rounded bg-muted px-1 font-mono text-xs">npm i -g @9design/companion</code>, then restart it.
+                </p>
               </AlertDescription>
             </Alert>
           )}
-          {items.length === 0 && <EmptyState />}
+          {items.length === 0 && (
+            <GettingStarted
+              modelReady={providers.some((p) => p.ready)}
+              hasDesignSystem={!!workspace?.designSystem}
+              hasBrief={!!workspace?.brief.trim()}
+              onModels={() => setShowModels(true)}
+              onDesignSystem={() => setShowDesign(true)}
+              onSend={(text) => sendPrompt(text)}
+            />
+          )}
           {items.map((it, i) => (
             <ChatRow key={i} item={it} />
           ))}
@@ -467,20 +478,6 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
       <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} disabled={disabled} />}>{children}</TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
-  );
-}
-
-function EmptyState() {
-  return (
-    <div className="m-auto flex max-w-72 flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
-      <SparklesIcon className="size-5" />
-      <p>Describe a screen or component. Select a frame first to edit it.</p>
-      <p className="italic">“A pricing page for a note-taking app with 3 tiers”</p>
-      <p>
-        New project? Run <code className="rounded bg-muted px-1 font-mono text-xs">/init</code> so the agent learns your file.
-      </p>
-      <p className="text-xs">Pick the model for each prompt below the input. Switching models keeps the conversation.</p>
-    </div>
   );
 }
 

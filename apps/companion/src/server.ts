@@ -42,6 +42,7 @@ import { HOME, readOptional, removePhotoKey, resolveFigmaToken, resolveKey, reso
 import { commentsPrompt, openThreads, parseFileKey, projectFileKey, replyToComment, saveFileKey, verifyFigmaToken } from "./comments";
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { monthSpend, recordSpend, turnCost } from "./spend";
+import { VERSION } from "./version";
 import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "./edits";
 import { personasFor, usabilityPrompt, usabilityReport, type PersonaId, type SubmitUsabilityInput } from "./usability";
 import { buildKit, importKit, KIT_LIMIT, kitHash, parseKit } from "./kit";
@@ -72,6 +73,13 @@ import { loadSkills, setSkillEnabled, skillBriefing } from "./skills";
 import { toolSpecs } from "./tools";
 
 const AUTH_TIMEOUT_MS = 10_000;
+
+/** Checked once at startup in the background (null when offline or unpublished). */
+let UPDATE: string | undefined;
+void import("./doctor").then(async ({ latestVersion, newer }) => {
+  const latest = await latestVersion();
+  if (latest && newer(latest, VERSION)) UPDATE = latest;
+});
 const TOOL_TIMEOUT_MS = 120_000;
 const MAX_PAYLOAD = 32 * 1024 * 1024; // screenshots come back through here
 const MAX_DOC_CHARS = 50_000;
@@ -193,6 +201,8 @@ export class Connection {
   projectId = "";
   /** Latest file/page/selection reported by the plugin. */
   context: PromptContext = { fileName: "", pageName: "", selection: [] };
+  /** A newer published companion, checked once per process. */
+  private update: string | undefined = UPDATE;
   private turn: AbortController | null = null;
   /** The current session's flow, kept in memory while its pages are built and saved with the session. */
   private flow: Flow | null = null;
@@ -556,6 +566,8 @@ export class Connection {
       mcpUrl: `http://localhost:${this.port()}/mcp`,
       providers,
       defaultModel: this.catalog.defaultModel(providers),
+      version: VERSION,
+      ...(this.update ? { update: this.update } : {}),
     });
     log(`plugin connected (project ${projectId})`);
     void this.syncKit();

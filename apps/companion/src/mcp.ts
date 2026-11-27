@@ -25,7 +25,7 @@ import type { Connection } from "./server";
  */
 
 const MAX_BODY = 4 * 1024 * 1024;
-const VERSION = "0.4.0";
+import { VERSION } from "./version";
 
 /**
  * A short-lived token handed to a Claude Code process the companion started for

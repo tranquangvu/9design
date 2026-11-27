@@ -6,6 +6,7 @@ import { browserPool, findBrowser, installBrowser } from "./html/browser";
 import { Catalog } from "./providers";
 import { log, startServer } from "./server";
 import { service } from "./service";
+import { VERSION } from "./version";
 
 const HELP = `9design companion
 
@@ -21,6 +22,7 @@ Usage:
                                        Run the design eval (real model calls, costs money) and compare with the last run
   9design service install [--dry-run]  Start the companion at login (macOS)
   9design service uninstall            Remove the login item
+  9design doctor                       Check everything 9design depends on (browser, models, port, keys, version)
   9design help                         Show this help
 
 Data directory: ${HOME}`;
@@ -40,6 +42,10 @@ switch (command) {
       });
       void findBrowser().then((b) => log(b ? `HTML renderer: ${b.path}` : "HTML renderer: no Chrome/Edge/Brave found (run `9design browser install`)"));
       console.log(`\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`);
+      void import("./doctor").then(async ({ latestVersion, newer }) => {
+        const latest = await latestVersion();
+        if (latest && newer(latest, VERSION)) log(`9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
+      });
     });
     server.on("error", (err) => {
       console.error(`Failed to start: ${err.message}`);
@@ -112,6 +118,13 @@ switch (command) {
       ...(flag("out") ? { out: flag("out")! } : {}),
     });
     process.exit(0);
+  }
+  case "doctor": {
+    const { doctor } = await import("./doctor");
+    const r = await doctor(config);
+    console.log(`9design doctor\n\n${r.text}\n`);
+    await browserPool.close();
+    process.exit(r.checks.some((c) => c.ok === false) ? 1 : 0);
   }
   case "service":
     await service(args[0], args.includes("--dry-run"));
