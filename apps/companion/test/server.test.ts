@@ -188,6 +188,8 @@ describe("agent turn", () => {
       "get_design_context",
       "get_page_overview",
       "check_design",
+      "prototype",
+      "motion",
       "render_html",
       "plan_flow",
       "load_skill",

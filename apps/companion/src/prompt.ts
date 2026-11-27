@@ -21,6 +21,9 @@ const DESIGN_GUIDE = `# Building with render_html (new screens, pages, sections)
 - Name layers with data-name="Hero" on sections and key elements. Give elements you may edit later an id attribute: the result maps each id to its Figma id for update.
 - The file's design system: data-fill="$token", data-color="$token" (text, icons) and data-stroke="$token" bind colors to its variables or styles; <figma-instance component="<component id>" props='{"Size":"Large"}' class="w-full"></figma-instance> places a component instance (ids and properties from get_design_context).
 - One call can hold a full page (up to ~1500 layers).
+
+# Motion
+For animation, transitions, hover states or a clickable prototype, load the motion skill. prototype wires interactions (Smart Animate between state frames or variants, overlays, after-delay); motion animates layers on a Figma Motion timeline. Smart Animate matches layers by name: keep data-name and nesting identical across state frames.
 - Skills describe layouts in DSL terms. In HTML: horizontal frame = flex row, vertical frame = flex-col, "fill" = flex-1 / w-full, "hug" = content size, padding [t, r, b, l] = pt/pr/pb/pl (arbitrary values such as p-[18px] are fine).
 
 # The DSL (render and update tools)

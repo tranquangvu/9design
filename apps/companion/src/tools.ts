@@ -22,6 +22,10 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   get_design_context:
     "List the file's design system: color variables and styles (as $tokens), text styles and components with their properties.",
   get_page_overview: "List the file's pages and their top-level frames (names, ids, sizes). Cheap overview of the whole file.",
+  prototype:
+    "Make designs interactive in Figma prototypes: click/hover/press/drag/after-delay/key triggers that navigate between frames, open overlays, swap, scroll to a layer, change a component variant (hover and pressed states), go back or open a URL, with Smart Animate (layers with the same name morph between frames), dissolve, move, push or slide transitions. Also sets scrolling frames (overflow, fixed headers) and flow starting points. Use Figma ids from render results.",
+  motion:
+    "Animate layers on a Figma Motion timeline (Beta): keyframe tracks (opacity, x, y, scale, rotation, width, height, radius, fill, gap) with easing, and Figma animation styles (names from get_design_context's animationStyles). For entrances, loaders, hero and micro-animations inside one frame. Use prototype for transitions between screens or states.",
   check_design:
     "Measure a design on the real Figma layout and list problems a screenshot hides: text cut off or spilling out, low contrast, tiny text, tight leading, long lines, cards of uneven height or misaligned actions in a row, unbalanced columns, text covered by other layers, blurry (upscaled) or broken images, heavy crops, small tap targets on phones, spacing off the scale, flat type hierarchy, and generic AI-template patterns. Each finding has a severity (P1 major, P2 minor, P3 polish), the layer's Figma id and a fix. Also lists the root's sections for section-by-section screenshots.",
 };
