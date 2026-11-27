@@ -131,6 +131,11 @@ class Converter {
   run(body: RawEl): ConvertResult {
     const items = this.normalize(body);
     let root = items.length === 1 && items[0]!.k === "box" ? (items[0] as BoxItem) : this.wrapBody(body, items);
+    // <body> holding one full-width element: that element is the design (body only lends its background).
+    const only = root.el === body && !root.abs.length && root.flow.length === 1 ? root.flow[0] : undefined;
+    if (only?.k === "box" && Math.abs(only.w - root.w) < 1 && root.pad.every((p) => p < 0.5)) {
+      root = { ...only, vis: only.vis.fills.length ? only.vis : { ...only.vis, fills: root.vis.fills } };
+    }
     const bodyFill = root.vis.fills.length ? [] : this.visual(body).fills;
     if (!root.vis.fills.length) root.vis.fills = bodyFill.length ? bodyFill : ["#FFFFFF"];
     const name = this.opts.name ?? root.el.a["data-name"] ?? "Design";
@@ -521,7 +526,7 @@ class Converter {
       for (let i = 0; i < 4; i++) pad[i] = Math.max(0, pad[i]! - b[i]!);
       out.strokeInLayout = true;
     }
-    if (this.opts.snapSpacing) for (let i = 0; i < 4; i++) pad[i] = snapSpacing(pad[i]!);
+    if (this.opts.snapSpacing) snapPads(pad);
     const finalGap = this.opts.snapSpacing ? snapSpacing(gap) : gap;
     Object.assign(out, {
       ...(Math.abs(finalGap) > 0.01 && mainAlign !== "space-between" ? { gap: r2(finalGap) } : {}),
@@ -754,7 +759,7 @@ class Converter {
           for (let i = 0; i < 4; i++) pad[i] = Math.max(0, pad[i]! - b[i]!);
           out.strokeInLayout = true;
         }
-        if (this.opts.snapSpacing) for (let i = 0; i < 4; i++) pad[i] = snapSpacing(pad[i]!);
+        if (this.opts.snapSpacing) snapPads(pad);
         if (!check && pad.some((p) => p > 0)) out.padding = padValue(pad);
         if (!check && !multiline) out.crossAlign = "center";
         markComponent(out, el);
@@ -841,6 +846,17 @@ const sameRect = (a: RawRect, b: RawRect) =>
   Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
 
 const isColorValue = (v: string) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) || (v.startsWith("$") && v.length > 1);
+
+/** Snap padding to the Tailwind scale; sides that were (nearly) equal stay equal. */
+function snapPads(pad: Pad) {
+  for (const [a, b] of [[0, 2], [1, 3]] as const) {
+    if (Math.abs(pad[a]! - pad[b]!) < 1.5) pad[a] = pad[b] = snapSpacing((pad[a]! + pad[b]!) / 2);
+    else {
+      pad[a] = snapSpacing(pad[a]!);
+      pad[b] = snapSpacing(pad[b]!);
+    }
+  }
+}
 
 /** Border widths per side [top, right, bottom, left]. */
 function borders(el: RawEl): Pad {

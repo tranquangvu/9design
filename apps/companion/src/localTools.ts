@@ -50,7 +50,13 @@ export const LOCAL_TOOLS = {
         .min(1)
         .max(400_000)
         .describe("Static HTML (a fragment or a full document) styled with Tailwind classes and/or <style>. No JavaScript (it does not run)"),
-      width: z.number().int().min(160).max(4096).optional().describe("Frame width in px: 1440 desktop (default), 390 mobile, 768 tablet"),
+      width: z
+        .number()
+        .int()
+        .min(160)
+        .max(4096)
+        .optional()
+        .describe("Frame width in px: 1440 desktop (default), 390 mobile, 768 tablet. With replaceId it defaults to the replaced layer's width"),
       height: z
         .number()
         .int()
@@ -61,13 +67,27 @@ export const LOCAL_TOOLS = {
       name: z.string().max(100).optional().describe("Layer name of the root frame"),
       replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
     }),
-    async run({ html, width = 1440, height, name, replaceId }, ctx) {
+    async run({ html, width: requestedWidth, height, name, replaceId }, ctx) {
+      // Replacing a layer: lay the HTML out at that layer's width unless told otherwise.
+      // Replacing a layer: lay the HTML out at that layer's width and keep its name, unless told otherwise.
+      let width = requestedWidth ?? 1440;
+      let layerName = name;
+      if (replaceId && (!requestedWidth || !name)) {
+        try {
+          const info = (await ctx.callTool("node_info", { ids: [replaceId] })) as { nodes: { width: number; name: string }[] };
+          const old = info.nodes[0];
+          if (old?.width && !requestedWidth) width = Math.max(160, Math.min(4096, Math.round(old.width)));
+          if (old?.name && !name && !/data-name\s*=/.test(html.split(">")[0] ?? "")) layerName = old.name;
+        } catch {
+          // keep the defaults
+        }
+      }
       const ds = await loadDesignSystem(ctx.projectId);
       const converted = await htmlToDsl({
         html,
         width,
         ...(height ? { height } : {}),
-        ...(name ? { name } : {}),
+        ...(layerName ? { name: layerName } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
       });

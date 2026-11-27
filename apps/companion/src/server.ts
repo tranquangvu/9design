@@ -28,8 +28,9 @@ import {
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
 import { componentsHtml } from "./design/components";
-import { applyPayload, htmlDesign, loadDesignSystem, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
+import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
+import { dslToHtml } from "./html/fromDsl";
 import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
 import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
@@ -407,7 +408,9 @@ export class Connection {
     this.send({ type: "session", session: summary(session) });
 
     const thread = threadFor(session, ref);
-    const userText = [threadRecap(session, thread), formatUserMessage(modelText, context)].filter(Boolean).join("\n\n");
+    // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
+    const selection = displayText === modelText && context.selection.length ? await this.selectionSnapshot() : undefined;
+    const userText = [threadRecap(session, thread), formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
     const recorder = new Recorder(session.log, modelLabel(ref));
     session.log.push({ role: "user", text: displayText });
 
@@ -543,6 +546,38 @@ export class Connection {
 
   // ---------- canvas tools ----------
 
+  /** The selection as HTML (for the prompt); empty when it cannot be read quickly. */
+  private async selectionSnapshot(): Promise<string | undefined> {
+    try {
+      const result = (await Promise.race([
+        this.callTool("get_selection", {}, "agent"),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), SELECTION_TIMEOUT_MS)),
+      ])) as { html?: { id: string; html: string }[]; truncated?: boolean };
+      if (!result.html?.length) return undefined;
+      let text = result.html.map((h) => `<!-- Figma id ${h.id} -->\n${h.html}`).join("\n\n");
+      if (text.length > MAX_SELECTION_CHARS || result.truncated) {
+        text = `${text.slice(0, MAX_SELECTION_CHARS)}\n<!-- truncated: call get_selection for the rest -->`;
+      }
+      return text;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The selection as HTML + Tailwind, using the project's radius scale and kit components. */
+  private async selectionHtml(nodes: Record<string, unknown>[]) {
+    const ds = await loadDesignSystem(this.projectId);
+    return dslToHtml(nodes, {
+      ...(ds
+        ? {
+            radius: radiusScale(ds.system),
+            components: ds.components ?? [],
+            fonts: [ds.system.font, ds.system.headingFont ?? ds.system.font],
+          }
+        : {}),
+    }).map(({ id, html }) => ({ id, html }));
+  }
+
   /** Run a canvas tool in this plugin. Used by the built-in agent and by MCP clients. */
   async callTool(name: CanvasToolName, input: unknown, source: ToolSource): Promise<unknown> {
     // With a design system, gaps and padding stay on the Tailwind spacing scale whoever writes the DSL.
@@ -551,6 +586,22 @@ export class Connection {
       if (ds) input = snapDslSpacing(name, input);
     }
     const assets = await resolveAssets(name as ToolName, input);
+    if (name === "get_selection") {
+      // Also hand the selection over as HTML + Tailwind, the format render_html takes back.
+      const result = (await this.sendToolCall(name, input, assets, source)) as { nodes?: Record<string, unknown>[] };
+      if (result && Array.isArray(result.nodes) && result.nodes.length) {
+        try {
+          return { ...result, html: await this.selectionHtml(result.nodes) };
+        } catch {
+          return result;
+        }
+      }
+      return result;
+    }
+    return this.sendToolCall(name, input, assets, source);
+  }
+
+  private sendToolCall(name: CanvasToolName, input: unknown, assets: Awaited<ReturnType<typeof resolveAssets>>, source: ToolSource): Promise<unknown> {
     const callId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -639,5 +690,8 @@ function errorMessage(err: unknown): string {
 export function log(message: string) {
   console.log(`[9design ${new Date().toLocaleTimeString()}] ${message}`);
 }
+
+const SELECTION_TIMEOUT_MS = 8_000;
+const MAX_SELECTION_CHARS = 24_000;
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
