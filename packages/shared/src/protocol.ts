@@ -6,25 +6,66 @@ import type { AssetMap } from "./constants";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
- * Who runs the model for chats in the plugin:
- *  - "api": the companion's own agent loop with the user's Anthropic API key
- *  - "claude-code": the user's own Claude Code CLI (signed in with their Claude plan), run headless by the companion
+ * Where a model runs.
+ *  - API providers use a key the user entered: anthropic, openai, gemini, and
+ *    "compatible" (any OpenAI-compatible endpoint: OpenRouter, DeepSeek, Groq, Ollama, LM Studio, …)
+ *  - CLI providers run an agent CLI the user installed and signed in to
+ *    themselves, on their own plan: claude-code, codex. (No Gemini CLI: Google's
+ *    terms forbid third-party software using its Google-account login.), gemini-cli
  */
-export type Engine = "api" | "claude-code";
+export type ProviderId = "anthropic" | "openai" | "gemini" | "compatible" | "claude-code" | "codex";
+export const API_PROVIDERS = ["anthropic", "openai", "gemini", "compatible"] as const;
+export type ApiProviderId = (typeof API_PROVIDERS)[number];
+export const CLI_PROVIDERS = ["claude-code", "codex"] as const;
+export type CliProviderId = (typeof CLI_PROVIDERS)[number];
+export const isApiProvider = (p: ProviderId): p is ApiProviderId => (API_PROVIDERS as readonly string[]).includes(p);
 
-/** Local Claude Code install as seen by the companion. Never includes account details. */
-export interface ClaudeCodeStatus {
+/** A model choice: which provider, which model id ("default" = the CLI's own default). */
+export interface ModelRef {
+  provider: ProviderId;
+  model: string;
+}
+export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
+export const sameModel = (a: ModelRef | null | undefined, b: ModelRef | null | undefined) =>
+  !!a && !!b && a.provider === b.provider && a.model === b.model;
+
+export interface ModelInfo {
+  id: string;
+  label: string;
+  /** Short hint shown in the picker ("best quality", "fast", …). */
+  note?: string;
+}
+
+/** Local agent CLI as seen by the companion. Never includes account details. */
+export interface CliStatus {
   installed: boolean;
   version?: string;
   loggedIn: boolean;
-  /** e.g. "claude.ai" or "console" */
+  /** e.g. "claude.ai", "chatgpt", "oauth-personal" */
   authMethod?: string;
   /** e.g. "pro", "max" */
   plan?: string;
   error?: string;
+}
+
+export interface ProviderInfo {
+  id: ProviderId;
+  label: string;
+  kind: "api" | "cli";
+  /** Key saved (API) or installed and signed in (CLI). */
+  ready: boolean;
+  /** One line for the UI: "Key saved", "Signed in · max", "Not installed", … */
+  status: string;
+  models: ModelInfo[];
+  defaultModel: string;
+  /** The user may type any model id (the list is a suggestion). */
+  customModels: boolean;
+  /** OpenAI-compatible endpoint only. */
+  baseUrl?: string;
+  cli?: CliStatus;
 }
 
 export interface SessionSummary {
@@ -32,7 +73,8 @@ export interface SessionSummary {
   title: string;
   createdAt: string;
   updatedAt: string;
-  engine?: Engine;
+  /** Model used for the latest turn. */
+  lastModel?: ModelRef;
 }
 
 export interface Usage {
@@ -74,9 +116,14 @@ export interface PromptContext {
 // ---------- plugin -> companion ----------
 export type ClientMessage =
   | { type: "hello"; token: string; projectId: string; protocol: number }
-  | { type: "set_api_key"; key: string }
-  /** Text starting with "/" is a command: /init, /compact, /remember <text>. */
-  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext }
+  /** Verify and store a key for an API provider. baseUrl only for "compatible" (key may be empty for local servers). */
+  | { type: "set_api_key"; provider: ApiProviderId; key: string; baseUrl?: string }
+  | { type: "remove_api_key"; provider: ApiProviderId }
+  /**
+   * Text starting with "/" is a command: /init, /compact, /remember <text>.
+   * model: the model for this prompt (null = the saved default).
+   */
+  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext; model: ModelRef | null }
   | { type: "tool_result"; callId: string; ok: true; result: unknown }
   | { type: "tool_result"; callId: string; ok: false; error: string }
   | { type: "abort" }
@@ -88,26 +135,19 @@ export type ClientMessage =
   | { type: "delete_memory"; scope: MemoryScope; index: number }
   /** The user is working in this file (selection/page changed). Routes MCP tool calls here. */
   | { type: "focus"; context: PromptContext }
-  /** Choose who runs chats in the plugin. Replies `engine`. */
-  | { type: "set_engine"; engine: Engine }
-  /** Re-check the local Claude Code install and sign-in. Replies `engine`. */
-  | { type: "check_claude_code" };
+  /** Save the default model. Replies `providers`. */
+  | { type: "set_default_model"; model: ModelRef }
+  /** Re-check CLIs (install, sign-in) and refresh model lists. Replies `providers`. */
+  | { type: "refresh_providers" };
 
 // ---------- companion -> plugin ----------
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
-  | {
-      type: "hello_ok";
-      hasApiKey: boolean;
-      model: string;
-      protocol: number;
-      mcpUrl: string;
-      engine: Engine;
-      claudeCode: ClaudeCodeStatus;
-    }
-  | { type: "engine"; engine: Engine; claudeCode: ClaudeCodeStatus }
+  | { type: "hello_ok"; protocol: number; mcpUrl: string; providers: ProviderInfo[]; defaultModel: ModelRef | null }
+  /** Provider list and default model changed (keys saved, CLIs checked, model lists loaded). */
+  | { type: "providers"; providers: ProviderInfo[]; defaultModel: ModelRef | null }
   | { type: "auth_error"; message: string }
-  | { type: "api_key_saved"; storage: "keychain" | "file" }
+  | { type: "api_key_saved"; provider: ApiProviderId; storage: "keychain" | "file" }
   | { type: "session"; session: SessionSummary }
   | { type: "sessions"; items: SessionSummary[] }
   | { type: "history"; sessionId: string; items: HistoryItem[] }
@@ -117,7 +157,7 @@ export type ServerMessage =
    * source: "agent" = the companion's own agent loop, "mcp" = an external agent (e.g. Claude Code).
    */
   | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap; source: ToolSource }
-  | { type: "turn_end"; stopReason: string; usage: Usage }
+  | { type: "turn_end"; stopReason: string; usage: Usage; model?: ModelRef }
   | { type: "workspace"; workspace: Workspace }
   /** Short, user-visible notification (e.g. "Remembered: …"). */
   | { type: "notice"; text: string }
@@ -126,5 +166,5 @@ export type ServerMessage =
 /** Simplified transcript entry for displaying a past session in the UI. */
 export type HistoryItem =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string }
+  | { role: "assistant"; text: string; model?: string }
   | { role: "tool"; name: string };
