@@ -54,6 +54,24 @@ export function layers(input: DiagramInput): Map<string, number> {
   return layer;
 }
 
+/** Node boxes for native FigJam diagrams (same layered layout, no HTML). */
+export function diagramLayout(input: DiagramInput) {
+  const right = input.direction === "right";
+  const layer = layers(input);
+  const byLayer = new Map<number, string[]>();
+  for (const n of input.nodes) byLayer.set(layer.get(n.id)!, [...(byLayer.get(layer.get(n.id)!) ?? []), n.id]);
+  const maxCount = Math.max(...[...byLayer.values()].map((l) => l.length));
+  const w = 240, h = 96, major = 140, minor = 60;
+  const pos = new Map<string, { x: number; y: number }>();
+  for (const [l, list] of byLayer)
+    list.forEach((id, i) => {
+      const offset = ((maxCount - list.length) * ((right ? h : w) + minor)) / 2;
+      const a = l * ((right ? w : h) + major), b = offset + i * ((right ? h : w) + minor);
+      pos.set(id, right ? { x: 80 + a, y: 80 + b } : { x: 80 + b, y: 80 + a });
+    });
+  return input.nodes.map((n) => ({ id: n.id, label: n.label, ...(n.detail ? { detail: n.detail } : {}), kind: n.kind, ...pos.get(n.id)!, w, h }));
+}
+
 export function diagramHtml(input: DiagramInput, themed: boolean): string {
   const right = input.direction === "right";
   const layer = layers(input);

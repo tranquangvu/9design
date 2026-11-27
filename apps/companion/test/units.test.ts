@@ -7,7 +7,7 @@ import { describeEdits, trimSnapshot } from "../src/edits";
 import { runSelfTest, selftestReport } from "../src/selftest";
 import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { chartHtml, niceScale } from "../src/chart";
-import { diagramHtml, layers } from "../src/diagram";
+import { diagramHtml, diagramLayout, layers } from "../src/diagram";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
 import { normalizeBaseUrl } from "../src/providers";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
@@ -362,5 +362,21 @@ describe("designer edits", () => {
       'Deleted "Badge"',
       'Added text "Note" in "Hero" (text "No credit card")',
     ]);
+  });
+});
+
+describe("FigJam diagram layout", () => {
+  it("places native shapes in layers without overlaps", () => {
+    const boxes = diagramLayout({
+      title: "Flow",
+      direction: "right",
+      nodes: ["a", "b", "c", "d"].map((id) => ({ id, label: id.toUpperCase(), kind: "screen" as const })),
+      edges: [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }],
+    });
+    const by = Object.fromEntries(boxes.map((b) => [b.id, b]));
+    expect(by.b!.x).toBeGreaterThan(by.a!.x);
+    expect(by.b!.x).toBe(by.c!.x);
+    expect(by.d!.x).toBeGreaterThan(by.b!.x);
+    for (const p of boxes) for (const q of boxes) if (p !== q) expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
   });
 });

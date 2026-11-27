@@ -314,7 +314,13 @@ async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, s
   }
   const anchor = beside ? await figma.getNodeByIdAsync(beside.id) : null;
   if (beside && (!anchor || !("x" in anchor))) ctx.warnings.push(`beside "${beside.id}" was not found; placed the design on its own.`);
-  if (anchor && "x" in anchor) placeBeside(root, anchor as SceneNode, beside!.side);
+  if (figma.editorType === "slides") {
+    // Figma Slides: each new design is a new slide (designs are drawn 1920×1080).
+    const slide = figma.createSlide();
+    slide.appendChild(root);
+    root.x = 0;
+    root.y = 0;
+  } else if (anchor && "x" in anchor) placeBeside(root, anchor as SceneNode, beside!.side);
   else if (section) placeInSection(root, section);
   else placeNew(root);
   return null;

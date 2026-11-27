@@ -197,6 +197,7 @@ describe("agent turn", () => {
       "save_version",
       "audit_design_system",
       "componentize",
+      "sticky_notes",
       "render_html",
       "plan_flow",
       "plan_variants",

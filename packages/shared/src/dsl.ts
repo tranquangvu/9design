@@ -485,6 +485,21 @@ export const AuditInput = z.object({
 });
 export type AuditInput = z.infer<typeof AuditInput>;
 
+export const StickyNotesInput = z.object({
+  title: z.string().max(100).optional().describe("A section around the notes, e.g. 'Ideas: onboarding'"),
+  groups: z
+    .array(
+      z.object({
+        name: z.string().max(60).describe("Column heading, e.g. 'Pains' or 'Ideas'"),
+        color: z.enum(["yellow", "orange", "green", "blue", "violet", "pink", "gray", "red", "teal"]).default("yellow"),
+        notes: z.array(z.string().min(1).max(300)).min(1).max(40),
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+export type StickyNotesInput = z.infer<typeof StickyNotesInput>;
+
 export const CheckDesignInput = z.object({
   nodeId: z.string().optional().describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
 });
@@ -568,6 +583,12 @@ export const INTERNAL_TOOL_INPUTS = {
   kit_read: z.object({}),
   /** Usability tests: the interactive elements of frames and where they lead. */
   prototype_map: z.object({ frameIds: z.array(z.string()).min(1).max(40) }),
+  /** FigJam: a diagram from native shapes and connectors, laid out by the companion. */
+  figjam_diagram: z.object({
+    title: z.string().max(100),
+    nodes: z.array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional(), kind: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(80),
+    edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })).max(200),
+  }),
   kit_write: z.object({ kit: z.string().max(100_000) }),
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
@@ -590,6 +611,7 @@ export const TOOL_INPUTS = {
   save_version: SaveVersionInput,
   audit_design_system: AuditInput,
   componentize: ComponentizeInput,
+  sticky_notes: StickyNotesInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */

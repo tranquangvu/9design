@@ -656,6 +656,10 @@ export class Connection {
         return this.modelTurn(sessionId, trimmed, AUDIT_PROMPT(scope, context.selection[0]?.id), context, DEFAULT_LOCAL_TOOLS, model, false);
       }
       case "/selftest": {
+        if ((context.editor ?? "figma") !== "figma") {
+          this.send({ type: "error", message: "Run /selftest in a Figma Design file." });
+          return endWith("error");
+        }
         this.send({ type: "notice", text: "Self-test: exercising every canvas tool on a scratch page…" });
         const ds = await loadDesignSystem(this.projectId);
         const results = await runSelfTest((name, input) => this.callTool(name, input, "agent"), this.localContext(), context.pageName, !!ds?.appliedAt);
@@ -1400,6 +1404,7 @@ export class Connection {
       review: this.reviewHooks(),
       photoKeys: () => this.photoKeys(),
       imageKeys: () => this.imageKeys(),
+      editor: () => this.context.editor ?? "figma",
       attachment: (i) => this.attachmentAt(i),
       replyComment: (id, message) => this.replyComment(id, message),
       ...(this.usabilityHooks ? { usability: this.usabilityHooks } : {}),

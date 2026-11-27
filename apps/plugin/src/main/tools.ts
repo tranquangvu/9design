@@ -4,6 +4,7 @@ import type {
   AnnotateInput,
   AuditInput,
   ComponentizeInput,
+  StickyNotesInput,
   CheckDesignInput,
   GetSelectionInput,
   DuplicateInput,
@@ -26,6 +27,7 @@ import { toHex } from "./color";
 import { auditDesignSystem } from "./audit";
 import { componentize } from "./componentize";
 import { prototypeMap } from "./protomap";
+import { figjamDiagram, stickyNotes } from "./figjam";
 import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
@@ -83,6 +85,10 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return linkFlow(input as LinkFlowInput);
     case "wire_states":
       return wireStates(input as { setIds: string[] });
+    case "sticky_notes":
+      return stickyNotes(input as StickyNotesInput);
+    case "figjam_diagram":
+      return figjamDiagram(input as Parameters<typeof figjamDiagram>[0]);
     case "prototype_map":
       return prototypeMap(input as { frameIds: string[] });
     case "kit_read":

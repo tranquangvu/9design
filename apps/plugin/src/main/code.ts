@@ -30,6 +30,7 @@ function context(): PromptContext {
   return {
     fileName: figma.root.name,
     pageName: figma.currentPage.name,
+    editor: figma.editorType === "figjam" ? "figjam" : figma.editorType === "slides" ? "slides" : "figma",
     selection: figma.currentPage.selection.slice(0, 20).map((n) => ({ id: n.id, name: n.name, type: n.type })),
   };
 }

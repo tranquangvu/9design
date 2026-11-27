@@ -208,6 +208,8 @@ export interface PromptContext {
   fileName: string;
   pageName: string;
   selection: { id: string; name: string; type: string }[];
+  /** Which Figma editor the plugin runs in (default figma). */
+  editor?: "figma" | "figjam" | "slides";
 }
 
 // ---------- plugin -> companion ----------

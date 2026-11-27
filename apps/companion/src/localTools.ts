@@ -7,7 +7,7 @@ import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./desig
 import { componentName, htmlDocument, reactComponent } from "./exportCode";
 import { brandFromUrl } from "./brand";
 import { chartHtml, ChartInput } from "./chart";
-import { DiagramInput, diagramHtml } from "./diagram";
+import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { generateIllustrations, isIllustrationMarker, type ImageKeys } from "./illustrations";
@@ -31,6 +31,8 @@ export interface LocalToolContext {
   signal?: AbortSignal;
   /** Multi-page flows of the connection's current session. */
   flow?: FlowHooks;
+  /** The Figma editor the plugin runs in. */
+  editor?(): "figma" | "figjam" | "slides";
   /** The user's OpenAI / Gemini keys for generated illustrations (<img data-illustration>). */
   imageKeys?(): Promise<ImageKeys>;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
@@ -259,6 +261,8 @@ export const LOCAL_TOOLS = {
       besideId: z.string().optional(),
     }),
     async run({ page, besideId, ...diagram }, ctx) {
+      // FigJam: native shapes and connectors instead of a drawn frame.
+      if (ctx.editor?.() === "figjam") return ctx.callTool("figjam_diagram", { title: diagram.title, nodes: diagramLayout(diagram), edges: diagram.edges });
       const ds = await loadDesignSystem(ctx.projectId);
       const html = diagramHtml(diagram, !!ds);
       const result = (await LOCAL_TOOLS.render_html.run({ html, width: Number(/width:(\d+)px/.exec(html)![1]), name: diagram.title, ...(page ? { page } : {}), ...(besideId ? { besideId } : {}) }, ctx)) as { rootId: string };

@@ -187,6 +187,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           review: c.reviewHooks(),
           photoKeys: () => c.photoKeys(),
           imageKeys: () => c.imageKeys(),
+          editor: () => c.context.editor ?? "figma",
           attachment: (i) => c.attachmentAt(i),
           replyComment: (id, message) => c.replyCommentFromTool(id, message),
           ...(c.usabilityContext() ? { usability: c.usabilityContext()! } : {}),
