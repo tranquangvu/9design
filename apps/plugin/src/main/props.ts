@@ -131,8 +131,16 @@ async function applyTextFill(t: TextNode, value: TextFill, ctx: Ctx, label: stri
 }
 
 /** Shadows, layer blur and background blur. Effect kinds that are not given are kept (update). */
-function applyEffects(node: SceneNode & BlendMixin, p: Props, ctx: Ctx, label: string) {
+async function applyEffects(node: SceneNode & BlendMixin, p: Props, ctx: Ctx, label: string) {
+  if (p.effectStyle) {
+    const style = await ctx.tokens.effectStyle(p.effectStyle);
+    if (style) {
+      await node.setEffectStyleIdAsync(style.id);
+      return;
+    }
+  }
   if (p.shadow === undefined && p.blur === undefined && p.backdropBlur === undefined) return;
+  if ("effectStyleId" in node && node.effectStyleId) await node.setEffectStyleIdAsync("");
   const keep = node.effects.filter((e) => {
     if (e.type === "DROP_SHADOW" || e.type === "INNER_SHADOW") return p.shadow === undefined;
     if (e.type === "LAYER_BLUR") return p.blur === undefined;
@@ -201,7 +209,7 @@ async function bindNumbers(f: FrameNode | ComponentNode | InstanceNode, p: Props
   if (p.radius !== undefined) {
     for (const field of RADIUS_FIELDS) {
       const value = f[field];
-      const v = value > 0 ? await ctx.tokens.number("radius/", value) : undefined;
+      const v = value > 0 ? await ctx.tokens.number("rounded/", value) : undefined;
       if (v) f.setBoundVariable(field, v);
     }
   }
@@ -248,6 +256,11 @@ export async function applyText(t: TextNode, p: Props, ctx: Ctx, isNew: boolean)
     if (p.fontSize !== undefined) t.fontSize = p.fontSize;
     else if (isNew && !p.textStyle) t.fontSize = 16;
     if (p.lineHeight !== undefined) t.lineHeight = { value: p.lineHeight, unit: "PIXELS" };
+    // A font size on the Tailwind scale binds to its text/* variable.
+    if (p.fontSize !== undefined && !p.textStyle) {
+      const v = await ctx.tokens.number("text/", p.fontSize);
+      if (v) t.setBoundVariable("fontSize", v);
+    }
     if (p.letterSpacing !== undefined) t.letterSpacing = { value: p.letterSpacing, unit: "PIXELS" };
   });
 

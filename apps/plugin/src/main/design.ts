@@ -16,11 +16,13 @@ export interface ApplyResult {
   modes: string[];
   variables: number;
   textStyles: number;
+  effectStyles: number;
   warnings: string[];
 }
 
 export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<ApplyResult> {
   const warnings: string[] = [];
+  const fail = (what: string, err: unknown) => warnings.push(`${what}: ${err instanceof Error ? err.message : err}`);
   const collections = await figma.variables.getLocalVariableCollectionsAsync();
   let collection = collections.find((c) => c.name === input.collection);
   const created = !collection;
@@ -48,38 +50,84 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
   const existing = new Map(
     (await figma.variables.getLocalVariablesAsync()).filter((v) => v.variableCollectionId === collection!.id).map((v) => [v.name, v]),
   );
+  // Earlier names move to the new ones in place, so layers bound to them stay bound.
+  for (const { from, to } of input.renames.variables) {
+    const v = existing.get(from);
+    if (v && !existing.has(to)) {
+      v.name = to;
+      existing.delete(from);
+      existing.set(to, v);
+    }
+  }
   const variable = (name: string, type: VariableResolvedDataType) => {
     const found = existing.get(name);
     if (found && found.resolvedType === type) return found;
-    return figma.variables.createVariable(name, collection!, type);
+    const v = figma.variables.createVariable(name, collection!, type);
+    existing.set(name, v);
+    return v;
   };
+  const meta = (v: Variable, t: { codeSyntax?: string; description?: string }, scopes?: VariableScope[]) => {
+    if (t.codeSyntax) v.setVariableCodeSyntax("WEB", t.codeSyntax);
+    if (t.description !== undefined) v.description = t.description;
+    if (scopes) v.scopes = scopes;
+  };
+  const scopesFor = (name: string): VariableScope[] | undefined =>
+    name.startsWith("spacing/")
+      ? ["GAP"]
+      : name.startsWith("rounded/")
+        ? ["CORNER_RADIUS"]
+        : name.startsWith("text/")
+          ? ["FONT_SIZE"]
+          : name.startsWith("font-weight/")
+            ? ["FONT_WEIGHT"]
+            : name.startsWith("font/")
+              ? ["FONT_FAMILY"]
+              : undefined;
 
   let count = 0;
-  for (const { name, values } of input.colors) {
+  for (const t of input.colors) {
     try {
-      const v = variable(name, "COLOR");
+      const v = variable(t.name, "COLOR");
       modeIds.forEach((modeId, i) => {
-        const c = parseHex(values[i] ?? values[0]!);
+        const c = parseHex(t.values[i] ?? t.values[0]!);
         if (modeId && c) v.setValueForMode(modeId, c);
       });
+      meta(v, t);
       count++;
     } catch (err) {
-      warnings.push(`Variable ${name}: ${err instanceof Error ? err.message : err}`);
+      fail(`Variable ${t.name}`, err);
     }
   }
-  for (const { name, value } of input.numbers) {
+  for (const t of input.numbers) {
     try {
-      const v = variable(name, "FLOAT");
-      for (const modeId of modeIds) if (modeId) v.setValueForMode(modeId, value);
-      if (name.startsWith("radius")) v.scopes = ["CORNER_RADIUS"];
-      if (name.startsWith("spacing")) v.scopes = ["GAP"];
+      const v = variable(t.name, "FLOAT");
+      for (const modeId of modeIds) if (modeId) v.setValueForMode(modeId, t.value);
+      meta(v, t, scopesFor(t.name));
       count++;
     } catch (err) {
-      warnings.push(`Variable ${name}: ${err instanceof Error ? err.message : err}`);
+      fail(`Variable ${t.name}`, err);
+    }
+  }
+  for (const t of input.strings) {
+    try {
+      const v = variable(t.name, "STRING");
+      for (const modeId of modeIds) if (modeId) v.setValueForMode(modeId, t.value);
+      meta(v, t, scopesFor(t.name));
+      count++;
+    } catch (err) {
+      fail(`Variable ${t.name}`, err);
     }
   }
 
   const styles = new Map((await figma.getLocalTextStylesAsync()).map((s) => [s.name, s]));
+  for (const { from, to } of input.renames.textStyles) {
+    const s = styles.get(from);
+    if (s && !styles.has(to)) {
+      s.name = to;
+      styles.delete(from);
+      styles.set(to, s);
+    }
+  }
   let textStyles = 0;
   for (const t of input.textStyles) {
     try {
@@ -90,13 +138,58 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
       style.lineHeight = { value: t.lineHeight, unit: "PIXELS" };
       style.letterSpacing = { value: t.letterSpacing ?? 0, unit: "PIXELS" };
       style.textCase = TEXT_CASE[t.textCase ?? "none"];
+      if (t.description !== undefined) style.description = t.description;
+      for (const field of ["fontSize", "fontWeight", "fontFamily"] as const) {
+        const name = t.bind?.[field];
+        const v = name ? existing.get(name) : undefined;
+        if (v) {
+          try {
+            style.setBoundVariable(field, v);
+          } catch (err) {
+            fail(`Text style ${t.name} ${field}`, err);
+          }
+        }
+      }
       textStyles++;
     } catch (err) {
-      warnings.push(`Text style ${t.name}: ${err instanceof Error ? err.message : err}`);
+      fail(`Text style ${t.name}`, err);
     }
   }
 
-  return { collectionId: collection.id, modes: collection.modes.map((m) => m.name), variables: count, textStyles, warnings };
+  const effects = new Map((await figma.getLocalEffectStylesAsync()).map((s) => [s.name, s]));
+  let effectStyles = 0;
+  for (const t of input.effectStyles) {
+    try {
+      const style = effects.get(t.name) ?? figma.createEffectStyle();
+      style.name = t.name;
+      if (t.description !== undefined) style.description = t.description;
+      style.effects = shadowEffects(t.shadows);
+      effectStyles++;
+    } catch (err) {
+      fail(`Effect style ${t.name}`, err);
+    }
+  }
+
+  return { collectionId: collection.id, modes: collection.modes.map((m) => m.name), variables: count, textStyles, effectStyles, warnings };
+}
+
+/** DSL shadows (top first) → Figma effects (bottom to top). */
+export function shadowEffects(shadows: { color: string; x: number; y: number; blur: number; spread?: number; inset?: boolean }[]): Effect[] {
+  return [...shadows].reverse().flatMap((s): Effect[] => {
+    const c = parseHex(s.color);
+    if (!c) return [];
+    return [
+      {
+        type: s.inset ? "INNER_SHADOW" : "DROP_SHADOW",
+        color: c,
+        offset: { x: s.x, y: s.y },
+        radius: s.blur,
+        spread: s.spread ?? 0,
+        visible: true,
+        blendMode: "NORMAL",
+      },
+    ];
+  });
 }
 
 /** Render roots in a named mode of every collection that has it (e.g. "Dark"). */

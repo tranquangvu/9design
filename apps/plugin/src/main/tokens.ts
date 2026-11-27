@@ -52,6 +52,13 @@ export class Tokens {
     return { paints: [] };
   }
 
+  private effectStyles?: Map<string, EffectStyle>;
+
+  async effectStyle(name: string): Promise<EffectStyle | undefined> {
+    this.effectStyles ??= new Map((await figma.getLocalEffectStylesAsync()).map((s) => [normalize(s.name), s]));
+    return this.effectStyles.get(normalize(name));
+  }
+
   async textStyle(name: string): Promise<TextStyle | undefined> {
     if (!this.textStyles) {
       const styles = await figma.getLocalTextStylesAsync();

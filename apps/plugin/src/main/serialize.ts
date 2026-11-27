@@ -83,6 +83,10 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
       effectsOf(f, out);
       if (f.clipsContent) out.clip = true;
       if (f.layoutMode !== "NONE" && f.strokesIncludedInLayout) out.strokeInLayout = true;
+      if (typeof f.effectStyleId === "string" && f.effectStyleId) {
+        const style = await figma.getStyleByIdAsync(f.effectStyleId);
+        if (style) out.effectStyle = style.name;
+      }
       return out;
     }
     case "GROUP":
