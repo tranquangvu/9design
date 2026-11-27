@@ -6,13 +6,33 @@ import type { AssetMap } from "./constants";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
+
+/**
+ * Who runs the model for chats in the plugin:
+ *  - "api": the companion's own agent loop with the user's Anthropic API key
+ *  - "claude-code": the user's own Claude Code CLI (signed in with their Claude plan), run headless by the companion
+ */
+export type Engine = "api" | "claude-code";
+
+/** Local Claude Code install as seen by the companion. Never includes account details. */
+export interface ClaudeCodeStatus {
+  installed: boolean;
+  version?: string;
+  loggedIn: boolean;
+  /** e.g. "claude.ai" or "console" */
+  authMethod?: string;
+  /** e.g. "pro", "max" */
+  plan?: string;
+  error?: string;
+}
 
 export interface SessionSummary {
   id: string;
   title: string;
   createdAt: string;
   updatedAt: string;
+  engine?: Engine;
 }
 
 export interface Usage {
@@ -67,12 +87,25 @@ export type ClientMessage =
   | { type: "save_instructions"; text: string }
   | { type: "delete_memory"; scope: MemoryScope; index: number }
   /** The user is working in this file (selection/page changed). Routes MCP tool calls here. */
-  | { type: "focus"; context: PromptContext };
+  | { type: "focus"; context: PromptContext }
+  /** Choose who runs chats in the plugin. Replies `engine`. */
+  | { type: "set_engine"; engine: Engine }
+  /** Re-check the local Claude Code install and sign-in. Replies `engine`. */
+  | { type: "check_claude_code" };
 
 // ---------- companion -> plugin ----------
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
-  | { type: "hello_ok"; hasApiKey: boolean; model: string; protocol: number; mcpUrl: string }
+  | {
+      type: "hello_ok";
+      hasApiKey: boolean;
+      model: string;
+      protocol: number;
+      mcpUrl: string;
+      engine: Engine;
+      claudeCode: ClaudeCodeStatus;
+    }
+  | { type: "engine"; engine: Engine; claudeCode: ClaudeCodeStatus }
   | { type: "auth_error"; message: string }
   | { type: "api_key_saved"; storage: "keychain" | "file" }
   | { type: "session"; session: SessionSummary }
