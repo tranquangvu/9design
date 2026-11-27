@@ -1,10 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CanvasToolName, Flow } from "@9design/shared";
+import { ACCENT_IDS, BASE_COLOR_IDS, DEFAULT_DESIGN_SYSTEM, FONTS, ICON_LIBRARIES, STYLE_PRESETS, type CanvasToolName, type DesignSystem, type Flow, type ScreenshotResult } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./exportCode";
+import { brandFromUrl } from "./brand";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { SubmitReviewInput } from "./review";
@@ -28,6 +29,10 @@ export interface LocalToolContext {
   flow?: FlowHooks;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
   photoKeys?(): Promise<PhotoKeys>;
+  /** Images the user attached to the current prompt. */
+  attachment?(index: number): ScreenshotResult | null;
+  /** Save and apply the project's design system (variables, text styles, components, style guide). */
+  setDesignSystem?(system: DesignSystem): Promise<string>;
   /** Set during a design review turn: where submit_review delivers the result. */
   review?: { submit(review: SubmitReviewInput): void };
 }
@@ -223,6 +228,50 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  view_attachment: define({
+    description: "Look at an image the user attached to their message (a screenshot, a reference, a sketch). Index from 1.",
+    schema: z.object({ index: z.number().int().min(1).max(8) }),
+    async run({ index }, ctx) {
+      const image = ctx.attachment?.(index);
+      if (!image) throw new Error(`No attachment ${index} in this conversation.`);
+      return image;
+    },
+  }),
+
+  brand_from_url: define({
+    description:
+      "Read a brand from its website (the page and its stylesheets, not rendered): CSS custom properties, the most used colors, font families, corner radii and the theme color. Use it to propose or set up a design system that matches an existing brand.",
+    schema: z.object({ url: z.string().url().describe("https URL of the brand's website") }),
+    async run({ url }) {
+      return brandFromUrl(url);
+    },
+  }),
+
+  set_design_system: define({
+    description: `Set up or change the project's design system and write it into the file (Theme variables, text styles, components, style guide). Only when the user asked for it. Fields not given keep their current value. Fonts must be curated Google Fonts (e.g. ${FONTS.slice(0, 12).map((f) => f.family).join(", ")}, …).`,
+    schema: z.object({
+      style: z.enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]]).optional(),
+      baseColor: z.enum(BASE_COLOR_IDS as [string, ...string[]]).optional(),
+      accent: z.enum(ACCENT_IDS as [string, ...string[]]).nullable().optional(),
+      brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe("The brand's primary color; generates primary, charts, ring and sidebar"),
+      font: z.string().optional(),
+      headingFont: z.string().nullable().optional(),
+      radius: z.number().min(0).max(1.5).optional().describe("rem, e.g. 0.625"),
+      icons: z.enum(ICON_LIBRARIES.map((i) => i.id) as [string, ...string[]]).optional(),
+      mode: z.enum(["light", "dark"]).optional(),
+    }),
+    async run(changes, ctx) {
+      if (!ctx.setDesignSystem) throw new Error("Not available here.");
+      const current = (await loadDesignSystem(ctx.projectId))?.system ?? DEFAULT_DESIGN_SYSTEM;
+      const fonts = new Set(FONTS.map((f) => f.family));
+      for (const f of [changes.font, changes.headingFont]) {
+        if (f && !fonts.has(f)) throw new Error(`"${f}" is not one of the curated fonts. Pick the closest from: ${FONTS.map((x) => x.family).join(", ")}`);
+      }
+      const next = { ...current, ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) } as DesignSystem;
+      return ctx.setDesignSystem(next);
+    },
+  }),
+
   plan_variants: define({
     description:
       "Plan several versions of existing work, built one per turn: kind 'states' for the states of a screen (empty, loading, error, success, long content, permissions), kind 'directions' for 2-4 genuinely different design directions to choose from. Directions go into one section; states sit below their screen.",
@@ -298,4 +347,15 @@ export const LOCAL_TOOLS = {
 export type LocalToolName = keyof typeof LOCAL_TOOLS;
 
 /** Local tools available on every normal turn. */
-export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "plan_flow", "plan_variants", "export_code", "load_skill", "read_skill_file", "remember"];
+export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
+  "render_html",
+  "plan_flow",
+  "plan_variants",
+  "export_code",
+  "view_attachment",
+  "brand_from_url",
+  "set_design_system",
+  "load_skill",
+  "read_skill_file",
+  "remember",
+];

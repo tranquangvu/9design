@@ -620,7 +620,7 @@ export interface CheckResult {
 /** Result of a screenshot tool call; the companion turns it into an image block. */
 export interface ScreenshotResult {
   kind: "image";
-  mediaType: "image/png";
+  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
   base64: string;
   width: number;
   height: number;

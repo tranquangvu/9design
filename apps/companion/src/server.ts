@@ -14,6 +14,8 @@ import {
   type Flow,
   type Review,
   type RenderResult,
+  type ScreenshotResult,
+  type DesignSystem,
   type ApiProviderId,
   type CanvasToolName,
   type ClientMessage,
@@ -75,7 +77,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -117,8 +119,32 @@ interface TurnOptions {
 const REVIEW_CANVAS_TOOLS: ToolName[] = ["screenshot", "check_design", "get_design_context"];
 const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "read_skill_file"];
 
+const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENT_CHARS = 6_000_000; // base64 of a ~4.5 MB image
+
+/** Keep well-formed images within the size limits the model APIs accept. */
+function acceptAttachments(list: unknown[]): ScreenshotResult[] {
+  return list
+    .slice(0, MAX_ATTACHMENTS)
+    .filter((a): a is { mediaType: ScreenshotResult["mediaType"]; data: string; width: number; height: number } => {
+      const x = a as Record<string, unknown>;
+      return (
+        typeof x?.data === "string" &&
+        x.data.length <= MAX_ATTACHMENT_CHARS &&
+        /^[A-Za-z0-9+/=]+$/.test(x.data.slice(0, 200)) &&
+        ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(x.mediaType as string) &&
+        typeof x.width === "number" &&
+        typeof x.height === "number"
+      );
+    })
+    .map((a) => ({ kind: "image" as const, mediaType: a.mediaType, base64: a.data, width: Math.round(a.width), height: Math.round(a.height) }));
+}
+
 const STATES_PROMPT = (id: string, name: string) =>
   `Plan the states of the screen "${name}" (id ${id}): read it with get_selection, think about what this screen goes through for real users (first use / empty, loading, error, success or confirmation, long and short content, partial data, no permission, offline, a destructive action's confirm dialog), and call plan_variants with kind "states", sourceId "${id}" and only the states that matter for this screen (3-7). Each brief says exactly what changes. Leave dark mode out (the /dark command copies a frame into dark mode). Do not draw in this turn.`;
+
+const BRAND_PROMPT = (url: string) =>
+  `Set up the project's design system from the brand at ${url}. Call brand_from_url, then choose: brandColor (the brand's primary, from custom properties or the most used saturated color), baseColor (the neutral family that matches its grays), font and headingFont (the closest curated Google Fonts to the site's fonts), radius (from its corner radii: 0 sharp … 1 very round), style (the preset whose density and shape fit the site), icons and mode. Call set_design_system with them, then explain each choice in one line and what you could not match.`;
 
 const HANDOFF_PROMPT = (targets: string, extra: string) =>
   `Prepare developer handoff for ${targets}.${extra ? ` The user adds: ${extra}.` : ""}
@@ -223,6 +249,10 @@ export class Connection {
         if (this.flowRunning || this.reviewRunning) return this.send({ type: "error", message: "The agent is still working. Press Stop first." });
         this.pendingReview = null;
         this.renderedRoots = [];
+        if (msg.attachments?.length) {
+          this.attachments = acceptAttachments(msg.attachments);
+          this.attachmentsFresh = this.attachments.length > 0;
+        }
         const end = await this.prompt(msg.sessionId, msg.text, msg.context, msg.model ?? null);
         this.send(end);
         // "command": a command that started a job or drew without a model turn (/responsive, /dark).
@@ -289,6 +319,7 @@ export class Connection {
         if (!s) return this.send({ type: "error", message: "Session not found" });
         this.send({ type: "session", session: summary(s) });
         this.send({ type: "history", sessionId: s.id, items: s.log });
+        this.attachments = [];
         if (!this.reviewRunning) {
           this.review = null;
           this.send({ type: "review", review: null });
@@ -350,6 +381,22 @@ export class Connection {
    * Save the project's design system and, with apply, write it into the file:
    * Theme variables (Light/Dark), text styles, and a style guide page drawn with render_html.
    */
+  /** Images attached to the latest prompt (kept until the next prompt with attachments or a new session). */
+  private attachments: ScreenshotResult[] = [];
+  private attachmentsFresh = false;
+
+  attachmentAt(index: number): ScreenshotResult | null {
+    return this.attachments[index - 1] ?? null;
+  }
+
+  /** set_design_system from a model: validate, save and apply like the panel does. */
+  async setDesignSystemFromTool(raw: DesignSystem): Promise<string> {
+    if (!parseDesignSystem(raw)) throw new Error("Invalid design system settings.");
+    await this.setDesignSystem(raw, true);
+    const state = await loadDesignSystem(this.projectId);
+    return `Design system saved and written into the file (${state?.components?.length ?? 0} components). It now guides every design.`;
+  }
+
   private async setDesignSystem(raw: unknown, apply: boolean) {
     const system = parseDesignSystem(raw);
     if (!system) return this.send({ type: "error", message: "Invalid design system settings." });
@@ -496,7 +543,11 @@ export class Connection {
       return endWith("busy");
     }
     const trimmed = text.trim();
-    if (!trimmed.startsWith("/")) return this.modelTurn(sessionId, trimmed, trimmed, context, DEFAULT_LOCAL_TOOLS, model);
+    if (!trimmed.startsWith("/")) {
+      const attached = this.attachments.length && this.attachmentsFresh ? `\n\n<attachments>The user attached ${this.attachments.length} image(s) to this message (${this.attachments.map((a, i) => `${i + 1}: ${a.width}×${a.height}`).join(", ")}). Look at them with view_attachment before designing; use them as the reference the user means (recreate, take inspiration from, or follow the sketch, as they ask).</attachments>` : "";
+      this.attachmentsFresh = false;
+      return this.modelTurn(sessionId, trimmed, trimmed + attached, context, DEFAULT_LOCAL_TOOLS, model, true);
+    }
 
     const command = trimmed.split(/\s+/, 1)[0]!.toLowerCase();
     const arg = trimmed.slice(command.length).trim();
@@ -545,6 +596,13 @@ export class Connection {
       case "/audit": {
         const scope = context.selection[0] ? `the frame "${context.selection[0].name}" (id ${context.selection[0].id})` : "every frame on the current page";
         return this.modelTurn(sessionId, trimmed, AUDIT_PROMPT(scope, context.selection[0]?.id), context, DEFAULT_LOCAL_TOOLS, model, false);
+      }
+      case "/brand": {
+        if (!/^https?:\/\//.test(arg)) {
+          this.send({ type: "error", message: "Usage: /brand https://your-site.com" });
+          return endWith("error");
+        }
+        return this.modelTurn(sessionId, trimmed, BRAND_PROMPT(arg), context, DEFAULT_LOCAL_TOOLS, model, false);
       }
       case "/handoff": {
         const targets = context.selection.length
@@ -1042,6 +1100,8 @@ export class Connection {
       flow: this.flowHooks(true),
       review: this.reviewHooks(),
       photoKeys: () => this.photoKeys(),
+      attachment: (i) => this.attachmentAt(i),
+      setDesignSystem: (system) => this.setDesignSystemFromTool(system),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),

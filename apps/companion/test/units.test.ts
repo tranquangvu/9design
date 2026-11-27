@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
 import { createFlow, pagePrompt } from "../src/flow";
+import { analyzeBrand } from "../src/brand";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
 import { normalizeBaseUrl } from "../src/providers";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
@@ -208,5 +209,23 @@ describe("handoff: code export", () => {
     expect(jsx).toContain("{/* Logo (Figma component instance) */}");
     expect(componentName("Pricing / Desktop")).toBe("PricingDesktop");
     expect(reactComponent("Pricing", "<div></div>")).toMatch(/export function Pricing\(\) \{/);
+  });
+});
+
+describe("brand from a website", () => {
+  it("reduces CSS to custom properties, frequent colors, fonts and radii", () => {
+    const css = [
+      `:root { --brand-primary: #FF5A1F; --radius: 0.5rem; --unused: block; }
+       body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; color: #111111; background: #ffffff; }
+       .btn { background: #FF5A1F; border-radius: 8px; } .btn:hover { background: #e14a12; }
+       .card { border-radius: 12px; } .tag { background: #ff5a1f; border-radius: 8px; font-family: var(--font); }`,
+    ];
+    const b = analyzeBrand("", css);
+    expect(b.customProperties).toEqual(expect.arrayContaining(["--brand-primary: #FF5A1F", "--radius: 0.5rem"]));
+    expect(b.customProperties.some((p) => p.startsWith("--unused"))).toBe(false);
+    expect(b.colors[0]).toEqual({ value: "#ff5a1f", uses: 3 });
+    expect(b.colors.some((c) => c.value === "#ffffff")).toBe(false);
+    expect(b.fonts).toEqual([{ family: "Plus Jakarta Sans", uses: 1 }]);
+    expect(b.radii[0]).toEqual({ value: "8px", uses: 2 });
   });
 });

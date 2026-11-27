@@ -101,6 +101,28 @@ async function downloadImage(url: string): Promise<Asset> {
   }
 }
 
+/** A public https text resource (a web page, a stylesheet), with the same SSRF guard as images. */
+export async function fetchText(url: string, types: RegExp, maxBytes: number): Promise<{ text: string; url: string }> {
+  let current = new URL(url);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (current.protocol !== "https:") throw new Error("only https URLs are allowed");
+    await assertPublicHost(current.hostname);
+    const res = await fetch(current, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { "user-agent": "Mozilla/5.0 (9design brand reader)" } });
+    const location = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && location) {
+      current = new URL(location, current);
+      continue;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${current.href}`);
+    const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (!types.test(mime)) throw new Error(`unexpected type "${mime || "unknown"}" for ${current.href}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length > maxBytes) throw new Error(`${current.href} is larger than ${Math.round(maxBytes / 1e6)} MB`);
+    return { text: bytes.toString("utf8"), url: current.href };
+  }
+  throw new Error("too many redirects");
+}
+
 async function assertPublicHost(hostname: string) {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {

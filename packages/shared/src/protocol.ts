@@ -203,6 +203,16 @@ export interface PromptContext {
 }
 
 // ---------- plugin -> companion ----------
+/** An image the user attached to a prompt (screenshot, reference, sketch), resized by the plugin. */
+export interface Attachment {
+  mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+  /** base64 */
+  data: string;
+  name?: string;
+  width: number;
+  height: number;
+}
+
 export type ClientMessage =
   | { type: "hello"; token: string; projectId: string; protocol: number }
   /** Verify and store a key for an API provider. baseUrl only for "compatible" (key may be empty for local servers). */
@@ -212,7 +222,7 @@ export type ClientMessage =
    * Text starting with "/" is a command: /init, /compact, /remember <text>.
    * model: the model for this prompt (null = the saved default).
    */
-  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext; model: ModelRef | null }
+  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext; model: ModelRef | null; attachments?: Attachment[] }
   | { type: "tool_result"; callId: string; ok: true; result: unknown }
   | { type: "tool_result"; callId: string; ok: false; error: string }
   | { type: "abort" }

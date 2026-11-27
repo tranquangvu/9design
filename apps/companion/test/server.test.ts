@@ -200,6 +200,9 @@ describe("agent turn", () => {
       "plan_flow",
       "plan_variants",
       "export_code",
+      "view_attachment",
+      "brand_from_url",
+      "set_design_system",
       "load_skill",
       "read_skill_file",
       "remember",
@@ -513,6 +516,22 @@ describe("jobs: responsive versions of existing frames", () => {
     expect(prompts[0]).toContain("<source>");
     expect(calls.some((c) => c.name === "link_flow")).toBe(false);
     expect((await p.next("notice")).text).toMatch(/Built 2 responsive version/);
+    p.close();
+  });
+});
+
+describe("references: images attached to a prompt", () => {
+  it("tells the model about the attachments and hands them over with view_attachment", async () => {
+    const p = new FakePlugin("null", () => ({ ok: true }));
+    await p.pair("proj-attach");
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    api.script({ blocks: [{ type: "tool_use", name: "view_attachment", input: { index: 1 } }] }, { blocks: [{ type: "text", text: "I see a dashboard." }] });
+    p.send({ type: "prompt", sessionId: null, text: "Make something like this", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [] }, attachments: [{ mediaType: "image/png", data: png, width: 1, height: 1 }] });
+    await p.next("turn_end");
+    const first = JSON.stringify(api.requests.at(-2)!.messages.at(-1));
+    expect(first).toContain("The user attached 1 image(s)");
+    const results = api.requests.at(-1)!.messages.at(-1).content;
+    expect(JSON.stringify(results)).toContain(`"media_type":"image/png","data":"${png}"`);
     p.close();
   });
 });

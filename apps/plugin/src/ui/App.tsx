@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
+import { PaperclipIcon, ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
   type AssetMap,
+  type Attachment,
   type Flow,
   type Review,
   type CanvasToolName,
@@ -28,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./comp
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
+import { readImage } from "./attachments";
 import { ReviewCard } from "./Review";
 import { Switch } from "./components/ui/switch";
 import { cn } from "./lib/utils";
@@ -52,6 +54,7 @@ const COMMANDS = [
   { name: "/explore", help: "/explore <what>: 3 different design directions" },
   { name: "/audit", help: "Bind values to tokens and find design-system drift (selection or page)" },
   { name: "/handoff", help: "Annotations, code export (React) and a spec page for the selected screens" },
+  { name: "/brand", help: "/brand <url>: set up the design system from a website's brand" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },
@@ -267,15 +270,15 @@ export function App() {
   /** A flow being built keeps the chat busy across its page turns. */
   const working = busy || flow?.status === "building" || review?.status === "reviewing" || review?.status === "fixing";
 
-  function sendPrompt(text: string) {
+  function sendPrompt(text: string, attachments: Attachment[] = []) {
     if (working) return;
     const command = text.split(/\s+/, 1)[0]!.toLowerCase();
     if (command === "/clear") return newSession();
     if (command === "/help") return push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
-    push({ kind: "user", text });
+    push({ kind: "user", text: attachments.length ? `${text}\n📎 ${attachments.length} image${attachments.length > 1 ? "s" : ""}` : text });
     setBusy(true);
     setUsage(null);
-    send({ type: "prompt", sessionId: session?.id ?? null, text, context, model });
+    send({ type: "prompt", sessionId: session?.id ?? null, text, context, model, ...(attachments.length ? { attachments } : {}) });
   }
 
   const needsSetup = providers.length > 0 && !providers.some((p) => p.ready);
@@ -508,17 +511,34 @@ function Composer({
   skills: SkillSummary[];
   busy: boolean;
   context: PromptContext;
-  onSend: (text: string) => void;
+  onSend: (text: string, attachments: Attachment[]) => void;
   onStop: () => void;
   picker: ReactNode;
   autoReview: boolean;
   onAutoReview: (enabled: boolean) => void;
 }) {
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachError, setAttachError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addFiles = async (list: ArrayLike<File>) => {
+    const files = Array.from(list);
+    setAttachError("");
+    for (const f of files) {
+      if (!f.type.startsWith("image/")) continue;
+      try {
+        const a = await readImage(f);
+        setAttachments((prev) => (prev.length >= 4 ? prev : [...prev, a]));
+      } catch (err) {
+        setAttachError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
   const submit = () => {
     if (busy || !text.trim()) return;
-    onSend(text.trim());
+    onSend(text.trim(), attachments);
     setText("");
+    setAttachments([]);
   };
   const sel = context.selection;
   // Slash suggestions: commands, then skills (/<name> applies a skill to this prompt).
@@ -558,13 +578,43 @@ function Composer({
           ))}
         </div>
       )}
-      <div className="flex flex-col rounded-lg border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+      <div
+        className="flex flex-col rounded-lg border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void addFiles(e.dataTransfer.files);
+        }}
+      >
+        {attachments.length > 0 && (
+          <div className="flex gap-2 px-2 pt-2">
+            {attachments.map((a, i) => (
+              <div key={i} className="relative">
+                <img src={`data:${a.mediaType};base64,${a.data}`} alt={a.name ?? "attachment"} className="size-12 rounded-md border object-cover" />
+                <button
+                  aria-label="Remove image"
+                  className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-foreground text-background"
+                  onClick={() => setAttachments(attachments.filter((_, j) => j !== i))}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <Textarea
           value={text}
           rows={3}
           className="min-h-16 border-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
           placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+            if (files.length) {
+              e.preventDefault();
+              void addFiles(files);
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -574,6 +624,10 @@ function Composer({
         />
         <div className="flex items-center gap-2 p-1.5">
           <div className="flex min-w-0 flex-1">{picker}</div>
+          <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} />
+          <Button variant="ghost" size="icon-sm" aria-label="Attach images" title="Attach images (or paste / drop them)" onClick={() => fileInput.current?.click()}>
+            <PaperclipIcon />
+          </Button>
           <Tooltip>
             <TooltipTrigger
               render={
