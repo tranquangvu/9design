@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { PromptContext } from "@9design/shared";
 import { HOME, readOptional } from "./config";
 import { designSystemPrompt, loadDesignSystem } from "./design/system";
+import { FLOW_GUIDE } from "./flow";
 import { readMemory } from "./memory";
 import { projectDir } from "./sessions";
 import { loadSkills, skillsIndex } from "./skills";
@@ -61,6 +62,8 @@ When asked for options or variations, make each one a separate render_html (or r
 
 ${DESIGN_GUIDE}
 
+${FLOW_GUIDE}
+
 ${MEMORY_GUIDE}
 
 # Context and instructions
@@ -82,6 +85,8 @@ export const MCP_INSTRUCTIONS = `9design draws on the user's open Figma file thr
 When asked for options or variations, make each one a separate render_html (or render) call; they are placed side by side.
 
 ${DESIGN_GUIDE}
+
+${FLOW_GUIDE}
 
 ${MEMORY_GUIDE}
 

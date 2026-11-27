@@ -164,7 +164,7 @@ export const EXTRACT_SCRIPT = `(() => {
   const RUN = ${JSON.stringify(RUN_STYLES)};
   const SKIP = new Set(["script", "style", "link", "meta", "head", "title", "template", "noscript", "base"]);
   const LEAF = new Set(["img", "svg", "iconify-icon", "figma-instance", "input", "textarea", "select", "video", "canvas", "iframe", "picture"]);
-  const ATTRS = ["id", "class", "data-name", "data-fill", "data-color", "data-stroke", "data-text-style", "data-component", "data-variant", "data-prop", "alt", "aria-label"];
+  const ATTRS = ["id", "class", "data-name", "data-fill", "data-color", "data-stroke", "data-text-style", "data-component", "data-variant", "data-prop", "data-link", "alt", "aria-label"];
   const sx = window.scrollX, sy = window.scrollY;
 
   const pick = (cs, keys) => { const o = {}; for (const k of keys) o[k] = cs.getPropertyValue(k); return o; };

@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import type { CanvasToolName } from "@9design/shared";
+import type { CanvasToolName, Flow } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
 import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
+import { createFlow, PlanFlowInput } from "./flow";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
@@ -19,6 +20,16 @@ export interface LocalToolContext {
   /** Run a canvas tool in the plugin (render_html ends in a render call). */
   callTool(name: CanvasToolName, input: unknown): Promise<unknown>;
   signal?: AbortSignal;
+  /** Multi-page flows of the connection's current session. */
+  flow?: FlowHooks;
+}
+
+export interface FlowHooks {
+  /** The companion builds the pages itself, one turn each (plugin chat). False for external agents, which build them in their own loop. */
+  auto: boolean;
+  current(): Flow | null;
+  set(flow: Flow): void;
+  rendered(pageId: string, frameId: string): void;
 }
 
 interface RenderResult {
@@ -66,11 +77,20 @@ export const LOCAL_TOOLS = {
         .describe("Fixed frame height (e.g. 844 for one mobile screen). Omit to fit the content"),
       name: z.string().max(100).optional().describe("Layer name of the root frame"),
       replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
+      flowPage: z.string().max(64).optional().describe("Id of the plan_flow page this is: sets its size, name and place in the flow's section"),
     }),
-    async run({ html, width: requestedWidth, height, name, replaceId }, ctx) {
+    async run({ html, width: requestedWidth, height: requestedHeight, name: requestedName, replaceId, flowPage }, ctx) {
+      // A page of the current flow takes the flow's size, the page's name and the flow's section.
+      const flow = flowPage ? ctx.flow?.current() : null;
+      const page = flow?.pages.find((p) => p.id === flowPage);
+      if (flowPage && !page) throw new Error(`No page "${flowPage}" in the current flow${flow ? ` (pages: ${flow.pages.map((p) => p.id).join(", ")})` : "; call plan_flow first"}.`);
+      const height = requestedHeight ?? flow?.height;
+      const name = requestedName ?? page?.name;
+      const section = page && !replaceId && !page.frameId ? flow!.section : undefined;
+      if (page?.frameId && !replaceId) replaceId = page.frameId; // building a page again replaces it
       // Replacing a layer: lay the HTML out at that layer's width unless told otherwise.
       // Replacing a layer: lay the HTML out at that layer's width and keep its name, unless told otherwise.
-      let width = requestedWidth ?? 1440;
+      let width = requestedWidth ?? flow?.width ?? 1440;
       let layerName = name;
       if (replaceId && (!requestedWidth || !name)) {
         try {
@@ -97,7 +117,9 @@ export const LOCAL_TOOLS = {
         nodes: converted.nodes,
         ...(replaceId ? { replaceId } : {}),
         ...(mode ? { mode } : {}),
+        ...(section ? { section } : {}),
       })) as RenderResult;
+      if (page) ctx.flow?.rendered(page.id, rendered.rootId);
       const ids = Object.fromEntries(
         Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
       );
@@ -108,6 +130,21 @@ export const LOCAL_TOOLS = {
         ...(Object.keys(ids).length ? { ids } : {}),
         ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
       };
+    },
+  }),
+
+  plan_flow: define({
+    description:
+      "Plan a multi-screen design (an app, a feature, a user flow) before drawing it: every screen, its purpose and content, and which screens lead to which. The screens are then built one by one into one section of the canvas and linked as a clickable prototype.",
+    schema: PlanFlowInput,
+    async run(plan, ctx) {
+      if (!ctx.flow) throw new Error("Flows are not available here.");
+      const flow = createFlow(plan);
+      ctx.flow.set(flow);
+      const list = flow.pages.map((p, i) => `${i + 1}. ${p.id}: ${p.name}`).join("\n");
+      return ctx.flow.auto
+        ? `Plan saved: ${flow.pages.length} pages.\n${list}\nThe pages are now built one per turn; you will be prompted for each. In this turn, reply with a short overview of the flow (2-3 sentences) and do not draw anything.`
+        : `Plan saved: ${flow.pages.length} pages.\n${list}\nNow build every page in this order: for each, call render_html with flowPage set to its id (size, name and placement come from the plan), keep one design language across pages, put data-link="<page id>" on navigating elements, and check each with a screenshot.`;
     },
   }),
 
@@ -165,4 +202,4 @@ export const LOCAL_TOOLS = {
 export type LocalToolName = keyof typeof LOCAL_TOOLS;
 
 /** Local tools available on every normal turn. */
-export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "load_skill", "read_skill_file", "remember"];
+export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "plan_flow", "load_skill", "read_skill_file", "remember"];

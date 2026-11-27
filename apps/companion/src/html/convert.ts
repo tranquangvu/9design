@@ -391,6 +391,8 @@ class Converter {
   private common(item: Base, parent: Frame | null, place: Placement, fallbackName: string): Out {
     const out: Out = { id: this.newId(item), name: item.names[0] ?? fallbackName };
     if (parent) out.parent = parent.id;
+    const link = item.el?.a["data-link"] ?? (item as TextItem).attrs?.["data-link"];
+    if (link && /^[a-z0-9][a-z0-9-]{0,40}$/.test(link)) out.link = link;
     if (place.absolute) {
       if (parent?.auto) out.position = "absolute";
       out.x = r2(place.absolute.x);

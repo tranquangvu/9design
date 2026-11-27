@@ -188,6 +188,7 @@ describe("agent turn", () => {
       "get_design_context",
       "get_page_overview",
       "render_html",
+      "plan_flow",
       "load_skill",
       "read_skill_file",
       "remember",
@@ -375,6 +376,90 @@ describe("design system setup", () => {
 
     p.send({ type: "set_design_system", system: { style: "nope" } as any, apply: false });
     expect((await p.next("error")).message).toMatch(/Invalid design system/);
+    p.close();
+  });
+});
+
+describe("flows: plan an app, build every page, link the prototype", () => {
+  it.skipIf(!chrome)("plans the screens, builds one turn per page into a section and links them", async () => {
+    const calls: { name: string; input: any }[] = [];
+    let n = 0;
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "link_flow") return { links: 2, warnings: [] };
+      if (name === "render") return { ...rendered(input), rootId: `7:${++n}` };
+      return rendered(input);
+    });
+    await p.pair("proj-flow");
+    const page = (id: string, title: string, link?: string) => ({
+      blocks: [
+        {
+          type: "tool_use",
+          name: "render_html",
+          input: { flowPage: id, html: `<div class="flex flex-col gap-4 p-6"><h1 class="text-2xl font-bold">${title}</h1>${link ? `<button class="px-4 py-2" data-link="${link}">Next</button>` : ""}</div>` },
+        },
+      ],
+    });
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "plan_flow",
+            input: {
+              name: "Quill",
+              platform: "mobile",
+              summary: "A new user signs up and lands on their notes.",
+              pages: [
+                { id: "welcome", name: "Welcome", purpose: "First impression", content: ["Logo", "Get started"], links: ["sign-up"] },
+                { id: "sign-up", name: "Sign up", purpose: "Create an account", content: ["Email", "Password"], links: ["home"] },
+                { id: "home", name: "Home", purpose: "Notes list", content: ["Search", "Notes"], links: [] },
+              ],
+            },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Three screens: welcome, sign up, home." }] },
+      page("welcome", "Welcome", "sign-up"),
+      { blocks: [{ type: "text", text: "Welcome done." }] },
+      page("sign-up", "Sign up", "home"),
+      { blocks: [{ type: "text", text: "Sign up done." }] },
+      page("home", "Home"),
+      { blocks: [{ type: "text", text: "Home done." }] },
+    );
+    p.prompt("Design the onboarding for Quill, a note-taking app");
+
+    // The flow ends after the last page: every page rendered into the section, then linked.
+    let flow;
+    do flow = (await p.next("flow")).flow;
+    while (flow?.status !== "done");
+    expect(flow.pages.map((x: any) => [x.id, x.status, x.frameId])).toEqual([
+      ["welcome", "done", "7:1"],
+      ["sign-up", "done", "7:2"],
+      ["home", "done", "7:3"],
+    ]);
+    expect(flow.linked).toBe(2);
+
+    const renders = calls.filter((c) => c.name === "render");
+    expect(renders.map((r) => r.input.section)).toEqual(["Quill · flow", "Quill · flow", "Quill · flow"]);
+    expect(renders[0]!.input.nodes[0]).toMatchObject({ name: "Welcome", width: 390, height: 844 });
+    expect(renders[0]!.input.nodes.some((n: any) => n.link === "sign-up")).toBe(true);
+    expect(calls.find((c) => c.name === "link_flow")!.input).toEqual({
+      name: "Quill",
+      pages: [
+        { id: "welcome", frameId: "7:1" },
+        { id: "sign-up", frameId: "7:2" },
+        { id: "home", frameId: "7:3" },
+      ],
+      startFrameId: "7:1",
+    });
+    // Each page was its own turn, prompted by the companion.
+    const prompts = api.requests.map((r: any) => {
+      const last = r.messages.at(-1).content;
+      return typeof last === "string" ? last : last.map((b: any) => b.text ?? "").join("");
+    });
+    expect(prompts.some((t: string) => t.includes("Build page 2/3") && t.includes('flowPage: "sign-up"'))).toBe(true);
+    expect((await p.next("notice")).text).toMatch(/Built 3\/3 pages of "Quill"/);
     p.close();
   });
 });

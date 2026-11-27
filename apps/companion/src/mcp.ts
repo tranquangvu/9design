@@ -178,6 +178,8 @@ function buildServer({ resolve, source, localTools, instructions, onTool }: Rout
           notify: (msg) => c.notify(msg),
           workspaceChanged: () => void c.sendWorkspace().catch(() => {}),
           callTool: (tool, input) => c.callTool(tool, input, source),
+          // Turns the companion started build flows page by page; an external terminal agent builds them itself.
+          flow: c.flowHooks(source === "agent"),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
       }),

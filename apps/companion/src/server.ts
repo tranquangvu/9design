@@ -11,6 +11,7 @@ import {
   isApiProvider,
   parseDesignSystem,
   STYLE_PRESETS,
+  type Flow,
   type RenderResult,
   type ApiProviderId,
   type CanvasToolName,
@@ -28,11 +29,12 @@ import {
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
 import { componentsHtml } from "./design/components";
+import { nextPage, pagePrompt } from "./flow";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
 import { dslToHtml } from "./html/fromDsl";
 import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
-import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
+import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
 import { API_ADAPTERS, CLI_DRIVERS, Catalog, providerLabel } from "./providers";
@@ -111,6 +113,11 @@ export class Connection {
   /** Latest file/page/selection reported by the plugin. */
   context: PromptContext = { fileName: "", pageName: "", selection: [] };
   private turn: AbortController | null = null;
+  /** The current session's flow, kept in memory while its pages are built and saved with the session. */
+  private flow: Flow | null = null;
+  private flowSessionId: string | null = null;
+  private flowRunning = false;
+  private flowStop = false;
   private pending = new Map<string, PendingCall>();
 
   constructor(
@@ -161,10 +168,27 @@ export class Connection {
         return this.sendProviders();
       case "refresh_providers":
         return this.sendProviders(true);
-      case "prompt":
+      case "prompt": {
         this.context = msg.context;
         this.hub.touch(this);
-        return this.send(await this.prompt(msg.sessionId, msg.text, msg.context, msg.model ?? null));
+        if (this.flowRunning) return this.send({ type: "error", message: "The flow is still being built. Press Stop first." });
+        const end = await this.prompt(msg.sessionId, msg.text, msg.context, msg.model ?? null);
+        this.send(end);
+        // A turn that planned a flow hands over to the page-by-page build.
+        if (this.flow?.status === "building") {
+          if (["end_turn", "max_steps", "max_tokens", "stop_sequence"].includes(end.stopReason)) await this.runFlow(msg.model ?? null);
+          else await this.pauseFlow();
+        }
+        return;
+      }
+      case "continue_flow": {
+        this.context = msg.context;
+        if (this.turn || this.flowRunning) return this.send({ type: "error", message: "A turn is already running." });
+        if (!this.flow) return this.send({ type: "error", message: "This session has no flow to continue." });
+        for (const p of this.flow.pages) if (p.status !== "done") p.status = "pending";
+        this.flow.status = "building";
+        return this.runFlow(msg.model ?? null);
+      }
       case "focus":
         this.context = msg.context;
         return this.hub.touch(this);
@@ -176,6 +200,7 @@ export class Connection {
         return msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error));
       }
       case "abort":
+        if (this.flowRunning) this.flowStop = true;
         this.turn?.abort();
         return this.rejectPending("Aborted by the user", "agent");
       case "list_sessions":
@@ -184,7 +209,14 @@ export class Connection {
         const s = await loadSession(this.projectId, msg.sessionId);
         if (!s) return this.send({ type: "error", message: "Session not found" });
         this.send({ type: "session", session: summary(s) });
-        return this.send({ type: "history", sessionId: s.id, items: s.log });
+        this.send({ type: "history", sessionId: s.id, items: s.log });
+        if (!this.flowRunning) {
+          this.flow = s.flow ?? null;
+          this.flowSessionId = s.id;
+          // A build interrupted by a restart is paused, not running.
+          if (this.flow?.status === "building") this.flow.status = "paused";
+        }
+        return this.sendFlow();
       }
       case "get_workspace":
         return this.sendWorkspace();
@@ -442,6 +474,11 @@ export class Connection {
     let session = sessionId ? await loadSession(this.projectId, sessionId) : null;
     if (!session) session = createSession(this.projectId, displayText);
     this.send({ type: "session", session: summary(session) });
+    if (this.flowSessionId !== session.id) {
+      this.flow = session.flow ?? null;
+      this.flowSessionId = session.id;
+      this.sendFlow();
+    }
 
     const thread = threadFor(session, ref);
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
@@ -469,6 +506,10 @@ export class Connection {
       this.rejectPending("Turn ended", "agent");
       thread.logIndex = session.log.length;
       session.lastModel = ref;
+      if (this.flowSessionId === session.id) {
+        if (this.flow) session.flow = this.flow;
+        else delete session.flow;
+      }
       // Persist before announcing the end so an immediate load_session sees this turn.
       await saveSession(session);
     }
@@ -571,8 +612,99 @@ export class Connection {
     return endWith("command");
   }
 
+  // ---------- flows ----------
+
+  /** Tool hooks for the current session's flow. `auto`: the companion builds the pages itself. */
+  flowHooks(auto: boolean): FlowHooks {
+    return {
+      auto,
+      current: () => this.flow,
+      set: (flow) => {
+        this.flow = flow;
+        this.sendFlow();
+      },
+      rendered: (pageId, frameId) => {
+        const page = this.flow?.pages.find((p) => p.id === pageId);
+        if (!page) return;
+        page.frameId = frameId;
+        page.status = "done";
+        this.sendFlow();
+      },
+    };
+  }
+
+  private sendFlow() {
+    this.send({ type: "flow", flow: this.flow });
+  }
+
+  /** Build the flow's pending pages, one model turn each, then link them as a prototype. */
+  private async runFlow(model: ModelRef | null) {
+    const flow = this.flow;
+    const sessionId = this.flowSessionId;
+    if (!flow || !sessionId) return;
+    this.flowRunning = true;
+    this.flowStop = false;
+    try {
+      for (let page = nextPage(flow); page && flow.status === "building" && !this.flowStop; page = nextPage(flow)) {
+        page.status = "building";
+        this.sendFlow();
+        const index = flow.pages.indexOf(page) + 1;
+        const end = await this.modelTurn(sessionId, `Page ${index}/${flow.pages.length} · ${page.name}`, pagePrompt(flow, page), this.context, DEFAULT_LOCAL_TOOLS, model, false);
+        this.send(end);
+        const stopped = this.flowStop || end.stopReason === "aborted" || end.stopReason === "error" || end.stopReason === "busy";
+        // render_html (inside the turn) marks the page done.
+        const status: string = page.status;
+        if (status !== "done") page.status = stopped ? "pending" : "failed";
+        if (stopped) flow.status = "paused";
+      }
+      if (flow.status === "building") await this.finishFlow(flow);
+    } finally {
+      this.flowRunning = false;
+      this.flowStop = false;
+      await this.saveFlow(sessionId);
+      this.sendFlow();
+    }
+  }
+
+  private async pauseFlow() {
+    if (!this.flow || !this.flowSessionId) return;
+    this.flow.status = "paused";
+    await this.saveFlow(this.flowSessionId);
+    this.sendFlow();
+  }
+
+  private async finishFlow(flow: Flow) {
+    const built = flow.pages.filter((p) => p.status === "done" && p.frameId);
+    const failed = flow.pages.filter((p) => p.status === "failed");
+    flow.status = failed.length ? "paused" : "done";
+    if (built.length) {
+      try {
+        const linked = (await this.callTool(
+          "link_flow",
+          { name: flow.name, pages: built.map((p) => ({ id: p.id, frameId: p.frameId! })), startFrameId: built[0]!.frameId! },
+          "agent",
+        )) as { links: number };
+        flow.linked = linked.links;
+      } catch (err) {
+        this.send({ type: "error", message: `Could not link the prototype: ${errorText(err)}` });
+      }
+    }
+    this.send({
+      type: "notice",
+      text: `Built ${built.length}/${flow.pages.length} pages of "${flow.name}" in the "${flow.section}" section${flow.linked ? `, ${flow.linked} prototype links (press Present to click through)` : ""}.${failed.length ? ` ${failed.length} page(s) failed: press Continue to retry.` : ""}`,
+    });
+  }
+
+  private async saveFlow(sessionId: string) {
+    const session = await loadSession(this.projectId, sessionId);
+    if (!session) return;
+    if (this.flow && this.flowSessionId === sessionId) session.flow = this.flow;
+    await saveSession(session);
+  }
+
   private localContext(): LocalToolContext {
     return {
+      flow: this.flowHooks(true),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),

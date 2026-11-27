@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
+import { createFlow, pagePrompt } from "../src/flow";
 import { normalizeBaseUrl } from "../src/providers";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
@@ -152,5 +153,34 @@ describe("providers", () => {
     expect(args).toContain('developer_instructions="Say \\"hi\\""');
     expect(args.join(" ")).not.toContain("secret"); // the token travels in the environment
     expect(args.slice(-3)).toEqual(["resume", "th-1", "-"]);
+  });
+});
+
+describe("flows: plans", () => {
+  const plan = {
+    name: "Shop",
+    platform: "desktop" as const,
+    summary: "Browse, add to cart, pay.",
+    pages: [
+      { id: "list", name: "Products", purpose: "Browse", content: ["Grid"], links: ["cart"] },
+      { id: "cart", name: "Cart", purpose: "Review", content: ["Items", "Total"], links: [] },
+    ],
+  };
+
+  it("turns a plan into a flow with sizes and a section", () => {
+    const flow = createFlow(plan);
+    expect(flow).toMatchObject({ name: "Shop", width: 1440, section: "Shop · flow", status: "building" });
+    expect(flow.height).toBeUndefined();
+    expect(flow.pages.map((p) => p.status)).toEqual(["pending", "pending"]);
+    expect(createFlow({ ...plan, platform: "mobile" })).toMatchObject({ width: 390, height: 844 });
+    const prompt = pagePrompt(flow, flow.pages[0]!);
+    expect(prompt).toContain("Build page 1/2");
+    expect(prompt).toContain('Leads to: Cart (data-link="cart")');
+    expect(prompt).toContain("This is the first page");
+  });
+
+  it("rejects duplicate pages and links to unknown pages", () => {
+    expect(() => createFlow({ ...plan, pages: [plan.pages[0]!, plan.pages[0]!] })).toThrow(/Duplicate page id/);
+    expect(() => createFlow({ ...plan, pages: [{ ...plan.pages[0]!, links: ["checkout"] }, plan.pages[1]!] })).toThrow(/list → checkout/);
   });
 });

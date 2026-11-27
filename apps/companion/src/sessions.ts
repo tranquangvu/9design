@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { isApiProvider, type HistoryItem, type ModelRef, type ProviderId, type SessionSummary } from "@9design/shared";
+import { isApiProvider, type HistoryItem, type ModelRef, type ProviderId, type SessionSummary, type Flow } from "@9design/shared";
 import { HOME } from "./config";
 
 /**
@@ -35,6 +35,8 @@ export interface Session extends SessionSummary {
   log: HistoryItem[];
   threads: Record<string, Thread>;
   version: 2;
+  /** A multi-page flow planned in this session, with per-page progress. */
+  flow?: Flow;
 }
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
