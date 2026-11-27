@@ -80,5 +80,17 @@ button.icon { padding: 0 8px; line-height: 20px; }
 .command button { align-self: flex-end; }
 .steps { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 6px; }
 .steps li.done { color: var(--figma-color-text-secondary, #888); text-decoration: line-through; }
-.engines { display: flex; flex-direction: column; gap: 4px; }
-.engines label { cursor: pointer; align-items: center; }
+.models { display: flex; flex-direction: column; gap: 8px; }
+.models h4 { margin: 8px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--figma-color-text-secondary, #888); }
+.models > button { align-self: flex-start; }
+.provider { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.provider.ready { border-color: var(--figma-color-border-success, #14ae5c); }
+.provider .row { align-items: center; }
+.key-form { display: flex; flex-direction: column; gap: 4px; }
+.key-form button { align-self: flex-end; }
+.composer-bar { display: flex; gap: 6px; align-items: center; }
+.composer-bar > button { margin-left: auto; }
+.model-picker { max-width: 220px; font-size: 11px; }
+.model-custom { display: flex; gap: 4px; align-items: center; }
+.model-custom input { width: 180px; font-size: 11px; }
+.model-tag { font-size: 10px; color: var(--figma-color-text-secondary, #888); margin-bottom: 2px; }

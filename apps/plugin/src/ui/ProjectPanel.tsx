@@ -7,13 +7,11 @@ export function ProjectPanel({
   workspace,
   send,
   onClose,
-  engine,
   terminalCommand,
 }: {
   workspace: Workspace | null;
   send: (msg: ClientMessage) => void;
   onClose: () => void;
-  engine: ComponentChildren;
   terminalCommand: ComponentChildren;
 }) {
   useEffect(() => send({ type: "get_workspace" }), []);
@@ -28,10 +26,6 @@ export function ProjectPanel({
         </button>
       </header>
       <div class="panel-body">
-        <section>
-          <h3>Who answers chats</h3>
-          {engine}
-        </section>
         <Doc
           title="Project brief"
           hint={`PROJECT.md: what this file is about. Shared by every session of this project. Tip: run /init to draft it.`}

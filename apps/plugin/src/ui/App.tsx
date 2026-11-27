@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import {
   TOOL_INPUTS,
   type AssetMap,
-  type ClaudeCodeStatus,
   type ClientMessage,
-  type Engine,
+  type ModelRef,
+  type ProviderInfo,
   type PromptContext,
   type ServerMessage,
   type SessionSummary,
@@ -15,12 +16,13 @@ import {
 import type { MainToUi, UiToMain } from "../messages";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { ProjectPanel } from "./ProjectPanel";
-import { ClaudeCodeSetup, CopyCommand, EngineChooser } from "./ClaudeCode";
-import { ApiKeyForm, Pairing, WaitingForCompanion } from "./Setup";
+import { CopyCommand } from "./ClaudeCode";
+import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
+import { Pairing, WaitingForCompanion } from "./Setup";
 
 type ChatItem =
   | { kind: "user"; text: string }
-  | { kind: "assistant"; text: string }
+  | { kind: "assistant"; text: string; model?: string }
   | { kind: "tool"; callId: string; name: string; detail: string; state: "running" | "ok" | "error" }
   | { kind: "error" | "info"; text: string };
 
@@ -41,8 +43,9 @@ export function App() {
   const [context, setContext] = useState<PromptContext>({ fileName: "", pageName: "", selection: [] });
   const [status, setStatus] = useState<ConnStatus>("offline");
   const [connectKey, setConnectKey] = useState(0);
-  const [hasApiKey, setHasApiKey] = useState(false);
-  const [model, setModel] = useState("");
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  /** Model for the next prompt. Changing it also saves it as the default. */
+  const [model, setModel] = useState<ModelRef | null>(null);
   const [session, setSession] = useState<SessionSummary | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [items, setItems] = useState<ChatItem[]>([]);
@@ -52,10 +55,8 @@ export function App() {
   const [toast, setToast] = useState("");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [showProject, setShowProject] = useState(false);
+  const [showModels, setShowModels] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
-  /** Who answers chats here: the built-in agent (API key) or the user's own Claude Code (their Claude plan). */
-  const [engine, setEngine] = useState<Engine>("api");
-  const [claudeCode, setClaudeCode] = useState<ClaudeCodeStatus>({ installed: false, loggedIn: false });
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -113,25 +114,24 @@ export function App() {
   handler.current = (msg: ServerMessage) => {
     switch (msg.type) {
       case "hello_ok":
-        setHasApiKey(msg.hasApiKey);
-        setModel(msg.model);
+        setProviders(msg.providers);
+        setModel(msg.defaultModel);
         setMcpUrl(msg.mcpUrl);
-        setEngine(msg.engine);
-        setClaudeCode(msg.claudeCode);
         send({ type: "focus", context });
         send({ type: "list_sessions" });
         break;
-      case "engine":
-        setEngine(msg.engine);
-        setClaudeCode(msg.claudeCode);
+      case "providers":
+        setProviders(msg.providers);
+        // Keep the current choice while its provider is still usable.
+        setModel((cur) => (cur && msg.providers.some((p) => p.id === cur.provider && p.ready) ? cur : msg.defaultModel));
+        setNotice("");
         break;
       case "auth_error":
         setNotice(msg.message);
         break;
       case "api_key_saved":
-        setHasApiKey(true);
         setNotice("");
-        setToast(msg.storage === "keychain" ? "API key saved to the OS keychain" : "API key saved to ~/.9design/config.json");
+        setToast(msg.storage === "keychain" ? "Key saved to the OS keychain" : "Saved to ~/.9design/config.json");
         break;
       case "session":
         setSession(msg.session);
@@ -143,7 +143,11 @@ export function App() {
       case "history":
         setItems(
           msg.items.map((h): ChatItem =>
-            h.role === "tool" ? { kind: "tool", callId: "", name: h.name, detail: "", state: "ok" } : { kind: h.role, text: h.text },
+            h.role === "tool"
+              ? { kind: "tool", callId: "", name: h.name, detail: "", state: "ok" }
+              : h.role === "assistant"
+                ? { kind: "assistant", text: h.text, ...(h.model ? { model: h.model } : {}) }
+                : { kind: "user", text: h.text },
           ),
         );
         break;
@@ -151,7 +155,7 @@ export function App() {
         setItems((prev) => {
           const last = prev[prev.length - 1];
           if (last?.kind === "assistant") return [...prev.slice(0, -1), { ...last, text: last.text + msg.text }];
-          return [...prev, { kind: "assistant", text: msg.text }];
+          return [...prev, { kind: "assistant", text: msg.text, model: modelLabel(providers, model) }];
         });
         break;
       case "tool_call":
@@ -173,7 +177,7 @@ export function App() {
         setToast(msg.text);
         break;
       case "error":
-        if (needsApiKey) setNotice(msg.message);
+        if (needsSetup || showModels) setNotice(msg.message);
         else push({ kind: "error", text: msg.message });
         break;
     }
@@ -218,12 +222,14 @@ export function App() {
     push({ kind: "user", text });
     setBusy(true);
     setUsage(null);
-    send({ type: "prompt", sessionId: session?.id ?? null, text, context });
+    send({ type: "prompt", sessionId: session?.id ?? null, text, context, model });
   }
 
-  const claudeReady = claudeCode.installed && claudeCode.loggedIn;
-  const needsApiKey = engine === "api" && !hasApiKey;
-  const chooseEngine = (e: Engine) => send({ type: "set_engine", engine: e });
+  const needsSetup = providers.length > 0 && !providers.some((p) => p.ready);
+  const chooseModel = (ref: ModelRef) => {
+    setModel(ref);
+    send({ type: "set_default_model", model: ref });
+  };
 
   // ----- screens -----
   if (!ready) return <div class="center muted">Loading…</div>;
@@ -231,19 +237,31 @@ export function App() {
     return <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={savePairToken} />;
   }
   if (status !== "authed") return <WaitingForCompanion onReset={() => setToken("")} />;
-  if (needsApiKey) {
+  if (needsSetup) {
     return (
-      <ApiKeyForm
-        error={notice}
-        claudeCode={claudeCode}
-        onSubmit={(key) => send({ type: "set_api_key", key })}
-        onUseClaudeCode={() => chooseEngine("claude-code")}
-      />
+      <div class="panel">
+        <header>
+          <strong class="grow">Connect a model</strong>
+        </header>
+        <div class="panel-body">
+          <ModelsPanel providers={providers} send={send} error={notice} />
+        </div>
+      </div>
     );
   }
-  if (engine === "claude-code" && !claudeReady) {
+  if (showModels) {
     return (
-      <ClaudeCodeSetup status={claudeCode} onCheck={() => send({ type: "check_claude_code" })} onUseApiKey={() => chooseEngine("api")} />
+      <div class="panel">
+        <header>
+          <strong class="grow">Models</strong>
+          <button class="ghost" onClick={() => setShowModels(false)}>
+            Done
+          </button>
+        </header>
+        <div class="panel-body">
+          <ModelsPanel providers={providers} send={send} error={notice} />
+        </div>
+      </div>
     );
   }
   if (showProject) {
@@ -252,17 +270,16 @@ export function App() {
         workspace={workspace}
         send={send}
         onClose={() => setShowProject(false)}
-        engine={<EngineChooser engine={engine} status={claudeCode} hasApiKey={hasApiKey} onChange={chooseEngine} />}
         terminalCommand={mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null}
       />
     );
   }
-  const engineLabel = engine === "claude-code" ? `Claude Code${claudeCode.plan ? ` · ${claudeCode.plan}` : ""}` : model;
+  const currentLabel = modelLabel(providers, model);
 
   return (
     <div class="app">
       <header>
-        <span class="dot" title={`Connected · ${engineLabel}`} />
+        <span class="dot" title={`Connected · ${currentLabel}`} />
         <select
           value={session?.id ?? ""}
           onChange={(e) => {
@@ -279,6 +296,9 @@ export function App() {
         </select>
         <button class="ghost" onClick={newSession} disabled={busy} title="New session">
           +
+        </button>
+        <button class="ghost" onClick={() => setShowModels(true)} title="API keys and signed-in CLIs">
+          Models
         </button>
         <button class="ghost" onClick={() => setShowProject(true)} title="Project brief, memory and skills">
           Project
@@ -297,7 +317,7 @@ export function App() {
             New project? Run <code>/init</code> so the agent learns your file.
             <br />
             <br />
-            <span class="small">Running on {engineLabel}</span>
+            <span class="small">Pick the model for each prompt below the input. Different models are good at different things; switching keeps the conversation.</span>
           </div>
         )}
         {items.map((it) =>
@@ -306,7 +326,10 @@ export function App() {
               {it.state === "running" ? "…" : it.state === "ok" ? "✓" : "✗"} {it.name} {it.detail}
             </div>
           ) : (
-            <div class={`msg ${it.kind}`}>{it.text}</div>
+            <div class={`msg ${it.kind}`}>
+              {it.kind === "assistant" && it.model && <div class="model-tag">{it.model}</div>}
+              {it.text}
+            </div>
           ),
         )}
         {busy && <div class="muted thinking">Working…</div>}
@@ -318,7 +341,13 @@ export function App() {
       </div>
 
       {toast && <div class="toast">{toast}</div>}
-      <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => send({ type: "abort" })} />
+      <Composer
+        busy={busy}
+        context={context}
+        onSend={sendPrompt}
+        onStop={() => send({ type: "abort" })}
+        picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={busy} />}
+      />
     </div>
   );
 }
@@ -336,11 +365,13 @@ function Composer({
   context,
   onSend,
   onStop,
+  picker,
 }: {
   busy: boolean;
   context: PromptContext;
   onSend: (text: string) => void;
   onStop: () => void;
+  picker: ComponentChildren;
 }) {
   const [text, setText] = useState("");
   const submit = () => {
@@ -374,15 +405,18 @@ function Composer({
         }}
         rows={3}
       />
-      {busy ? (
-        <button class="danger" onClick={onStop}>
-          Stop
-        </button>
-      ) : (
-        <button onClick={submit} disabled={!text.trim()}>
-          Send
-        </button>
-      )}
+      <div class="composer-bar">
+        {picker}
+        {busy ? (
+          <button class="danger" onClick={onStop}>
+            Stop
+          </button>
+        ) : (
+          <button onClick={submit} disabled={!text.trim()}>
+            Send
+          </button>
+        )}
+      </div>
     </footer>
   );
 }
