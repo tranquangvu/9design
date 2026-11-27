@@ -114,12 +114,8 @@ function addUsage(usage: Usage, message: BetaMessage) {
   usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
 }
 
-export const ANTHROPIC_MODELS = [
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "best quality" },
-  { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "fast, strong" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "fastest, cheapest" },
-];
+export { ANTHROPIC_MODELS, CLAUDE_ALIASES, claudeModelLabel } from "./claudeModels";
+import { ANTHROPIC_MODELS } from "./claudeModels";
 
 export async function verifyAnthropicKey(apiKey: string, model: string, baseUrl?: string): Promise<void> {
   const client = new Anthropic({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });

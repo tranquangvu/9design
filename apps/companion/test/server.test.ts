@@ -837,11 +837,11 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     p.send({ type: "load_session", sessionId: session.id });
     const history = (await p.next("history")).items;
     expect(history.filter((i) => i.role === "assistant").map((i) => (i as { model?: string }).model)).toEqual([
-      "claude-sonnet-5-5",
+      "Sonnet 5.5",
       "gpt-test-2",
       "gemini-test-pro",
       "llama-local",
-      "claude-sonnet-5-5",
+      "Sonnet 5.5",
     ]);
 
     // Default model persists; removing a key makes the provider unavailable again.
@@ -961,7 +961,7 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
       { role: "tool", name: "render" },
       { role: "assistant", text: "Done: made a card.", model: "Claude Code" },
       { role: "user", text: "Make it blue" },
-      { role: "assistant", text: "Done: made a card.", model: "sonnet" },
+      { role: "assistant", text: "Done: made a card.", model: "Sonnet 5.5" },
       { role: "user", text: "DRAW it for mobile" },
       { role: "tool", name: "render" },
       { role: "assistant", text: "Codex made it.", model: "Codex" },

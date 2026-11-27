@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { writePrivate } from "../config";
+import { ANTHROPIC_MODELS } from "../providers/claudeModels";
 import { zeroUsage } from "../tools";
 import {
   DEFAULT_MODEL,
@@ -136,10 +137,8 @@ export const claudeCode: CliDriver = {
   loginHint: LOGIN_HINT,
   models: [
     DEFAULT_MODEL,
-    { id: "opus", label: "Opus", note: "best quality" },
-    { id: "fable", label: "Fable" },
-    { id: "sonnet", label: "Sonnet", note: "fast, strong" },
-    { id: "haiku", label: "Haiku", note: "fastest" },
+    // Full ids, so the picker and the chat name the exact model (Claude Code also accepts its aliases).
+    ...ANTHROPIC_MODELS,
   ],
   probe,
   run,

@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_PORT, PHOTO_PROVIDERS, type ApiProviderId, type ModelRef, type PhotoProvider } from "@9design/shared";
+import { CLAUDE_ALIASES } from "./providers/claudeModels";
 import { deleteKeychain, readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
@@ -55,12 +56,21 @@ export async function loadConfig(): Promise<Config> {
     token: stored.token ?? randomBytes(16).toString("base64url"),
   };
   if (process.env.NINEDESIGN_PORT) config.port = Number(process.env.NINEDESIGN_PORT);
-  const migrated = migrateEngine(config);
+  const migrated = migrateEngine(config) || migrateClaudeAlias(config);
   if (!stored.token || migrated) await saveConfig(config);
   return config;
 }
 
 /** v0.4 "engine" setting → defaultModel. */
+/** Claude Code models were saved as aliases ("opus") before the picker named exact models. */
+function migrateClaudeAlias(config: Config): boolean {
+  const ref = config.defaultModel;
+  const full = ref?.provider === "claude-code" ? CLAUDE_ALIASES[ref.model] : undefined;
+  if (!ref || !full) return false;
+  config.defaultModel = { ...ref, model: full };
+  return true;
+}
+
 function migrateEngine(config: Config): boolean {
   if (!config.engine) return false;
   if (!config.defaultModel) {

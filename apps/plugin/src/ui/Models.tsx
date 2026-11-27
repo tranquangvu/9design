@@ -311,5 +311,6 @@ export function modelLabel(providers: ProviderInfo[], ref: ModelRef | null | und
   const p = providers.find((x) => x.id === ref.provider);
   const m = p?.models.find((x) => x.id === ref.model);
   if (ref.model === "default") return p?.label ?? ref.provider;
-  return m ? m.label : ref.model;
+  // Older sessions may name a Claude Code alias ("opus").
+  return m ? m.label : (p?.models.find((x) => x.id.startsWith(`claude-${ref.model}-`))?.label ?? ref.model);
 }

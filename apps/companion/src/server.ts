@@ -41,6 +41,7 @@ import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalT
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
 import { API_ADAPTERS, CLI_DRIVERS, Catalog, providerLabel } from "./providers";
+import { claudeModelLabel } from "./providers/claudeModels";
 import type { TurnResult } from "./providers/types";
 import {
   createSession,
@@ -1045,7 +1046,9 @@ export class Connection {
 
 const clipDoc = (text: string) => (text.trim() ? text.trim().slice(0, MAX_DOC_CHARS) + "\n" : "");
 
-const modelLabel = (ref: ModelRef) => (ref.model === "default" ? providerLabel(ref.provider) : `${ref.model}`);
+/** Chat label of the model that answered: "Opus 5.5" for Claude models, else the model id. */
+const modelLabel = (ref: ModelRef) =>
+  ref.model === "default" ? providerLabel(ref.provider) : ((ref.provider === "anthropic" || ref.provider === "claude-code" ? claudeModelLabel(ref.model) : undefined) ?? ref.model);
 
 /** Writes the assistant side of a turn into the session log as it streams. */
 class Recorder {
