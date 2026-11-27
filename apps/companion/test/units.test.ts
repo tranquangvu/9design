@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { transcriptText } from "../src/agent";
+import { codexArgs } from "../src/cli/codex";
+import { normalizeBaseUrl } from "../src/providers";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
 import { formatUserMessage } from "../src/prompt";
-import { createSession, listSessions, loadSession, saveSession, toHistory } from "../src/sessions";
+import { createSession, listSessions, loadSession, migrate, saveSession, threadFor, threadRecap, toHistory } from "../src/sessions";
 import { loadSkills, parseSkill } from "../src/skills";
 
 describe("assets: SSRF guard", () => {
@@ -81,14 +82,33 @@ describe("sessions", () => {
   it("saves, lists and loads sessions per project", async () => {
     const s = createSession("proj-sess", "  A   pricing page  ");
     expect(s.title).toBe("A pricing page");
-    s.messages.push({ role: "user", content: formatUserMessage("hi", { fileName: "F", pageName: "P", selection: [] }) });
+    s.log.push({ role: "user", text: "hi" });
     await saveSession(s);
     expect((await listSessions("proj-sess")).map((x) => x.id)).toEqual([s.id]);
-    expect((await loadSession("proj-sess", s.id))?.messages).toHaveLength(1);
+    expect((await loadSession("proj-sess", s.id))?.log).toHaveLength(1);
     expect(await loadSession("proj-sess", "../../etc/passwd")).toBeNull();
   });
 
-  it("strips the context block from history and summarizes tools in transcripts", () => {
+  it("keeps one thread per API model and per CLI, and recaps turns a thread missed", () => {
+    const s = createSession("proj-threads", "x");
+    const opus = threadFor(s, { provider: "anthropic", model: "claude-opus-5-5" });
+    expect(threadFor(s, { provider: "anthropic", model: "claude-opus-5-5" })).toBe(opus);
+    expect(threadFor(s, { provider: "openai", model: "gpt-x" })).not.toBe(opus);
+    const cc = threadFor(s, { provider: "claude-code", model: "opus" });
+    expect(threadFor(s, { provider: "claude-code", model: "sonnet" })).toBe(cc); // a CLI switches models inside its session
+    expect(cc.model).toBe("sonnet");
+
+    s.log.push({ role: "user", text: "Make a card" }, { role: "assistant", text: "Done.", model: "Opus" }, { role: "tool", name: "render" });
+    opus.logIndex = s.log.length;
+    expect(threadRecap(s, opus)).toBe("");
+    const recap = threadRecap(s, cc);
+    expect(recap).toContain("<conversation_so_far>");
+    expect(recap).toContain("User: Make a card");
+    expect(recap).toContain("Assistant (Opus): Done.");
+    expect(recap).toContain("[tool: render]");
+  });
+
+  it("migrates v0.3 Anthropic sessions and v0.4 Claude Code sessions", () => {
     const messages = [
       { role: "user" as const, content: formatUserMessage("Make a card", { fileName: "F", pageName: "P", selection: [] }) },
       {
@@ -98,15 +118,39 @@ describe("sessions", () => {
           { type: "tool_use" as const, id: "t1", name: "render", input: { nodes: [] } },
         ],
       },
-      { role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: "t1", content: "{\"rootId\":\"1:2\"}" }] },
+      { role: "user" as const, content: [{ type: "tool_result" as const, tool_use_id: "t1", content: "{}" }] },
     ];
     expect(toHistory(messages)).toEqual([
       { role: "user", text: "Make a card" },
       { role: "assistant", text: "Sure." },
       { role: "tool", name: "render" },
     ]);
-    const text = transcriptText(messages);
-    expect(text).toContain("TOOL CALL render");
-    expect(text).toContain("TOOL RESULT: {\"rootId\":\"1:2\"}");
+    const base = { id: "s1", projectId: "p", title: "t", createdAt: "", updatedAt: "" };
+    const api = migrate({ ...base, messages } as never);
+    expect(api.log).toHaveLength(3);
+    expect(api.threads["anthropic:claude-opus-5-5"]).toMatchObject({ messages, logIndex: 3 });
+
+    const cc = migrate({ ...base, engine: "claude-code", history: [{ role: "user", text: "hi" }], claudeStarted: true } as never);
+    expect(cc.threads["claude-code"]).toMatchObject({ cliSessionId: "s1", logIndex: 1 });
+  });
+});
+
+describe("providers", () => {
+  it("accepts https endpoints and http only on localhost", () => {
+    expect(normalizeBaseUrl("https://openrouter.ai/api/v1/")).toBe("https://openrouter.ai/api/v1");
+    expect(normalizeBaseUrl("http://localhost:11434/v1")).toBe("http://localhost:11434/v1");
+    expect(() => normalizeBaseUrl("http://example.com/v1")).toThrow(/https/);
+    expect(() => normalizeBaseUrl("https://user:pw@example.com")).toThrow(/credentials/);
+    expect(() => normalizeBaseUrl("ftp://x")).toThrow();
+  });
+
+  it("runs Codex without shell, web or user config, with only our pre-approved MCP server", () => {
+    const args = codexArgs({ systemPrompt: 'Say "hi"', mcp: { url: "http://127.0.0.1:1/mcp", token: "secret" }, model: "gpt-x", resumeId: "th-1" });
+    expect(args.slice(0, 2)).toEqual(["exec", "--json"]);
+    expect(args).toEqual(expect.arrayContaining(["--ignore-user-config", "--sandbox", "read-only", 'approval_policy="never"', "features.shell_tool=false", 'web_search="disabled"']));
+    expect(args).toContain('mcp_servers.ninedesign.default_tools_approval_mode="approve"');
+    expect(args).toContain('developer_instructions="Say \\"hi\\""');
+    expect(args.join(" ")).not.toContain("secret"); // the token travels in the environment
+    expect(args.slice(-3)).toEqual(["resume", "th-1", "-"]);
   });
 });

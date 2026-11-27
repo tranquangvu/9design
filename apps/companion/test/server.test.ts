@@ -8,11 +8,12 @@ import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
-import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "@9design/shared";
+import { PROTOCOL_VERSION, type ClientMessage, type ModelRef, type ServerMessage } from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
 import { readMemory } from "../src/memory";
 import { startServer } from "../src/server";
 import { startMockAnthropic, type MockAnthropic } from "./mockAnthropic";
+import { startMockGemini, startMockOpenAI, type MockProvider } from "./mockProviders";
 
 /** End-to-end: fake plugin (WebSocket client) ⇄ companion ⇄ scripted Anthropic API. */
 
@@ -98,8 +99,8 @@ class FakePlugin {
     this.send({ type: "hello", token: config.token, projectId, protocol: PROTOCOL_VERSION });
     return this.next("hello_ok");
   }
-  prompt(text: string, sessionId: string | null = null) {
-    this.send({ type: "prompt", sessionId, text, context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+  prompt(text: string, sessionId: string | null = null, model: ModelRef | null = null) {
+    this.send({ type: "prompt", sessionId, text, model, context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
   }
   close() {
     this.ws.close();
@@ -126,7 +127,14 @@ describe("pairing", () => {
 
   it("accepts the right token", async () => {
     const p = new FakePlugin();
-    expect(await p.pair()).toMatchObject({ hasApiKey: true, protocol: PROTOCOL_VERSION, mcpUrl: expect.stringMatching(/^http:\/\/localhost:\d+\/mcp$/) });
+    const hello = await p.pair();
+    expect(hello).toMatchObject({
+      protocol: PROTOCOL_VERSION,
+      mcpUrl: expect.stringMatching(/^http:\/\/localhost:\d+\/mcp$/),
+      defaultModel: { provider: "anthropic", model: "claude-opus-5-5" },
+    });
+    expect(hello.providers.find((x) => x.id === "anthropic")).toMatchObject({ ready: true, status: "Key saved" });
+    expect(hello.providers.find((x) => x.id === "openai")).toMatchObject({ ready: false });
     p.close();
   });
 });
@@ -249,20 +257,29 @@ describe("commands and workspace", () => {
     p.close();
   });
 
-  it("/compact summarizes into a new session", async () => {
+  it("/compact carries the conversation into a new session without a model call", async () => {
     const p = new FakePlugin();
     await p.pair("proj-compact");
     api.script({ blocks: [{ type: "text", text: "Made a hero section." }] });
     p.prompt("hero section");
     const first = (await p.next("session")).session;
     await p.next("turn_end");
+    const calls = api.requests.length;
 
-    api.script({ blocks: [{ type: "text", text: "Goal: landing page. Done: hero." }] });
     p.prompt("/compact", first.id);
+    expect((await p.next("turn_end")).stopReason).toBe("command");
+    expect(api.requests.length).toBe(calls);
     const next = (await p.next("session")).session;
     expect(next.id).not.toBe(first.id);
-    expect((await p.next("history")).items[0]!.text).toContain("Goal: landing page");
-    expect(api.requests.at(-1)!.tools).toBeUndefined();
+    expect((await p.next("history")).items.map((i) => (i as { text: string }).text)).toEqual(["hero section", "Made a hero section."]);
+
+    // The first prompt of the new session gets the carried-over conversation as a recap.
+    api.script({ blocks: [{ type: "text", text: "Next." }] });
+    p.prompt("add a footer", next.id);
+    await p.next("turn_end");
+    const sent = api.requests.at(-1)!.messages[0].content as string;
+    expect(sent).toContain("<conversation_so_far>");
+    expect(sent).toContain("User: hero section");
     p.close();
   });
 
@@ -354,44 +371,171 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
   });
 });
 
-describe("claude-code engine (the user's own Claude Code, run headless)", () => {
+describe("switching models within a session (Anthropic → OpenAI → Gemini → OpenAI-compatible)", () => {
+  let openai: MockProvider;
+  let gemini: MockProvider;
+  let compatible: MockProvider;
+  beforeAll(async () => {
+    openai = await startMockOpenAI();
+    gemini = await startMockGemini();
+    compatible = await startMockOpenAI(["llama-local", "qwen-local"]);
+    process.env.OPENAI_BASE_URL = openai.url;
+    process.env.NINEDESIGN_GEMINI_BASE_URL = gemini.url;
+  });
+  afterAll(async () => {
+    await Promise.all([openai.close(), gemini.close(), compatible.close()]);
+    delete process.env.OPENAI_BASE_URL;
+    delete process.env.NINEDESIGN_GEMINI_BASE_URL;
+  });
+
+  it("verifies and stores keys, lists models and routes each prompt to the chosen model", async () => {
+    const shots: string[] = [];
+    const p = new FakePlugin("null", (name) => {
+      shots.push(name);
+      return name === "screenshot" ? { kind: "image", mediaType: "image/png", base64: "iVBORw0KGgo=", width: 10, height: 10 } : { rootId: "5:5" };
+    });
+    await p.pair("proj-multi");
+
+    // Keys: a wrong one is rejected, a good one is verified by listing models and saved.
+    p.send({ type: "set_api_key", provider: "openai", key: "sk-wrong" });
+    expect((await p.next("error")).message).toMatch(/rejected by OpenAI API/);
+    p.send({ type: "set_api_key", provider: "openai", key: "sk-openai-test" });
+    expect(await p.next("api_key_saved")).toMatchObject({ provider: "openai", storage: "file" });
+    let providers = (await p.next("providers")).providers;
+    expect(providers.find((x) => x.id === "openai")).toMatchObject({ ready: true, models: [{ id: "gpt-test-2" }, { id: "gpt-test-1" }] });
+    p.send({ type: "set_api_key", provider: "gemini", key: "gemini-test-key" });
+    await p.next("api_key_saved");
+    providers = (await p.next("providers")).providers;
+    expect(providers.find((x) => x.id === "gemini")!.models.map((m) => m.id)).toEqual(["gemini-test-pro"]);
+    p.send({ type: "set_api_key", provider: "compatible", key: "sk-openai-test", baseUrl: `${compatible.url}/` });
+    await p.next("api_key_saved");
+    providers = (await p.next("providers")).providers;
+    expect(providers.find((x) => x.id === "compatible")).toMatchObject({ ready: true, baseUrl: compatible.url, models: [{ id: "qwen-local" }, { id: "llama-local" }] });
+
+    // 1) Claude
+    api.script({ blocks: [{ type: "text", text: "Claude drew a hero." }] });
+    p.prompt("Design a hero", null, { provider: "anthropic", model: "claude-sonnet-5-5" });
+    const { session } = await p.next("session");
+    expect((await p.next("turn_end")).model).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
+    expect(api.requests.at(-1)!.model).toBe("claude-sonnet-5-5");
+
+    // 2) OpenAI: tool call, then text. Gets the system prompt, tools and a recap of the Claude turn.
+    openai.script({ tool: { name: "render", args: { nodes: [{ id: "root", type: "frame", width: 390 }] } } }, { text: "GPT added a card." });
+    p.prompt("Add a card", session.id, { provider: "openai", model: "gpt-test-2" });
+    const end = await p.next("turn_end");
+    expect(end).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 60, cacheReadTokens: 40, outputTokens: 14 } });
+    const [o1, o2] = openai.requests.slice(-2);
+    expect(o1!.model).toBe("gpt-test-2");
+    expect(o1!.reasoning_effort).toBe("high");
+    expect(o1!.messages[0]).toMatchObject({ role: "system", content: expect.stringContaining("You are 9design") });
+    expect(o1!.messages[1].content).toContain("User: Design a hero");
+    expect(o1!.messages[1].content).toContain("Claude drew a hero.");
+    expect(o1!.tools.map((t: any) => t.function.name)).toContain("render");
+    expect(o2!.messages.map((m: any) => m.role)).toEqual(["system", "user", "assistant", "tool"]);
+    expect(o2!.messages[3].content).toContain("5:5");
+
+    // 3) Gemini: screenshot comes back as a multimodal function response; the thought signature is preserved.
+    gemini.script({ tool: { name: "screenshot", args: {} } }, { text: "Gemini reviewed it." });
+    p.prompt("Check it", session.id, { provider: "gemini", model: "gemini-test-pro" });
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    const [g1, g2] = gemini.requests.slice(-2);
+    expect(g1!.url).toContain("/models/gemini-test-pro:streamGenerateContent");
+    expect(g1!.systemInstruction.parts[0].text).toContain("You are 9design");
+    expect(g1!.contents[0].parts[0].text).toContain("GPT added a card.");
+    expect(g2!.contents[1].parts[0]).toMatchObject({ functionCall: { name: "screenshot" }, thoughtSignature: "sig-123" });
+    expect(g2!.contents[2].parts[0].functionResponse).toMatchObject({ name: "screenshot", parts: [{ inlineData: { mimeType: "image/png" } }] });
+    expect(shots).toEqual(["render", "screenshot"]);
+
+    // 4) OpenAI-compatible endpoint: no reasoning_effort.
+    compatible.script({ text: "Local model says hi." });
+    p.prompt("Hello", session.id, { provider: "compatible", model: "llama-local" });
+    await p.next("turn_end");
+    expect(compatible.requests.at(-1)).toMatchObject({ model: "llama-local" });
+    expect(compatible.requests.at(-1)!.reasoning_effort).toBeUndefined();
+
+    // 5) Back to the same Claude model: its own transcript continues, with only the missed turns recapped.
+    api.script({ blocks: [{ type: "text", text: "Claude again." }] });
+    p.prompt("Final polish", session.id, { provider: "anthropic", model: "claude-sonnet-5-5" });
+    await p.next("turn_end");
+    const back = api.requests.at(-1)!.messages;
+    expect(back.map((m: any) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(back[2].content).toContain("GPT added a card.");
+    expect(back[2].content).not.toContain("User: Design a hero");
+
+    p.send({ type: "load_session", sessionId: session.id });
+    const history = (await p.next("history")).items;
+    expect(history.filter((i) => i.role === "assistant").map((i) => (i as { model?: string }).model)).toEqual([
+      "claude-sonnet-5-5",
+      "gpt-test-2",
+      "gemini-test-pro",
+      "llama-local",
+      "claude-sonnet-5-5",
+    ]);
+
+    // Default model persists; removing a key makes the provider unavailable again.
+    p.send({ type: "set_default_model", model: { provider: "gemini", model: "gemini-test-pro" } });
+    expect((await p.next("providers")).defaultModel).toEqual({ provider: "gemini", model: "gemini-test-pro" });
+    p.send({ type: "remove_api_key", provider: "gemini" });
+    const after = await p.next("providers");
+    expect(after.providers.find((x) => x.id === "gemini")!.ready).toBe(false);
+    expect(after.defaultModel?.provider).not.toBe("gemini");
+    p.close();
+  });
+
+  it("explains when the chosen provider is not set up", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-multi-2");
+    p.prompt("hi", null, { provider: "codex", model: "default" });
+    expect((await p.next("error")).message).toMatch(/Codex is not installed/);
+    p.close();
+  });
+});
+
+describe("CLI providers (the user's own Claude Code / Codex, run headless)", () => {
   let server: Server;
   let wsUrl: string;
   let logFile: string;
-  const saved = { bin: process.env.NINEDESIGN_CLAUDE_BIN, log: process.env.FAKE_CLAUDE_LOG };
+  let codexLog: string;
+  const CC: ModelRef = { provider: "claude-code", model: "default" };
+  const saved = { ...process.env };
 
   beforeAll(async () => {
     process.env.NINEDESIGN_CLAUDE_BIN = fileURLToPath(new URL("./fakeClaude.mjs", import.meta.url));
-    logFile = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "runs.jsonl");
+    process.env.NINEDESIGN_CODEX_BIN = fileURLToPath(new URL("./fakeCodex.mjs", import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), "fake-cli-"));
+    logFile = join(dir, "claude.jsonl");
+    codexLog = join(dir, "codex.jsonl");
     process.env.FAKE_CLAUDE_LOG = logFile;
+    process.env.FAKE_CODEX_LOG = codexLog;
     server = await listen(config);
     wsUrl = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterAll(() => {
     server.close();
-    process.env.NINEDESIGN_CLAUDE_BIN = saved.bin;
-    process.env.FAKE_CLAUDE_LOG = saved.log;
-    delete process.env.FAKE_CLAUDE_LOGGED_OUT;
+    for (const k of ["NINEDESIGN_CLAUDE_BIN", "NINEDESIGN_CODEX_BIN", "FAKE_CLAUDE_LOG", "FAKE_CODEX_LOG", "FAKE_CLAUDE_LOGGED_OUT"]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
   });
 
-  const runs = (): { args: string[]; prompt: string; cwd: string; system: string | null; mcp: any }[] =>
-    existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  const runs = (file = logFile): any[] => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 
   async function plugin(onTool?: (name: string, input: any, source: string) => unknown) {
     const p = new FakePlugin("null", onTool, wsUrl);
     await p.pair("proj-cc");
-    p.send({ type: "set_engine", engine: "claude-code" });
-    const engine = await p.next("engine");
-    expect(engine).toMatchObject({ engine: "claude-code", claudeCode: { installed: true, loggedIn: true, version: "9.9.9", plan: "max" } });
+    p.send({ type: "refresh_providers" });
+    const { providers } = await p.next("providers");
+    expect(providers.find((x) => x.id === "claude-code")).toMatchObject({ ready: true, cli: { installed: true, loggedIn: true, version: "9.9.9", plan: "max" } });
+    expect(providers.find((x) => x.id === "codex")).toMatchObject({ ready: true, cli: { authMethod: "chatgpt" } });
     // Account details from `claude auth status` never leave the companion.
-    expect(JSON.stringify(engine)).not.toMatch(/someone@example\.com|org-1/);
+    expect(JSON.stringify(providers)).not.toMatch(/someone@example\.com|org-1/);
     return p;
   }
 
   it("runs a turn through Claude Code, which draws via a turn-scoped MCP token", async () => {
     const calls: string[] = [];
     const p = await plugin((name, _i, source) => (calls.push(`${name}:${source}`), { rootId: "9:9" }));
-    p.prompt("DRAW a pricing card");
+    p.prompt("DRAW a pricing card", null, CC);
     const end = await p.next("turn_end");
     expect(end).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 100 } });
     // The tool call counts as this turn's own work, not as an external MCP client.
@@ -400,55 +544,67 @@ describe("claude-code engine (the user's own Claude Code, run headless)", () => 
     expect(text).toBe("Done: made a card.");
 
     const [run] = runs();
-    expect(run!.args).toEqual(expect.arrayContaining(["-p", "--strict-mcp-config", "--permission-mode", "dontAsk", "--allowedTools", "mcp__9design"]));
-    expect(run!.args[run!.args.indexOf("--tools") + 1]).toBe(""); // no Bash, no file tools
-    expect(run!.args).toContain("--session-id");
-    expect(run!.args).not.toContain("--resume");
-    expect(run!.cwd).toContain(join("projects", "proj-cc"));
-    expect((run as any).sawApiKey).toBe(false); // the companion's API key never reaches Claude Code
-    expect(run!.system).toContain("You are 9design");
-    expect(run!.prompt).toContain("<context>");
-    const auth = run!.mcp.mcpServers["9design"].headers.Authorization as string;
+    expect(run.args).toEqual(expect.arrayContaining(["-p", "--strict-mcp-config", "--permission-mode", "dontAsk", "--allowedTools", "mcp__9design"]));
+    expect(run.args[run.args.indexOf("--tools") + 1]).toBe(""); // no Bash, no file tools
+    expect(run.args).toContain("--session-id");
+    expect(run.args).not.toContain("--model");
+    expect(run.cwd).toContain(join("projects", "proj-cc"));
+    expect(run.sawApiKey).toBe(false); // the companion's API keys never reach the CLI
+    expect(run.system).toContain("You are 9design");
+    expect(run.prompt).toContain("<context>");
+    const auth = run.mcp.mcpServers["9design"].headers.Authorization as string;
     expect(auth).not.toContain(config.token); // never the long-lived pairing token
     expect(readdirSync(join(process.env.NINEDESIGN_HOME!, "run"))).toEqual([]); // per-turn files removed
 
     // The turn token is dead once the turn is over.
-    const late = await fetch(run!.mcp.mcpServers["9design"].url, {
+    const late = await fetch(run.mcp.mcpServers["9design"].url, {
       method: "POST",
       headers: { authorization: auth, "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     expect(late.status).toBe(401);
 
-    // Second turn resumes the same Claude Code session; history shows both turns.
+    // Second turn on another Claude model resumes the same Claude Code session.
     const { session } = await p.next("session");
-    p.prompt("Make it blue", session.id);
+    p.prompt("Make it blue", session.id, { provider: "claude-code", model: "sonnet" });
     await p.next("turn_end");
-    const second = runs()[1]!;
-    expect(second.args[second.args.indexOf("--resume") + 1]).toBe(session.id);
+    const second = runs()[1];
+    const firstId = run.args[run.args.indexOf("--session-id") + 1];
+    expect(second.args[second.args.indexOf("--resume") + 1]).toBe(firstId);
+    expect(second.args[second.args.indexOf("--model") + 1]).toBe("sonnet");
+    expect(second.prompt).not.toContain("<conversation_so_far>");
+
+    // Then Codex in the same session: it gets a recap, the token via env, and no API keys.
+    p.prompt("DRAW it for mobile", session.id, { provider: "codex", model: "default" });
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    const cx = runs(codexLog)[0];
+    expect(cx.tokenInEnv).toBe(true);
+    expect(cx.sawApiKey).toBe(false);
+    expect(cx.prompt).toContain("User: DRAW a pricing card");
+    expect(calls).toEqual(["render:agent", "render:agent"]);
+
     p.send({ type: "load_session", sessionId: session.id });
-    const history = await p.next("history");
-    expect(history.items).toEqual([
+    expect((await p.next("history")).items).toEqual([
       { role: "user", text: "DRAW a pricing card" },
       { role: "tool", name: "render" },
-      { role: "assistant", text: "Done: made a card." },
+      { role: "assistant", text: "Done: made a card.", model: "Claude Code" },
       { role: "user", text: "Make it blue" },
-      { role: "assistant", text: "Done: made a card." },
+      { role: "assistant", text: "Done: made a card.", model: "sonnet" },
+      { role: "user", text: "DRAW it for mobile" },
+      { role: "tool", name: "render" },
+      { role: "assistant", text: "Codex made it.", model: "Codex" },
     ]);
 
-    // /compact asks Claude Code for a summary (no tools) and starts a new session with it.
-    p.send({ type: "prompt", sessionId: session.id, text: "/compact", context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
-    expect((await p.next("turn_end")).stopReason).toBe("command");
-    const summaryRun = runs()[2]!;
-    expect(summaryRun.mcp).toBeNull();
-    const compacted = (await p.next("history")).items[0] as { text: string };
-    expect(compacted.text).toContain("SUMMARY");
+    // Codex resumes its own thread next time.
+    p.prompt("Smaller", session.id, { provider: "codex", model: "default" });
+    await p.next("turn_end");
+    expect(runs(codexLog)[1].args.slice(-3)).toEqual(["resume", "thread-abc", "-"]);
     p.close();
   });
 
-  it("stops Claude Code when the user aborts", async () => {
+  it("stops the CLI when the user aborts", async () => {
     const p = await plugin();
-    p.prompt("HANG forever");
+    p.prompt("HANG forever", null, CC);
     await new Promise((r) => setTimeout(r, 300));
     p.send({ type: "abort" });
     expect((await p.next("turn_end")).stopReason).toBe("aborted");
@@ -458,9 +614,9 @@ describe("claude-code engine (the user's own Claude Code, run headless)", () => 
   it("explains when Claude Code is not signed in", async () => {
     const p = await plugin();
     process.env.FAKE_CLAUDE_LOGGED_OUT = "1";
-    p.send({ type: "check_claude_code" });
-    expect((await p.next("engine")).claudeCode.loggedIn).toBe(false);
-    p.prompt("A login screen");
+    p.send({ type: "refresh_providers" });
+    expect((await p.next("providers")).providers.find((x) => x.id === "claude-code")!.ready).toBe(false);
+    p.prompt("A login screen", null, CC);
     expect((await p.next("error")).message).toMatch(/not signed in/);
     expect((await p.next("turn_end")).stopReason).toBe("error");
     delete process.env.FAKE_CLAUDE_LOGGED_OUT;

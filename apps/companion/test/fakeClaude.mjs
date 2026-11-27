@@ -41,7 +41,7 @@ if (process.env.FAKE_CLAUDE_LOG) {
       args,
       prompt,
       cwd: process.cwd(),
-      sawApiKey: "ANTHROPIC_API_KEY" in process.env,
+      sawApiKey: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"].some((k) => k in process.env),
       system: systemPath ? readFileSync(systemPath, "utf8") : null,
       mcp: mcpPath ? JSON.parse(readFileSync(mcpPath, "utf8")) : null,
     }) + "\n",
