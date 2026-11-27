@@ -119,6 +119,15 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
         width: sizing(node, "width"),
         height: sizing(node, "height"),
       };
+      const src = node.getPluginData("9design:src");
+      if (hasImage && src) {
+        // Drawn by 9design from a URL: read back as an image node, so a rewrite keeps the picture.
+        const fill = (node.fills as Paint[]).find((p): p is ImagePaint => p.type === "IMAGE");
+        const img: Out = { ...base, type: "image", url: src, width: out.width, height: out.height };
+        if (fill?.scaleMode === "FIT") img.fit = "fit";
+        if (node.type === "RECTANGLE" && node.cornerRadius !== figma.mixed && node.cornerRadius) img.radius = node.cornerRadius;
+        return img;
+      }
       await shapeStyle(node, out);
       if (hasImage) out.note = "Has an image fill. Keep it, or re-create it as an image node with a new url.";
       return out;

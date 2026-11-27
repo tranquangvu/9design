@@ -39,6 +39,14 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":
       return swapComponents(input as SwapComponentsInput);
+    case "node_info": {
+      const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
+      return {
+        nodes: found.flatMap((n) =>
+          n && !n.removed && "width" in n ? [{ id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height) }] : [],
+        ),
+      };
+    }
     case "nodes_exist": {
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return { existing: found.flatMap((n) => (n && !n.removed ? [n.id] : [])) };

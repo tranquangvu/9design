@@ -37,6 +37,16 @@ const COMMANDS = [
   { name: "/help", help: "List commands" },
 ];
 
+/** One-tap edits offered while layers are selected. */
+const SELECTION_SUGGESTIONS = [
+  "Tighten the spacing",
+  "More whitespace and clearer hierarchy",
+  "Make a dark version",
+  "Use the design system's components and tokens",
+  "Make a mobile version (390px)",
+  "Give me 3 variations",
+];
+
 const toMain = (msg: UiToMain) => parent.postMessage({ pluginMessage: msg }, "*");
 
 export function App() {
@@ -423,7 +433,24 @@ function Composer({
           ))}
         </div>
       )}
-      <div class="selection muted">{sel.length ? `Selected: ${sel.map((s) => s.name).join(", ")}` : `Page: ${context.pageName}`}</div>
+      <div class="selection muted">
+        {sel.length ? (
+          <>
+            Editing <strong>{sel.map((s) => s.name).join(", ")}</strong> · only the selection changes
+          </>
+        ) : (
+          `Page: ${context.pageName} · select a layer to edit it`
+        )}
+      </div>
+      {sel.length > 0 && !text && !busy && (
+        <div class="quick">
+          {SELECTION_SUGGESTIONS.map((s) => (
+            <button class="ghost chip" onClick={() => setText(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
       <textarea
         value={text}
         placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}

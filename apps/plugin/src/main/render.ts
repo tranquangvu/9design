@@ -38,7 +38,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
       else root = node;
     }
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
-    await place(root!, input.replaceId, ctx);
+    const replaced = await place(root!, input.replaceId, ctx);
     if (input.mode) await applyMode(root!, input.mode, ctx.warnings);
     // 3. Sizing only works once nodes are attached to their auto-layout parents.
     for (const spec of input.nodes) {
@@ -49,6 +49,8 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
         height: auto ? "hug" : undefined,
       });
     }
+    // A replacement keeps the way the old node sat in its auto-layout parent (fill, absolute position).
+    if (replaced) inheritPlacement(root!, replaced, ctx);
   } catch (err) {
     root?.remove();
     throw err;
@@ -197,6 +199,7 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
       if (asset?.kind === "image") {
         const image = figma.createImage(figma.base64Decode(asset.base64));
         r.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[spec.fit ?? "fill"] }];
+        r.setPluginData("9design:src", spec.url);
       } else {
         r.fills = [solid("#E5E7EB")!];
         ctx.warnings.push(`Image for "${spec.id}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
@@ -267,23 +270,58 @@ function createSvg(markup: string, width: number | undefined, height: number | u
   return node;
 }
 
-async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx) {
+interface Replaced {
+  horizontal?: string;
+  vertical?: string;
+  absolute: boolean;
+  x: number;
+  y: number;
+}
+
+async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx): Promise<Replaced | null> {
   if (replaceId) {
     const old = await figma.getNodeByIdAsync(replaceId);
     if (old && old.type !== "DOCUMENT" && old.type !== "PAGE" && old.parent) {
       const parent = old.parent as BaseNode & ChildrenMixin;
       const oldScene = old as SceneNode;
+      const o = oldScene as FrameNode;
+      const replaced: Replaced = {
+        ...("layoutSizingHorizontal" in o ? { horizontal: o.layoutSizingHorizontal, vertical: o.layoutSizingVertical } : {}),
+        absolute: "layoutPositioning" in o && o.layoutPositioning === "ABSOLUTE",
+        x: oldScene.x,
+        y: oldScene.y,
+      };
       parent.insertChild(parent.children.indexOf(oldScene), root);
       if (!isAutoLayout(parent)) {
         root.x = oldScene.x;
         root.y = oldScene.y;
       }
       old.remove();
-      return;
+      return isAutoLayout(parent) ? replaced : null;
     }
     ctx.warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
   }
+  placeNew(root);
+  return null;
+}
 
+function inheritPlacement(root: SceneNode, r: Replaced, ctx: Ctx) {
+  const n = root as FrameNode;
+  try {
+    if (r.absolute) {
+      n.layoutPositioning = "ABSOLUTE";
+      n.x = r.x;
+      n.y = r.y;
+      return;
+    }
+    if (r.horizontal === "FILL") n.layoutSizingHorizontal = "FILL";
+    if (r.vertical === "FILL") n.layoutSizingVertical = "FILL";
+  } catch (err) {
+    ctx.warnings.push(`Could not keep the replaced node's sizing: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+function placeNew(root: SceneNode) {
   // New design: to the right of everything on the page, aligned to the top.
   const others = figma.currentPage.children.filter((c) => c.id !== root.id);
   if (others.length) {

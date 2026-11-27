@@ -372,6 +372,8 @@ export const INTERNAL_TOOL_INPUTS = {
   apply_design_system: ApplyDesignSystemInput,
   swap_components: SwapComponentsInput,
   nodes_exist: NodesExistInput,
+  /** Size and type of nodes (render_html uses a replaced node's width by default). */
+  node_info: NodesExistInput,
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 
