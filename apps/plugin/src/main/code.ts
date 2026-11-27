@@ -50,6 +50,16 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     case "notify":
       figma.notify(msg.text);
       break;
+    case "show_node": {
+      const node = await figma.getNodeByIdAsync(msg.id);
+      if (!node || node.type === "DOCUMENT" || node.type === "PAGE") break;
+      let page: BaseNode | null = node;
+      while (page && page.type !== "PAGE") page = page.parent;
+      if (page && page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page as PageNode);
+      figma.currentPage.selection = [node as SceneNode];
+      figma.viewport.scrollAndZoomIntoView([node as SceneNode]);
+      break;
+    }
     case "run_tool":
       try {
         const result = await runTool(msg.name, msg.input, msg.assets ?? {});

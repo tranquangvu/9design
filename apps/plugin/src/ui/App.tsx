@@ -4,6 +4,7 @@ import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
   type AssetMap,
+  type Flow,
   type CanvasToolName,
   type ClientMessage,
   type ModelRef,
@@ -25,6 +26,7 @@ import { Textarea } from "./components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { DesignSystemPanel } from "./DesignSystem";
+import { FlowCard } from "./Flow";
 import { cn } from "./lib/utils";
 import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
 import { Panel } from "./Panel";
@@ -83,6 +85,7 @@ export function App() {
   const [showDesign, setShowDesign] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
+  const [flow, setFlow] = useState<Flow | null>(null);
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -196,6 +199,13 @@ export function App() {
       case "workspace":
         setWorkspace(msg.workspace);
         break;
+      case "flow": {
+        // Announce each page as its build starts.
+        const started = msg.flow?.pages.find((p, i) => p.status === "building" && flow?.pages[i]?.status !== "building");
+        if (started && msg.flow) push({ kind: "info", text: `Page ${msg.flow.pages.indexOf(started) + 1}/${msg.flow.pages.length} · ${started.name}` });
+        setFlow(msg.flow);
+        break;
+      }
       case "notice":
         setToast(msg.text);
         break;
@@ -235,10 +245,14 @@ export function App() {
     setSession(null);
     setItems([]);
     setUsage(null);
+    setFlow(null);
   }
 
+  /** A flow being built keeps the chat busy across its page turns. */
+  const working = busy || flow?.status === "building";
+
   function sendPrompt(text: string) {
-    if (busy) return;
+    if (working) return;
     const command = text.split(/\s+/, 1)[0]!.toLowerCase();
     if (command === "/clear") return newSession();
     if (command === "/help") return push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
@@ -309,7 +323,7 @@ export function App() {
           <span className="size-2 shrink-0 rounded-full bg-success" title={`Connected · ${modelLabel(providers, model)}`} />
           <Select
             value={session?.id ?? NEW_SESSION}
-            disabled={busy}
+            disabled={working}
             onValueChange={(id) => {
               if (typeof id !== "string") return;
               if (id === NEW_SESSION) newSession();
@@ -329,7 +343,7 @@ export function App() {
               ))}
             </SelectContent>
           </Select>
-          <IconButton label="New session" onClick={newSession} disabled={busy}>
+          <IconButton label="New session" onClick={newSession} disabled={working}>
             <PlusIcon />
           </IconButton>
           <IconButton label="Models: API keys and signed-in CLIs" onClick={() => setShowModels(true)}>
@@ -363,7 +377,7 @@ export function App() {
           {items.map((it, i) => (
             <ChatRow key={i} item={it} />
           ))}
-          {busy && (
+          {working && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2Icon className="size-3.5 animate-spin" /> Working…
             </div>
@@ -375,13 +389,21 @@ export function App() {
           )}
         </div>
 
+        {flow && (
+          <FlowCard
+            flow={flow}
+            working={working}
+            onShow={(id) => toMain({ type: "show_node", id })}
+            onContinue={() => send({ type: "continue_flow", context, model })}
+          />
+        )}
         <Composer
           skills={workspace?.skills ?? []}
-          busy={busy}
+          busy={working}
           context={context}
           onSend={sendPrompt}
           onStop={() => send({ type: "abort" })}
-          picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={busy} />}
+          picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={working} />}
         />
       </div>
     );

@@ -7,7 +7,9 @@ export type UiToMain =
   | { type: "ready" }
   | { type: "save_token"; token: string }
   | { type: "run_tool"; callId: string; name: CanvasToolName; input: unknown; assets: AssetMap }
-  | { type: "notify"; text: string };
+  | { type: "notify"; text: string }
+  /** Select a node and bring it into view (switching pages if needed). */
+  | { type: "show_node"; id: string };
 
 export type MainToUi =
   | { type: "init"; projectId: string; token: string; context: PromptContext }

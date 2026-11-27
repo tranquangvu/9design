@@ -14,6 +14,7 @@ import {
   type Props,
 } from "./props";
 import { applyMode, usePage } from "./design";
+import { LINK_KEY, placeInSection } from "./flow";
 import { Tokens } from "./tokens";
 
 let lastRenderedId: string | null = null;
@@ -38,7 +39,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
       else root = node;
     }
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
-    const replaced = await place(root!, input.replaceId, ctx);
+    const replaced = await place(root!, input.replaceId, ctx, input.section);
     if (input.mode) await applyMode(root!, input.mode, ctx.warnings);
     // 3. Sizing only works once nodes are attached to their auto-layout parents.
     for (const spec of input.nodes) {
@@ -230,6 +231,7 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
       break;
   }
   node.name = spec.name ?? spec.id;
+  if (spec.link) node.setPluginData(LINK_KEY, spec.link);
   await applyCommon(node, { ...p, name: undefined }, ctx);
   return node;
 }
@@ -278,7 +280,7 @@ interface Replaced {
   y: number;
 }
 
-async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx): Promise<Replaced | null> {
+async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, section?: string): Promise<Replaced | null> {
   if (replaceId) {
     const old = await figma.getNodeByIdAsync(replaceId);
     if (old && old.type !== "DOCUMENT" && old.type !== "PAGE" && old.parent) {
@@ -301,7 +303,8 @@ async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx): 
     }
     ctx.warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
   }
-  placeNew(root);
+  if (section) placeInSection(root, section);
+  else placeNew(root);
   return null;
 }
 

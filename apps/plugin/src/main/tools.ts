@@ -1,6 +1,7 @@
 import type {
   ApplyDesignSystemInput,
   CanvasToolName,
+  LinkFlowInput,
   NodesExistInput,
   SwapComponentsInput,
   GetDesignContextInput,
@@ -12,6 +13,7 @@ import type {
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
 import { applyDesignSystem, swapComponents } from "./design";
+import { linkFlow } from "./flow";
 import { getLastRenderedId, render } from "./render";
 import { serializeSelection } from "./serialize";
 import { update } from "./update";
@@ -39,6 +41,8 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":
       return swapComponents(input as SwapComponentsInput);
+    case "link_flow":
+      return linkFlow(input as LinkFlowInput);
     case "node_info": {
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return {
