@@ -33,6 +33,7 @@ Companion (apps/companion, Node)                     one port: WebSocket (plugin
       mcp.ts          MCP endpoint, PluginHub (turn tokens, focused file)
       localTools.ts   render_html, load_skill, remember, write_project_brief
       html/           HTML → DSL: Tailwind compile, headless Chrome layout, box tree → auto layout
+      design/         design system: theme + kit for render_html, variables/text styles payload, style guide, prompt
       assets.ts       Iconify icons, images (SSRF-guarded)
       prompt.ts       system prompt, /init and /compact prompts
       skills.ts memory.ts sessions.ts config.ts secrets.ts service.ts
@@ -57,6 +58,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `screenshot` | plugin | PNG of a node (≤ 1568 px long edge) for visual self-review |
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
+| `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
 | `load_skill` | companion | Load a skill's full instructions |
 | `remember` | companion | Append to user or project memory |

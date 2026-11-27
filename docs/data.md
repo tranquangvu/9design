@@ -17,6 +17,7 @@
     └── <projectId>/
         ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
         ├── MEMORY.md               decisions for this project
+        ├── design-system.json      the chosen design system (+ when it was applied, style guide frame id)
         ├── skills/<name>/SKILL.md  project-only skills
         └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model)
 ```
@@ -37,6 +38,7 @@ API keys are stored under service `9design`, accounts `anthropic-api-key`, `open
 | --- | --- | --- |
 | `9design:projectId` | `figma.root` plugin data | Maps the file to `~/.9design/projects/<projectId>`. Collaborators see the same id |
 | `9design:generated` | root node of each render | Marks layers created by 9design |
+| `Theme` variable collection, text styles, "Design System" page | the file | Written when the user applies a design system. Ordinary Figma content that collaborators see and can edit |
 
 Plugin data is visible to anyone who opens the file with this plugin, so nothing private is stored there.
 

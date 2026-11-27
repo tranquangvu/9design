@@ -13,6 +13,7 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 - **Any model, per prompt.** Pick the model under the input for every message: Claude (Anthropic API), GPT (OpenAI API), Gemini (Gemini API), anything behind an OpenAI-compatible endpoint (OpenRouter, DeepSeek, Groq, Ollama, LM Studio, …), or your own plan through Claude Code or Codex. Switching models keeps the conversation.
 - **Bring your own key or plan.** Keys stay in your OS keychain. CLIs use your own login, which 9design never touches. There is no 9design server.
 - **Designs in HTML, lands as real Figma layers.** Models design best in HTML and Tailwind, so they do. The companion lays the page out in headless Chrome and converts it to editable auto layout: frames, text with rich styles, gradients, shadows, blur, icons, images, and your own tokens and components ([render_html](docs/html.md)). For exact control the model can also write the [DSL](docs/dsl.md) directly, which maps 1:1 to Figma.
+- **Starts from a design system.** Like shadcn/ui's project builder: pick a style (Vega, Nova, Maia, Lyra, Mira, Luma, Sera, Rhea), base color, accent, fonts, radius, icon library and appearance, with a live preview. 9design writes Light/Dark variables, text styles and a style guide page into the file, and the agent designs with them ([design system](docs/design-system.md)).
 - **Edits, not just generation.** Select something and ask for changes. The agent reads the selection, edits properties in place (`update`) or rebuilds a subtree (`render` with `replaceId`), screenshots the result and fixes what it sees.
 - **Works like Claude Code, per project.** Each Figma file is a project with its own brief (`PROJECT.md`), memory, skills and sessions under `~/.9design/projects/<id>/`. Commands: `/init`, `/compact`, `/remember`, `/clear`, `/help`.
 
@@ -92,6 +93,7 @@ Then ask Claude Code: *"Use 9design to design an onboarding flow in my open Figm
 | A request with nothing selected | A new design, placed to the right of existing content |
 | A request with a frame selected | The agent edits that frame |
 | "Give me 3 options for…" | Three variants side by side |
+| **Design** button | Choose the project's design system and apply it to the file (offered automatically in a new project) |
 | `/init` | Reads pages, styles, variables and components, then writes `PROJECT.md` |
 | `/remember Our buttons use sentence case` | Saves to project memory, without a model call |
 | `/compact` | Starts a fresh session with the conversation carried over (without tool data and screenshots), to keep long work cheap |
@@ -160,7 +162,10 @@ pnpm typecheck       # typecheck every package
 
 - [Architecture](docs/architecture.md): components, agent loop, tools, context and caching, security model
 - [DSL reference](docs/dsl.md): node types, paints, tokens, sizing rules, the update tool
+- [Design system](docs/design-system.md): the setup panel, what is written into the file, and how the agent follows it
 - [HTML → Figma](docs/html.md): how `render_html` converts HTML + Tailwind, and how the page is locked down
 - [Protocol](docs/protocol.md): WebSocket messages between plugin and companion
 - [Data layout](docs/data.md): what is stored where, and why
 - [Roadmap](docs/roadmap.md): what's done and what's next
+
+Theme colors and style presets follow [shadcn/ui](https://ui.shadcn.com) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

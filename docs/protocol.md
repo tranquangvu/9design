@@ -1,6 +1,6 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **6**. The same port also serves the [MCP endpoint](#mcp-endpoint).
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **7**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
@@ -101,6 +101,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
+- **v7**: design system: `set_design_system {system, apply}`, `Workspace.designSystem`, the internal `apply_design_system` tool call, `render.page` and `render.mode`.
 - **v6**: DSL paints (gradients, image fills, fill lists), shadow lists and inner shadows, layer and background blur, per-corner radius, per-side and dashed strokes, negative gaps, `position: "absolute"`, text `italic`/`decoration`/`textCase`/`maxLines`/`spans`, gradient text. Older plugins would reject these inputs. The `render_html` tool runs in the companion and reaches the plugin as `render`.
 - **v5**: per-prompt models across providers (`prompt.model`, `providers`, `set_default_model`, `refresh_providers`, `remove_api_key`, `set_api_key.provider/baseUrl`, `history` model labels, `turn_end.model`). Replaces the v4 engine messages.
 - **v4**: engines (`set_engine`, `check_claude_code`, `engine`, `hello_ok.engine/claudeCode`, `SessionSummary.engine`), per-turn MCP tokens.

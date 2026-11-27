@@ -12,11 +12,13 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `dsl.ts`: **the contract.** DSL node schemas, `UpdateProps`, and the plugin tool input schemas (`TOOL_INPUTS`). The companion turns them into the tool JSON schemas sent to Claude. The plugin UI validates tool inputs with them. The renderer implements them.
   - `constants.ts`: Zod-free values (`HEX_COLOR`, asset types, `iconAssetKey`). **The only runtime import allowed from the Figma sandbox**, via `@9design/shared/constants`.
   - `protocol.ts`: WebSocket message types (plugin ⇄ companion) and `PROTOCOL_VERSION`.
+  - `design.ts`: design-system choices (style presets with preview metrics, fonts, radii, icon libraries), `resolveColors`, `parseDesignSystem`. `themes.ts`: shadcn theme colors as hex, **generated** by `scripts/gen-themes.ts` (do not edit by hand).
 - `apps/companion/src/`
   - `tools.ts`: provider-neutral tool layer: descriptions, JSON schemas (`toolSpecs`), validated execution (`executeTool`).
   - `providers/`: `index.ts` (`Catalog`: status, model lists, key verification, default model; adapter and driver registries), `anthropic.ts`, `openai.ts` (OpenAI and OpenAI-compatible, Chat Completions), `gemini.ts` (Gen AI SDK). Every adapter runs the same loop: stream, validate and run tools, repeat.
   - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claudeCode.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `localTools.ts`: tools that run in the companion (`render_html`, `load_skill`, `remember`, `write_project_brief`). Local tools get `callTool` to reach the canvas.
+  - `design/`: the project's design system ([docs/design-system.md](docs/design-system.md)). `system.ts` (storage, Tailwind theme, apply payload, text styles, prompt section, style guide HTML), `kit.ts` (`ds-*` component classes per style).
   - `html/`: HTML → DSL for `render_html` ([docs/html.md](docs/html.md)). `tailwind.ts` (Tailwind v4 compile), `browser.ts` (browser lookup, shared headless Chrome, locked-down page), `extract.ts` (page-side scripts as **strings**), `convert.ts` (box tree → auto-layout DSL), `css.ts` / `color.ts` (computed-value parsing).
   - `server.ts`: HTTP + WebSocket server on one port, pairing, commands (`/init`, `/compact`, `/remember`), workspace messages, tool round-trips.
   - `mcp.ts`: stateless Streamable HTTP MCP endpoint (`POST /mcp`) exposing the canvas and local tools. Callers are CLI processes started by the companion (per-turn token, routed to the plugin that sent the prompt) or the user's own Claude Code terminal (pairing token, routed to the most recently focused plugin via `PluginHub`).
@@ -55,6 +57,11 @@ pnpm dev:plugin
 - The output must stay valid `RenderInput` (`htmlToDsl` checks it). A new CSS feature usually needs a DSL property first (see "Changing the DSL").
 - Never loosen the page sandbox: no `script-src`, no `continue()` for hosts other than Google Fonts, images only through `fetchImage`. The canary test in `test/html.test.ts` must keep passing.
 - Update `docs/html.md` and the HTML part of `DESIGN_GUIDE` in `prompt.ts` when the model-facing conventions change.
+
+### Changing the design system
+- New choices go in `packages/shared/src/design.ts` (validated by `parseDesignSystem`, previewed by the plugin panel) and, for styles, a kit entry in `design/kit.ts`. The kit must compile for every style (`test/design.test.ts`).
+- Variable names are the shadcn token names in a `Theme` collection; text style names are fixed (`Heading/H1`, …). Renaming them breaks bindings in users' files.
+- `apply_design_system` is internal (`INTERNAL_TOOL_INPUTS`): the companion calls it, models never see it.
 
 ### Adding a companion-side (local) tool
 Add it to `LOCAL_TOOLS` in `localTools.ts` with a Zod schema. Decide whether it belongs in `DEFAULT_LOCAL_TOOLS` (every turn) or only in specific commands (like `write_project_brief` for `/init`).

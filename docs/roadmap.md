@@ -54,6 +54,13 @@
 - Richer DSL for every model: gradients and image fills, fill lists, shadow lists and inner shadows, layer/background blur, per-corner radius, per-side and dashed strokes, negative gaps, absolute children, italic, decoration, text case, max lines, spans
 - `9design convert` and `9design browser` for debugging
 
+## Design system setup ✅
+
+- Design panel modelled on shadcn/ui's project builder: 8 styles, 7 base colors, 17 accents, 26 fonts, 6 radii, 5 icon libraries, light/dark, live preview
+- Applying writes a `Theme` collection (Light/Dark color tokens, radius scale), text styles and a style guide page
+- render_html compiles against the project's theme and a `ds-*` component kit per style; converted colors and type bind to the variables and text styles
+- The system prompt carries the design system for every provider and for MCP clients
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
@@ -65,6 +72,7 @@
 
 ## Next
 
+- **Kit as Figma components:** publish the `ds-*` kit as real components with variants on the Design System page, and use instances in designs
 - **Design evals:** a fixed prompt set rendered through the plugin, screenshots scored against a rubric, to measure prompt, skill and converter changes
 - **Reference images in chat:** paste a screenshot or pick a frame as visual reference (Claude Code stream-json accepts image blocks)
 - **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
