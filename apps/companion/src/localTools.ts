@@ -11,6 +11,7 @@ import { DiagramInput, diagramHtml } from "./diagram";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { SubmitReviewInput } from "./review";
+import { SubmitUsabilityInput } from "./usability";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
@@ -31,6 +32,8 @@ export interface LocalToolContext {
   flow?: FlowHooks;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
   photoKeys?(): Promise<PhotoKeys>;
+  /** Set during a usability test turn: where submit_usability delivers the result. */
+  usability?: { frameIds: string[]; submit(result: SubmitUsabilityInput): void };
   /** Reply on a Figma comment (comments turns only). */
   replyComment?(commentId: string, message: string): Promise<void>;
   /** Images the user attached to the current prompt. */
@@ -256,6 +259,25 @@ export const LOCAL_TOOLS = {
       const c = ds ? resolveColors(ds.system)[ds.system.mode === "dark" ? "dark" : "light"] : null;
       const html = chartHtml(input, c ? { colors: ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"].map((k) => (c as Record<string, string>)[k]!.slice(0, 7)), muted: c["muted-foreground"], grid: c.border } : {});
       return { html, hint: "Paste this HTML where the chart goes in your render_html markup." };
+    },
+  }),
+
+  prototype_map: define({
+    description: "Usability tests: the prototype's screens and, for each, which elements lead where when tapped or clicked.",
+    schema: z.object({}),
+    async run(_input, ctx) {
+      if (!ctx.usability) throw new Error("Only available in usability test turns.");
+      return ctx.callTool("prototype_map", { frameIds: ctx.usability.frameIds });
+    },
+  }),
+
+  submit_usability: define({
+    description: "Usability tests: submit your result once, at the end (completed or not, your steps and thoughts, the problems you hit with fixes, a summary).",
+    schema: SubmitUsabilityInput,
+    async run(result, ctx) {
+      if (!ctx.usability) throw new Error("Only available in usability test turns.");
+      ctx.usability.submit(result);
+      return "Recorded. Stop here.";
     },
   }),
 

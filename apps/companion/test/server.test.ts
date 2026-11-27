@@ -574,6 +574,48 @@ describe("learning from the designer's edits", () => {
   });
 });
 
+describe("simulated usability test", () => {
+  it("runs one fresh-context persona turn each and annotates the problems", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "node_info") return { nodes: input.ids.map((id: string, i: number) => ({ id, name: i ? "Home" : "Welcome", type: "FRAME", width: 390, height: 844 })) };
+      if (name === "prototype_map") return { frames: [{ id: "3:1", name: "Welcome", links: [{ nodeId: "3:5", layer: "CTA", text: "Get started", trigger: "ON_CLICK", action: "NAVIGATE", to: { id: "3:2", name: "Home" } }] }] };
+      return { ok: true };
+    });
+    await p.pair("proj-usability");
+    const persona = (problem: string) => [
+      { blocks: [{ type: "tool_use", name: "prototype_map", input: {} }] },
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "submit_usability",
+            input: { completed: true, steps: [{ screen: "Welcome", action: "Tap Get started", thought: "Clear" }], issues: [{ severity: "P2", nodeId: "3:5", problem, fix: "Bigger" }], summary: "Fine." },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Done." }] },
+    ];
+    api.script(...persona("Button small"), ...persona("No shortcut"), ...persona("Low contrast label"));
+    p.send({ type: "prompt", sessionId: null, text: "/usability-test Sign up and reach the home screen", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "3:1", name: "Welcome", type: "FRAME" }, { id: "3:2", name: "Home", type: "FRAME" }] } });
+
+    let notice;
+    do notice = (await p.next("notice")).text;
+    while (!notice.startsWith("Usability test"));
+    expect(notice).toContain("Jordan, a first-time user");
+    expect(notice).toContain("Casey, on a phone"); // mobile frames get the on-the-go persona
+    expect(notice).toContain("3 problem(s) annotated");
+    const testerReqs = api.requests.filter((r: any) => r.tools.some((t: any) => t.name === "submit_usability"));
+    expect(testerReqs[0].tools.map((t: any) => t.name)).toEqual(["screenshot", "get_texts", "prototype_map", "submit_usability"]);
+    expect(testerReqs.filter((r: any) => r.messages.length === 1).length).toBe(3); // three fresh conversations
+    const notes = calls.find((c) => c.name === "annotate")!.input;
+    expect(notes.notes.map((n: any) => [n.nodeId, n.category])).toEqual([["3:5", "Usability"], ["3:5", "Usability"], ["3:5", "Usability"]]);
+    expect(notes.replace).toBe(false);
+    p.close();
+  });
+});
+
 describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
   it("reviews a new design with read-only tools, has the designer fix it, then re-scores", async () => {
     const calls: { name: string; input: any }[] = [];

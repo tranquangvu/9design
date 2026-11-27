@@ -43,7 +43,7 @@ figma.on("currentpagechange", () => {
 // ---------- one undo step per AI turn ----------
 // Plugin edits pile up in one undo entry until commitUndo; committing at every turn
 // boundary makes each turn one step. "Undo" is offered only until the user edits.
-const READ_ONLY = new Set(["get_selection", "screenshot", "get_design_context", "get_page_overview", "check_design", "get_texts", "node_info", "nodes_exist", "inspect_node", "kit_read", "kit_write"]);
+const READ_ONLY = new Set(["get_selection", "screenshot", "get_design_context", "get_page_overview", "check_design", "get_texts", "node_info", "nodes_exist", "inspect_node", "kit_read", "kit_write", "prototype_map"]);
 let toolsRunning = 0;
 let turnChanged = false;
 let undoAvailable = false;

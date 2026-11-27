@@ -566,6 +566,8 @@ export const INTERNAL_TOOL_INPUTS = {
   selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional() }),
   /** The team kit stored in the file (shared plugin data on the document). */
   kit_read: z.object({}),
+  /** Usability tests: the interactive elements of frames and where they lead. */
+  prototype_map: z.object({ frameIds: z.array(z.string()).min(1).max(40) }),
   kit_write: z.object({ kit: z.string().max(100_000) }),
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;

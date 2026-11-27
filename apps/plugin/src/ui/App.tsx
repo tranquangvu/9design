@@ -61,6 +61,7 @@ const COMMANDS = [
   { name: "/selftest", help: "Check every canvas tool in this Figma (scratch page, removed afterwards)" },
   { name: "/kit", help: "/kit [push|pull]: share the design system, brief, memory and project skills through this file" },
   { name: "/comments", help: "/comments [file link]: work through the file's open comments and reply" },
+  { name: "/usability-test", help: "/usability-test [task]: simulated users walk the prototype and report where they get stuck" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },

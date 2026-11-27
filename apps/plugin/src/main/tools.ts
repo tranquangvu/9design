@@ -25,6 +25,7 @@ import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
 import { auditDesignSystem } from "./audit";
 import { componentize } from "./componentize";
+import { prototypeMap } from "./protomap";
 import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
@@ -82,6 +83,8 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return linkFlow(input as LinkFlowInput);
     case "wire_states":
       return wireStates(input as { setIds: string[] });
+    case "prototype_map":
+      return prototypeMap(input as { frameIds: string[] });
     case "kit_read":
       return { kit: figma.root.getSharedPluginData("9design", "kit") || null };
     case "kit_write":

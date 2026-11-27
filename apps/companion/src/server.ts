@@ -43,6 +43,7 @@ import { commentsPrompt, openThreads, parseFileKey, projectFileKey, replyToComme
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { monthSpend, recordSpend, turnCost } from "./spend";
 import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "./edits";
+import { personasFor, usabilityPrompt, usabilityReport, type PersonaId, type SubmitUsabilityInput } from "./usability";
 import { buildKit, importKit, KIT_LIMIT, kitHash, parseKit } from "./kit";
 import { runSelfTest, selftestReport } from "./selftest";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
@@ -83,7 +84,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /usability-test [task], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -124,6 +125,7 @@ interface TurnOptions {
 /** The reviewer looks and measures; it cannot edit. */
 const REVIEW_CANVAS_TOOLS: ToolName[] = ["screenshot", "check_design", "get_design_context"];
 const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "read_skill_file"];
+const USABILITY_LOCAL_TOOLS: LocalToolName[] = ["prototype_map", "submit_usability"];
 
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_CHARS = 6_000_000; // base64 of a ~4.5 MB image
@@ -648,6 +650,17 @@ export class Connection {
         this.send({ type: "notice", text: selftestReport(results) });
         return endWith("command");
       }
+      case "/usability-test": {
+        const ids = context.selection.length ? context.selection.map((n) => n.id) : (this.flow?.pages ?? []).flatMap((p) => (p.frameId ? [p.frameId] : []));
+        if (!ids.length) {
+          this.send({ type: "error", message: "Select the prototype's screens (first screen first), or build a flow first. Usage: /usability-test [task]" });
+          return endWith("error");
+        }
+        const info = (await this.callTool("node_info", { ids: ids.slice(0, 40) }, "agent")) as { nodes: { id: string; name: string; width: number }[] };
+        const task = arg || `Use this product for what it is for, starting on "${info.nodes[0]?.name ?? "the first screen"}", and reach the goal of this flow${this.flow ? ` (${this.flow.summary || this.flow.name})` : ""}.`;
+        await this.usabilityTest(sessionId, info.nodes, task, model);
+        return endWith("command");
+      }
       case "/comments": {
         const fromArg = arg ? parseFileKey(arg) : null;
         if (arg && !fromArg) {
@@ -1156,6 +1169,42 @@ export class Connection {
     return { unsplash: !!keys.unsplash, pexels: !!keys.pexels };
   }
 
+  /** Personas walk the task through the prototype, one fresh-context turn each; their problems become annotations. */
+  private async usabilityTest(sessionId: string | null, screens: { id: string; name: string; width: number }[], task: string, model: ModelRef | null) {
+    const personas = personasFor((screens[0]?.width ?? 1440) <= 480);
+    const results: { persona: PersonaId; result: SubmitUsabilityInput | null }[] = [];
+    for (const persona of personas) {
+      let submitted: SubmitUsabilityInput | null = null;
+      this.usabilityHooks = { frameIds: screens.map((s) => s.id), submit: (r) => (submitted = r) };
+      try {
+        const end = await this.modelTurn(sessionId, `Usability test · ${persona}`, usabilityPrompt(persona, task, screens), this.context, USABILITY_LOCAL_TOOLS, this.routine(model), false, {
+          ephemeral: true,
+          canvasTools: ["screenshot", "get_texts"],
+          label: "Tester",
+        });
+        this.send(end);
+        sessionId = this.currentSessionId;
+        if (["aborted", "error", "busy", "budget"].includes(end.stopReason)) break;
+      } finally {
+        this.usabilityHooks = undefined;
+      }
+      results.push({ persona, result: submitted });
+    }
+    // Problems that point at a layer become Usability annotations there.
+    const notes = results.flatMap(({ persona, result }) =>
+      (result?.issues ?? []).filter((i) => i.nodeId).map((i) => ({ nodeId: i.nodeId!, text: `**${i.severity} · ${persona}**: ${i.problem}\n→ ${i.fix}`, category: "Usability" })),
+    );
+    if (notes.length) await this.callTool("annotate", { notes: notes.slice(0, 60), replace: false }, "agent").catch(() => undefined);
+    this.send({ type: "notice", text: `Usability test: ${task}\n${usabilityReport(results)}${notes.length ? `\n${notes.length} problem(s) annotated on the layers (Usability).` : ""}\nSimulated users catch the obvious; test with real people before shipping.` });
+  }
+
+  /** Set while a usability test turn runs. */
+  private usabilityHooks: LocalToolContext["usability"];
+
+  usabilityContext(): LocalToolContext["usability"] {
+    return this.usabilityHooks;
+  }
+
   /** Set while a /comments turn runs: replies go to this file. */
   private commentsFileKey: string | null = null;
 
@@ -1334,6 +1383,7 @@ export class Connection {
       photoKeys: () => this.photoKeys(),
       attachment: (i) => this.attachmentAt(i),
       replyComment: (id, message) => this.replyComment(id, message),
+      ...(this.usabilityHooks ? { usability: this.usabilityHooks } : {}),
       setDesignSystem: (system) => this.setDesignSystemFromTool(system),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
