@@ -177,7 +177,7 @@ export function designSystemPrompt(ds: DesignSystem): string {
   const kit = KIT_REFERENCE.replace(/ICON\(([a-z-]+)\)/g, (_, name: string) => iconName(ds, name));
   return `# Design system (set up by the user for this project: follow it in every design)
 Style: ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
-Colors: ${title(ds.baseColor)} base${ds.accent ? `, ${title(ds.accent)} accent` : ""}. Appearance: ${ds.mode}. Radius: ${ds.radius}rem (sm ${r.sm}, md ${r.md}, lg ${r.lg}, xl ${r.xl}, 2xl ${r["2xl"]}px).
+Colors: ${title(ds.baseColor)} base, ${accentLabel(ds)}${ds.overrides?.light || ds.overrides?.dark ? ", with hand-picked token values" : ""}. Appearance: ${ds.mode}. Radius: ${ds.radius}rem (sm ${r.sm}, md ${r.md}, lg ${r.lg}, xl ${r.xl}, 2xl ${r["2xl"]}px).
 Fonts: ${ds.font}${ds.headingFont ? `, headings in ${ds.headingFont}` : ""}. Icons: ${icons.title} only (${icons.prefix}:<name>, e.g. ${icons.example}).
 The file has these as Figma variables (collection "${COLLECTION}", modes Light/Dark: ${THEME_TOKENS.slice(0, 6).join(", ")}, …) and text styles (Display, Heading/H1–H4, Body/Large|Default|Small, Label, Caption, Code). A "${STYLE_GUIDE_PAGE}" page shows them.
 
@@ -192,6 +192,7 @@ Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
 }
 
 const title = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+const accentLabel = (ds: DesignSystem) => (ds.brandColor ? `brand color ${ds.brandColor}` : ds.accent ? `${title(ds.accent)} accent` : "neutral primary");
 
 /** Best-effort icon name in the chosen library for a lucide-style name. */
 export function iconName(ds: DesignSystem, name: string): string {
@@ -232,7 +233,7 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
   return `
 <div class="flex w-[1440px] flex-col gap-16 bg-background p-16 text-foreground" data-name="Design System · ${esc(style.title)}">
   <header class="flex flex-col gap-3" data-name="Header">
-    <span class="ds-badge ds-badge-secondary">${esc(style.title)} · ${title(ds.baseColor)}${ds.accent ? ` · ${title(ds.accent)}` : ""}</span>
+    <span class="ds-badge ds-badge-secondary">${esc(style.title)} · ${title(ds.baseColor)} · ${esc(accentLabel(ds))}</span>
     <h1 class="text-5xl font-bold tracking-tight">${esc(projectName)} design system</h1>
     <p class="max-w-2xl text-lg text-muted-foreground">${esc(style.description)} ${esc(ds.font)}${ds.headingFont ? ` with ${esc(ds.headingFont)} headings` : ""}, ${ds.radius}rem radius, ${esc(ICON_LIBRARIES.find((i) => i.id === ds.icons)!.title)} icons.</p>
   </header>

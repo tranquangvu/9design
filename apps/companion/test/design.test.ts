@@ -3,6 +3,9 @@ import {
   ApplyDesignSystemInput,
   DEFAULT_DESIGN_SYSTEM,
   STYLE_PRESETS,
+  contrast,
+  contrastIssues,
+  hexToOklch,
   parseDesignSystem,
   radiusPx,
   resolveColors,
@@ -27,11 +30,33 @@ describe("design system: choices and tokens", () => {
     expect(blue.light.background).toBe(neutral.light.background);
   });
 
+  it("generates accent tokens from a custom brand color, readable in both appearances", () => {
+    const yellow = resolveColors(ds({ brandColor: "#FACC15" }));
+    expect(yellow.light.primary).toBe("#FACC15");
+    expect(contrast(yellow.light.primary, yellow.light["primary-foreground"])).toBeGreaterThan(4.5); // dark text on yellow
+    const navy = resolveColors(ds({ brandColor: "#111827" }));
+    expect(navy.light["primary-foreground"]).toMatch(/^#F/); // light text on navy
+    expect(contrast(navy.dark.primary, navy.dark.background)).toBeGreaterThanOrEqual(3); // lifted out of the dark background
+    const charts = [1, 2, 3, 4, 5].map((i) => hexToOklch(navy.light[`chart-${i}` as "chart-1"])!.l);
+    expect(charts).toEqual([...charts].sort((a, b) => b - a));
+    // A brand color wins over an accent; overrides win over both.
+    const mixed = resolveColors(ds({ accent: "blue", brandColor: "#10B981", overrides: { light: { primary: "#000000" } } }));
+    expect(mixed.light.primary).toBe("#000000");
+    expect(mixed.dark.primary).toBe("#10B981");
+    expect(contrastIssues(resolveColors(ds({ overrides: { light: { "primary-foreground": "#222222" } } })).light)).toEqual([
+      expect.stringMatching(/^primary-foreground on primary/),
+    ]);
+  });
+
   it("validates untrusted settings", () => {
     expect(parseDesignSystem(ds({ style: "maia", accent: "violet", headingFont: "Playfair Display" }))).toMatchObject({ style: "maia" });
     expect(parseDesignSystem({ ...ds(), style: "nope" })).toBeNull();
     expect(parseDesignSystem({ ...ds(), font: "Comic Sans MS" })).toBeNull();
     expect(parseDesignSystem({ ...ds(), radius: 99 })).toBeNull();
+    expect(parseDesignSystem({ ...ds(), brandColor: "red" })).toBeNull();
+    expect(parseDesignSystem({ ...ds(), overrides: { light: { primary: "javascript:" } } })).toBeNull();
+    expect(parseDesignSystem({ ...ds(), overrides: { light: { nope: "#000000" } } })).toBeNull();
+    expect(parseDesignSystem({ ...ds(), accent: "blue", brandColor: "#10b981" })).toMatchObject({ accent: null, brandColor: "#10B981" });
   });
 
   it("derives the radius scale from the base radius", () => {
