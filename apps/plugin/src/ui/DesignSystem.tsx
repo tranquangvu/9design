@@ -9,12 +9,42 @@ import {
   ICON_LIBRARIES,
   RADII,
   STYLE_PRESETS,
+  contrastIssues,
+  isHex,
+  isHex6,
   radiusPx,
   resolveColors,
   type ClientMessage,
   type DesignSystem,
   type DesignSystemState,
+  type ThemeColors,
+  type ThemeToken,
 } from "@9design/shared";
+
+/** Tokens offered for hand-editing (the rest follow from them or rarely matter). */
+const EDITABLE: ThemeToken[] = [
+  "background",
+  "foreground",
+  "card",
+  "card-foreground",
+  "primary",
+  "primary-foreground",
+  "secondary",
+  "secondary-foreground",
+  "muted",
+  "muted-foreground",
+  "accent",
+  "accent-foreground",
+  "destructive",
+  "border",
+  "input",
+  "ring",
+  "chart-1",
+  "chart-2",
+  "chart-3",
+  "chart-4",
+  "chart-5",
+];
 
 /**
  * Design-system setup, in the spirit of shadcn/ui's project builder: pick a
@@ -37,6 +67,20 @@ export function DesignSystemPanel({
   useEffect(() => setSaving(false), [state, error]);
   const set = <K extends keyof DesignSystem>(key: K, value: DesignSystem[K]) => setDs((d) => ({ ...d, [key]: value }));
   const colors = resolveColors(ds);
+  const issues = contrastIssues(colors[ds.mode]);
+  const [showAdvanced, setShowAdvanced] = useState(!!(ds.overrides?.light || ds.overrides?.dark));
+  const custom = !!ds.brandColor;
+  const chooseAccent = (accent: DesignSystem["accent"]) => setDs((d) => ({ ...d, accent, brandColor: null }));
+  const chooseBrand = (hex: string) => setDs((d) => ({ ...d, accent: null, brandColor: hex.toUpperCase() }));
+  const setOverride = (token: ThemeToken, value: string | null) =>
+    setDs((d) => {
+      const mode = { ...(d.overrides?.[d.mode] ?? {}) } as Partial<ThemeColors>;
+      if (value) mode[token] = value.toUpperCase();
+      else delete mode[token];
+      const overrides = { ...(d.overrides ?? {}), [d.mode]: mode };
+      if (!Object.keys(mode).length) delete overrides[d.mode];
+      return { ...d, overrides };
+    });
   const save = (apply: boolean) => {
     setSaving(true);
     send({ type: "set_design_system", system: ds, apply });
@@ -52,6 +96,11 @@ export function DesignSystemPanel({
       </header>
       <div class="panel-body ds">
         <Preview ds={ds} />
+        {issues.length > 0 && (
+          <p class="warn small">
+            Low contrast ({ds.mode}): {issues.join("; ")}. Text may be hard to read.
+          </p>
+        )}
         {error && <p class="error small">{error}</p>}
         <p class="muted small">
           {state?.appliedAt
@@ -85,16 +134,59 @@ export function DesignSystemPanel({
 
         <Group title="Theme">
           <div class="ds-swatches">
-            <Swatch label="Base" color={BASE_COLORS[ds.baseColor][ds.mode].primary} on={ds.accent === null} onClick={() => set("accent", null)} />
+            <Swatch label="Base" color={BASE_COLORS[ds.baseColor][ds.mode].primary} on={ds.accent === null && !custom} onClick={() => chooseAccent(null)} />
             {ACCENT_IDS.map((id) => (
               <Swatch
                 label={ACCENT_COLORS[id].title}
                 color={(ACCENT_COLORS[id][ds.mode] as { primary?: string }).primary ?? colors[ds.mode].primary}
-                on={ds.accent === id}
-                onClick={() => set("accent", id)}
+                on={ds.accent === id && !custom}
+                onClick={() => chooseAccent(id)}
               />
             ))}
+            <label class={`ds-swatch ds-custom ${custom ? "on" : ""}`} title="Pick your own brand color">
+              <span style={{ background: custom ? ds.brandColor! : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }} />
+              <span class="small">Custom</span>
+              <input
+                type="color"
+                value={ds.brandColor ?? colors.light.primary.slice(0, 7)}
+                onInput={(e) => chooseBrand((e.target as HTMLInputElement).value)}
+              />
+            </label>
           </div>
+          {custom && (
+            <div class="ds-brand">
+              <span class="muted small">Brand color</span>
+              <HexInput value={ds.brandColor!} onChange={(v) => isHex6(v) && chooseBrand(v)} sixOnly />
+              <span class="muted small">Primary, charts, ring and sidebar are generated from it for light and dark.</span>
+            </div>
+          )}
+        </Group>
+
+        <Group title="Colors">
+          <button class="ghost ds-advanced" onClick={() => setShowAdvanced(!showAdvanced)}>
+            {showAdvanced ? "Hide" : "Edit"} individual colors ({ds.mode})
+          </button>
+          {showAdvanced && (
+            <div class="ds-tokens">
+              {EDITABLE.map((token) => {
+                const own = ds.overrides?.[ds.mode]?.[token];
+                const value = colors[ds.mode][token];
+                return (
+                  <div class={`ds-token ${own ? "edited" : ""}`}>
+                    <label class="ds-token-swatch" style={{ background: value }}>
+                      <input type="color" value={value.slice(0, 7)} onInput={(e) => setOverride(token, (e.target as HTMLInputElement).value)} />
+                    </label>
+                    <span class="grow small">{token}</span>
+                    <HexInput value={value} onChange={(v) => isHex(v) && setOverride(token, v)} />
+                    <button class="ghost icon" title="Reset to theme" disabled={!own} onClick={() => setOverride(token, null)}>
+                      ↺
+                    </button>
+                  </div>
+                );
+              })}
+              <p class="muted small">Edits apply to the {ds.mode} appearance; switch Appearance below to edit the other one. #RRGGBBAA adds transparency.</p>
+            </div>
+          )}
         </Group>
 
         <div class="ds-row">
@@ -163,6 +255,28 @@ function Swatch({ label, color, on, onClick }: { label: string; color: string; o
       <span style={{ background: color }} />
       <span class="small">{label}</span>
     </button>
+  );
+}
+
+/** Hex text field that commits on blur or Enter, so typing a partial value never breaks the theme. */
+function HexInput({ value, onChange, sixOnly }: { value: string; onChange: (v: string) => void; sixOnly?: boolean }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const v = (draft.startsWith("#") ? draft : `#${draft}`).trim().toUpperCase();
+    if (sixOnly ? isHex6(v) : isHex(v)) onChange(v);
+    else setDraft(value);
+  };
+  return (
+    <input
+      class="ds-hex"
+      value={draft}
+      maxLength={9}
+      spellcheck={false}
+      onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
   );
 }
 
