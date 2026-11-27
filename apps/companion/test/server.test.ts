@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
-import { PROTOCOL_VERSION, type ClientMessage, type ModelRef, type ServerMessage } from "@9design/shared";
+import { DEFAULT_DESIGN_SYSTEM, PROTOCOL_VERSION, type ClientMessage, type ModelRef, type ServerMessage } from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
 import { browserPool, findBrowser } from "../src/html/browser";
 import { readMemory } from "../src/memory";
@@ -265,6 +265,45 @@ describe("agent turn", () => {
   });
 });
 
+describe("design system setup", () => {
+  it("saves it, writes it into the file (variables, text styles, style guide) and puts it in the system prompt", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      return name === "apply_design_system" ? { variables: 38, textStyles: 11, warnings: [] } : rendered(input);
+    });
+    await p.pair("proj-ds");
+    p.send({ type: "get_workspace" });
+    expect((await p.next("workspace")).workspace.designSystem).toBeNull();
+
+    p.send({ type: "set_design_system", system: { ...DEFAULT_DESIGN_SYSTEM, style: "nova", accent: "blue" }, apply: true });
+    const { workspace } = await p.next("workspace");
+    expect(calls[0]).toMatchObject({ name: "apply_design_system", input: { collection: "Theme", modes: ["Light", "Dark"] } });
+    expect(calls[0]!.input.colors.find((c: any) => c.name === "primary").values[0]).toBe("#1447E6");
+    if (chrome) {
+      expect(calls[1]).toMatchObject({ name: "render", input: { page: "Design System", mode: "Light" } });
+      expect(workspace.designSystem?.styleGuideId).toBe("9:1");
+      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, and a style guide/);
+    } else {
+      expect((await p.next("error")).message).toMatch(/Style guide skipped/);
+    }
+    expect(workspace.designSystem).toMatchObject({ system: { style: "nova", accent: "blue" }, appliedAt: expect.any(String) });
+
+    // The agent designs with it.
+    api.script({ blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("a settings page");
+    await p.next("turn_end");
+    const system = api.requests.at(-1)!.system[1].text;
+    expect(system).toContain("# Design system");
+    expect(system).toContain("Style: Nova");
+    expect(system).toContain("ds-btn");
+
+    p.send({ type: "set_design_system", system: { style: "nope" } as any, apply: false });
+    expect((await p.next("error")).message).toMatch(/Invalid design system/);
+    p.close();
+  });
+});
+
 describe("commands and workspace", () => {
   it("/remember writes project memory without calling the model", async () => {
     const p = new FakePlugin();
@@ -365,6 +404,7 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     expect(names).toEqual(
       expect.arrayContaining(["render", "render_html", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief"]),
     );
+    expect(names).not.toContain("apply_design_system");
     expect(client.getInstructions()).toContain("get_project_context");
     await client.close();
   });
