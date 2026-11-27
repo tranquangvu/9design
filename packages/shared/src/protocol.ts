@@ -114,7 +114,13 @@ export interface Workspace {
   designSystem: DesignSystemState | null;
   /** Review every new design automatically (then fix what the reviewer finds). */
   autoReview: boolean;
+  /** Which photo services have a key (keys stay in the companion). */
+  photos: Record<PhotoProvider, boolean>;
 }
+
+/** Stock photo services the companion searches for <img data-photo> (with the user's own key). */
+export const PHOTO_PROVIDERS = ["unsplash", "pexels"] as const;
+export type PhotoProvider = (typeof PHOTO_PROVIDERS)[number];
 
 /** One finding of a design review. */
 export interface ReviewIssue {
@@ -221,6 +227,8 @@ export type ClientMessage =
   /** Build the remaining pages of the current session's flow. */
   | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
   | { type: "set_auto_review"; enabled: boolean }
+  | { type: "set_photo_key"; provider: PhotoProvider; key: string }
+  | { type: "remove_photo_key"; provider: PhotoProvider }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
   | { type: "set_design_system"; system: DesignSystem; apply: boolean };
 
