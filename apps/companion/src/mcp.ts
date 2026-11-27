@@ -187,6 +187,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           review: c.reviewHooks(),
           photoKeys: () => c.photoKeys(),
           attachment: (i) => c.attachmentAt(i),
+          replyComment: (id, message) => c.replyCommentFromTool(id, message),
           setDesignSystem: (system) => c.setDesignSystemFromTool(system),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));

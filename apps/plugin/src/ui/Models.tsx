@@ -90,6 +90,24 @@ export function ModelsPanel({
         <p className="text-xs text-muted-foreground">Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from the companion to the provider.</p>
       </Section>
       {workspace && <SpendingSection workspace={workspace} providers={providers} send={send} />}
+      {workspace && (
+        <Section title="Figma comments">
+          <PhotoRow
+            service={{ id: "unsplash", label: "Figma personal access token", help: "Token with the file_comments scope", url: "https://www.figma.com/settings (Security → Personal access tokens)" }}
+            ready={workspace.figma.token}
+            busy={pending === "figma"}
+            onSave={(token) => {
+              setPending("figma");
+              send({ type: "set_figma_token", token });
+            }}
+            onRemove={() => send({ type: "set_figma_token", token: null })}
+          />
+          <p className="text-xs text-muted-foreground">
+            /comments reads this file's open comments, makes the requested changes and replies. Paste the file's link once: /comments https://www.figma.com/design/…
+            {workspace.figma.fileKey ? " (this project's file is set)" : ""}
+          </p>
+        </Section>
+      )}
       {photos && (
         <Section title="Photos">
           <div className="flex flex-col gap-2">

@@ -38,7 +38,8 @@ import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
 import { dslToHtml } from "./html/fromDsl";
-import { HOME, readOptional, removePhotoKey, resolveKey, resolvePhotoKeys, saveConfig, storePhotoKey, writePrivate, type Config } from "./config";
+import { HOME, readOptional, removePhotoKey, resolveFigmaToken, resolveKey, resolvePhotoKeys, saveConfig, storeFigmaToken, storePhotoKey, writePrivate, type Config } from "./config";
+import { commentsPrompt, openThreads, parseFileKey, projectFileKey, replyToComment, saveFileKey, verifyFigmaToken } from "./comments";
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { monthSpend, recordSpend, turnCost } from "./spend";
 import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "./edits";
@@ -82,7 +83,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -317,6 +318,19 @@ export class Connection {
         if (!["unsplash", "pexels"].includes(msg.provider)) return;
         await removePhotoKey(this.config, msg.provider);
         return this.sendWorkspace();
+      case "set_figma_token": {
+        const token = typeof msg.token === "string" ? msg.token.trim() : null;
+        if (token) {
+          try {
+            await verifyFigmaToken(token);
+          } catch (err) {
+            return this.send({ type: "error", message: errorText(err) });
+          }
+        }
+        await storeFigmaToken(this.config, token || null);
+        if (token) this.send({ type: "notice", text: "Figma token saved: /comments works through the file's comments." });
+        return this.sendWorkspace();
+      }
       case "set_budget":
         this.config.budgetUsd = typeof msg.usd === "number" && msg.usd > 0 ? Math.round(msg.usd * 100) / 100 : undefined;
         await saveConfig(this.config);
@@ -633,6 +647,41 @@ export class Connection {
         const results = await runSelfTest((name, input) => this.callTool(name, input, "agent"), this.localContext(), context.pageName, !!ds?.appliedAt);
         this.send({ type: "notice", text: selftestReport(results) });
         return endWith("command");
+      }
+      case "/comments": {
+        const fromArg = arg ? parseFileKey(arg) : null;
+        if (arg && !fromArg) {
+          this.send({ type: "error", message: "Usage: /comments [link to this Figma file] (the link is needed once per project)." });
+          return endWith("error");
+        }
+        if (fromArg) await saveFileKey(this.projectId, fromArg);
+        const fileKey = fromArg ?? (await projectFileKey(this.projectId));
+        const token = await resolveFigmaToken(this.config);
+        if (!token) {
+          this.send({ type: "error", message: "Add a Figma personal access token (Models → Figma comments) with the file_comments scope first." });
+          return endWith("error");
+        }
+        if (!fileKey) {
+          this.send({ type: "error", message: "Paste this file's link once: /comments https://www.figma.com/design/…" });
+          return endWith("error");
+        }
+        let threads;
+        try {
+          threads = await openThreads(token, fileKey);
+        } catch (err) {
+          this.send({ type: "error", message: errorText(err) });
+          return endWith("error");
+        }
+        if (!threads.length) {
+          this.send({ type: "notice", text: "No open comments on this file." });
+          return endWith("command");
+        }
+        this.commentsFileKey = fileKey;
+        try {
+          return await this.modelTurn(sessionId, `/comments (${threads.length} open)`, commentsPrompt(threads), context, [...DEFAULT_LOCAL_TOOLS, "reply_comment"], model, false);
+        } finally {
+          this.commentsFileKey = null;
+        }
       }
       case "/kit": {
         const sub = arg.toLowerCase();
@@ -1107,6 +1156,19 @@ export class Connection {
     return { unsplash: !!keys.unsplash, pexels: !!keys.pexels };
   }
 
+  /** Set while a /comments turn runs: replies go to this file. */
+  private commentsFileKey: string | null = null;
+
+  replyCommentFromTool(commentId: string, message: string) {
+    return this.replyComment(commentId, message);
+  }
+
+  private async replyComment(commentId: string, message: string) {
+    const token = await resolveFigmaToken(this.config);
+    if (!token || !this.commentsFileKey) throw new Error("Only available while working through comments (/comments).");
+    await replyToComment(token, this.commentsFileKey, commentId, message);
+  }
+
   // ---------- team kit (in the Figma file) ----------
 
   private kitTimer?: NodeJS.Timeout;
@@ -1271,6 +1333,7 @@ export class Connection {
       review: this.reviewHooks(),
       photoKeys: () => this.photoKeys(),
       attachment: (i) => this.attachmentAt(i),
+      replyComment: (id, message) => this.replyComment(id, message),
       setDesignSystem: (system) => this.setDesignSystemFromTool(system),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
@@ -1458,6 +1521,7 @@ export class Connection {
       autoReview: this.autoReview(),
       spend: { ...(await monthSpend()), budgetUsd: this.config.budgetUsd ?? null },
       fastModel: this.config.fastModel ?? null,
+      figma: { token: !!(await resolveFigmaToken(this.config)), fileKey: await projectFileKey(this.projectId) },
       photos: await this.photoStatus(),
     };
     this.send({ type: "workspace", workspace });

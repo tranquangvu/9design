@@ -120,6 +120,8 @@ export interface Workspace {
   spend: { month: string; usd: number; budgetUsd: number | null };
   /** Model for reviews and routine jobs (states, responsive versions, translations); null = the chat's model. */
   fastModel: ModelRef | null;
+  /** Figma comments: whether a token is set (it stays in the companion) and this project's file key. */
+  figma: { token: boolean; fileKey: string | null };
 }
 
 /** Stock photo services the companion searches for <img data-photo> (with the user's own key). */
@@ -252,6 +254,7 @@ export type ClientMessage =
   | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
   | { type: "set_auto_review"; enabled: boolean }
   | { type: "set_budget"; usd: number | null }
+  | { type: "set_figma_token"; token: string | null }
   | { type: "set_fast_model"; model: ModelRef | null }
   | { type: "set_photo_key"; provider: PhotoProvider; key: string }
   | { type: "remove_photo_key"; provider: PhotoProvider }

@@ -31,6 +31,8 @@ export interface LocalToolContext {
   flow?: FlowHooks;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
   photoKeys?(): Promise<PhotoKeys>;
+  /** Reply on a Figma comment (comments turns only). */
+  replyComment?(commentId: string, message: string): Promise<void>;
   /** Images the user attached to the current prompt. */
   attachment?(index: number): ScreenshotResult | null;
   /** Save and apply the project's design system (variables, text styles, components, style guide). */
@@ -254,6 +256,16 @@ export const LOCAL_TOOLS = {
       const c = ds ? resolveColors(ds.system)[ds.system.mode === "dark" ? "dark" : "light"] : null;
       const html = chartHtml(input, c ? { colors: ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"].map((k) => (c as Record<string, string>)[k]!.slice(0, 7)), muted: c["muted-foreground"], grid: c.border } : {});
       return { html, hint: "Paste this HTML where the chart goes in your render_html markup." };
+    },
+  }),
+
+  reply_comment: define({
+    description: "Reply on a Figma comment thread (as the user, through their Figma token): what you changed, or your answer or proposal.",
+    schema: z.object({ commentId: z.string().regex(/^[0-9]{1,20}$/), message: z.string().min(1).max(1500) }),
+    async run({ commentId, message }, ctx) {
+      if (!ctx.replyComment) throw new Error("Only available when working through the file's comments (/comments).");
+      await ctx.replyComment(commentId, message);
+      return "Replied.";
     },
   }),
 

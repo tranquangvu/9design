@@ -33,6 +33,8 @@ export interface Config {
   budgetUsd?: number;
   /** Model for reviews and routine jobs. */
   fastModel?: ModelRef;
+  /** Fallback storage for the Figma token (no keychain). */
+  figmaToken?: string;
   /** Fallback storage for photo service keys (no keychain). */
   photoKeys?: Partial<Record<PhotoProvider, string>>;
   /** Legacy (v0.4), migrated to defaultModel on load. */
@@ -129,6 +131,20 @@ export async function removeKey(config: Config, provider: ApiProviderId): Promis
   if (config.apiKeys) delete config.apiKeys[provider];
   if (provider === "anthropic") delete config.apiKey;
   if (provider === "compatible") delete config.compatibleBaseUrl;
+  await saveConfig(config);
+}
+
+/** Figma personal access token (comments): env, then keychain, then config.json. */
+export async function resolveFigmaToken(config: Config): Promise<string | undefined> {
+  return process.env.NINEDESIGN_FIGMA_TOKEN || (await readKeychain("figma-token")) || config.figmaToken || undefined;
+}
+
+export async function storeFigmaToken(config: Config, token: string | null): Promise<void> {
+  if (token === null) {
+    await deleteKeychain("figma-token");
+    config.figmaToken = undefined;
+  } else if (await writeKeychain("figma-token", token)) config.figmaToken = undefined;
+  else config.figmaToken = token;
   await saveConfig(config);
 }
 

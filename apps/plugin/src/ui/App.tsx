@@ -60,6 +60,7 @@ const COMMANDS = [
   { name: "/snapshot", help: "/snapshot [title]: save a named version in the file history" },
   { name: "/selftest", help: "Check every canvas tool in this Figma (scratch page, removed afterwards)" },
   { name: "/kit", help: "/kit [push|pull]: share the design system, brief, memory and project skills through this file" },
+  { name: "/comments", help: "/comments [file link]: work through the file's open comments and reply" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },
