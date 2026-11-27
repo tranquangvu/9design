@@ -84,6 +84,13 @@
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
 
+## Whole apps and features ✅
+
+- `plan_flow`: the agent plans every screen of an app, feature or flow (purpose, content, links) before drawing
+- The companion builds every page, one turn each (any provider), into one Figma section, in one design language
+- data-link → prototype connections and a flow starting point: Present clicks through the app
+- Flow card in the plugin: progress, Stop/Continue, failed pages retried, click a page to show it
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback

@@ -177,6 +177,14 @@ messages: <context> + new prompt          volatile
 - The transcript is append-only and stored verbatim, including thinking blocks. Long sessions are shortened with `/compact` (new session), never by editing history.
 - The canvas is the source of truth. Before editing, the model re-reads the current state with `get_selection` instead of trusting old render inputs.
 
+## Flows (apps, features, multi-screen requests)
+
+1. The system prompt's flow guide tells the model to plan first. `plan_flow` (local tool) validates the plan: unique page slugs, and links only to pages in the plan. It stores the plan as the session's `Flow`: pages, platform, width (and 844px height on mobile), and a section name.
+2. When the planning turn ends, `Connection.runFlow` builds the pending pages, one model turn each, with `pagePrompt(flow, page)`. Each turn gets its own step budget and continues the same session thread, so the model sees the pages it already drew and keeps one design language. This works for API and CLI providers alike. External MCP agents get a plan_flow result telling them to build every page in their own loop.
+3. `render_html` with `flowPage` takes the flow's size, the page's name and the flow's section (`render.section`: the plugin places pages side by side in one Figma section). It also marks the page done with its frame id. Building a page again replaces its frame. Elements with `data-link="<page id>"` carry DSL `link` (stored as plugin data).
+4. After the last page, the internal `link_flow` tool sets an On click → Navigate reaction on every linked element and registers the flow's starting point, so Present clicks through the app.
+5. Stop pauses the flow; unfinished pages go back to pending and `continue_flow` resumes them. Pages a turn did not render are marked failed and retried on Continue. The flow is saved with the session and shown in the plugin's flow card. Clicking a page there selects its frame.
+
 ## Security model
 
 The companion holds an API key, listens on localhost and fetches URLs chosen by a model. Defenses:

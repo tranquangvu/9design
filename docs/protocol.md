@@ -1,6 +1,6 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **10**. The same port also serves the [MCP endpoint](#mcp-endpoint).
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **11**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
@@ -101,6 +101,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
+- **v11**: flows: `flow {flow}` (server), `continue_flow {context, model}`, `Session.flow`, DSL `link`, `render.section`, internal `link_flow`, `plan_flow` tool and render_html `flowPage`.
 - **v10**: skills: `install_skill {source, scope}`, `remove_skill {name, scope}`, `set_skill_enabled {name, enabled}`, `SkillSummary.enabled/origin`; `/<skill>` prompts; `read_skill_file` tool.
 - **v9**: Tailwind-named tokens: frame `effectStyle`; `apply_design_system` gains `strings`, `effectStyles`, `renames`, per-token `codeSyntax`/`description` and text style `bind`.
 - **v8**: components and spacing: frame `component`/`variant`/`strokeInLayout`, text `property`, `render` results with `components`, internal `swap_components` and `nodes_exist` tools, `DesignSystemState.components`.
