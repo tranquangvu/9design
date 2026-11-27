@@ -66,3 +66,30 @@ describe("DSL schema", () => {
     }
   });
 });
+
+describe("motion tools", () => {
+  it("prototype interactions default to Smart Animate, 300ms, ease-out", () => {
+    const parsed = TOOL_INPUTS.prototype.parse({
+      interactions: [
+        { nodeId: "1:2", trigger: "click", action: "navigate", targetId: "1:9", animation: {} },
+        { nodeId: "1:3", trigger: "hover", action: "change-to", targetId: "4:1", animation: { durationMs: 150, easing: [0.2, 0, 0, 1] } },
+      ],
+    });
+    expect(parsed.replace).toBe(true);
+    expect(parsed.interactions[0]!.animation).toEqual({ type: "smart-animate", durationMs: 300, easing: "ease-out" });
+    expect(parsed.interactions[1]!.animation!.easing).toEqual([0.2, 0, 0, 1]);
+    expect(TOOL_INPUTS.prototype.safeParse({ interactions: [{ nodeId: "1:2", trigger: "wiggle", action: "navigate" }] }).success).toBe(false);
+  });
+
+  it("motion keyframes take numbers or hex colors and Figma animation styles by name", () => {
+    const parsed = TOOL_INPUTS.motion.parse({
+      tracks: [
+        { nodeId: "1:2", property: "opacity", keyframes: [{ at: 0, value: 0 }, { at: 0.4, value: 1, easing: "ease-out" }] },
+        { nodeId: "1:3", property: "fill", keyframes: [{ at: 0, value: "#FF0000" }] },
+      ],
+      styles: [{ nodeId: "1:4", style: "Fade in", durationSec: 0.4 }],
+    });
+    expect(parsed.tracks).toHaveLength(2);
+    expect(TOOL_INPUTS.motion.safeParse({ tracks: [{ nodeId: "1:2", property: "opacity", keyframes: [] }] }).success).toBe(false);
+  });
+});

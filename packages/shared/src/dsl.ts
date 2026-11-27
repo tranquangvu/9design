@@ -325,6 +325,81 @@ export const GetDesignContextInput = z.object({
 });
 export type GetDesignContextInput = z.infer<typeof GetDesignContextInput>;
 export const GetPageOverviewInput = z.object({});
+const Easing = z
+  .union([
+    z.enum(["ease-out", "ease-in", "ease-in-out", "linear", "ease-out-back", "ease-in-back", "ease-in-out-back", "gentle", "quick", "bouncy", "slow"]),
+    z.array(z.number()).length(4).describe("Cubic bezier [x1, y1, x2, y2]"),
+  ])
+  .describe("Easing: ease-out for things entering, ease-in for leaving, springs (gentle, quick, bouncy, slow) for playful UI");
+
+export const PrototypeInput = z.object({
+  interactions: z
+    .array(
+      z.object({
+        nodeId: z.string().describe("Figma id of the element that reacts (a button, a card, a whole frame for after-delay)"),
+        trigger: z.enum(["click", "hover", "press", "drag", "after-delay", "mouse-enter", "mouse-leave", "mouse-down", "mouse-up", "key"]),
+        delayMs: z.number().min(0).max(60_000).optional().describe("after-delay: wait before the action (default 800); mouse-*: delay"),
+        key: z.string().max(20).optional().describe("trigger key: a key name like 'ArrowRight', 'Enter', 'Escape' or a single character"),
+        action: z.enum(["navigate", "overlay", "swap", "scroll-to", "change-to", "back", "close", "url"]),
+        targetId: z
+          .string()
+          .optional()
+          .describe("Figma id: the frame to go to (navigate, overlay, swap), the node to scroll to, or the variant to change to (change-to, on a variant of a component set)"),
+        url: z.string().max(500).optional(),
+        animation: z
+          .object({
+            type: z.enum(["smart-animate", "dissolve", "instant", "move-in", "move-out", "push", "slide-in", "slide-out", "scroll-animate"]).default("smart-animate"),
+            direction: z.enum(["left", "right", "up", "down"]).optional().describe("move/push/slide: the direction the content travels"),
+            durationMs: z.number().min(0).max(10_000).default(300),
+            easing: Easing.default("ease-out"),
+          })
+          .optional()
+          .describe("Default: smart animate, 300ms, ease-out. Smart animate morphs layers with the same name between the two frames"),
+      }),
+    )
+    .max(100)
+    .default([]),
+  replace: z.boolean().default(true).describe("Replace each node's existing interactions (default) or add to them"),
+  startFrames: z.array(z.object({ frameId: z.string(), name: z.string().min(1).max(100) })).max(10).optional().describe("Flow starting points for Present"),
+  scroll: z
+    .array(z.object({ frameId: z.string(), overflow: z.enum(["none", "vertical", "horizontal", "both"]), fixedChildren: z.number().int().min(0).max(50).optional() }))
+    .max(50)
+    .optional()
+    .describe("Scrolling inside frames (carousels: horizontal) and how many of the frame's first children stay fixed (headers, tab bars)"),
+});
+export type PrototypeInput = z.infer<typeof PrototypeInput>;
+
+const MotionValue = z.union([z.number(), HexColor]);
+export const MotionInput = z.object({
+  tracks: z
+    .array(
+      z.object({
+        nodeId: z.string().describe("Figma id of a layer inside a top-level frame (the frame's timeline)"),
+        property: z.enum(["opacity", "x", "y", "scale", "scale-x", "scale-y", "rotation", "width", "height", "radius", "fill", "gap"]).describe("x / y move the layer relative to its place (px); scale 1 = 100%; rotation in degrees; fill is a hex color"),
+        keyframes: z
+          .array(z.object({ at: z.number().min(0).max(120).describe("Seconds on the timeline"), value: MotionValue, easing: Easing.optional().describe("Easing into this keyframe") }))
+          .min(1)
+          .max(30),
+      }),
+    )
+    .max(200)
+    .default([]),
+  styles: z
+    .array(
+      z.object({
+        nodeId: z.string(),
+        style: z.string().min(1).max(80).describe("Name of a Figma animation style (listed by get_design_context as animationStyles)"),
+        durationSec: z.number().min(0).max(60).optional(),
+        offsetSec: z.number().min(0).max(120).optional().describe("Start time on the timeline"),
+        props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      }),
+    )
+    .max(100)
+    .default([]),
+  clear: z.array(z.string()).max(200).optional().describe("Figma ids whose Motion tracks and styles to remove first"),
+});
+export type MotionInput = z.infer<typeof MotionInput>;
+
 export const CheckDesignInput = z.object({
   nodeId: z.string().optional().describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
 });
@@ -410,6 +485,8 @@ export const TOOL_INPUTS = {
   get_design_context: GetDesignContextInput,
   get_page_overview: GetPageOverviewInput,
   check_design: CheckDesignInput,
+  prototype: PrototypeInput,
+  motion: MotionInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */
