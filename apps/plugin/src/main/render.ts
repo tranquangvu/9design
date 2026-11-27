@@ -17,6 +17,9 @@ import { applyMode, usePage } from "./design";
 import { LINK_KEY, placeInSection } from "./flow";
 import { Tokens } from "./tokens";
 
+/** Marks an image layer drawn as a gray placeholder because its image could not be downloaded. */
+export const PLACEHOLDER_KEY = "9design:placeholder";
+
 let lastRenderedId: string | null = null;
 export const getLastRenderedId = () => lastRenderedId;
 export const setLastRenderedId = (id: string) => void (lastRenderedId = id);
@@ -203,6 +206,7 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
         r.setPluginData("9design:src", spec.url);
       } else {
         r.fills = [solid("#E5E7EB")!];
+        r.setPluginData(PLACEHOLDER_KEY, spec.url);
         ctx.warnings.push(`Image for "${spec.id}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
       }
       applyRadius(r, spec.radius);

@@ -5,6 +5,7 @@ import {
   TOOL_INPUTS,
   type AssetMap,
   type Flow,
+  type Review,
   type CanvasToolName,
   type ClientMessage,
   type ModelRef,
@@ -27,6 +28,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./comp
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
+import { ReviewCard } from "./Review";
+import { Switch } from "./components/ui/switch";
 import { cn } from "./lib/utils";
 import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
 import { Panel } from "./Panel";
@@ -42,6 +45,7 @@ type ChatItem =
 
 const COMMANDS = [
   { name: "/init", help: "Inspect the file and write the project brief" },
+  { name: "/review", help: "Review and polish the selection (or the last design)" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },
@@ -86,6 +90,7 @@ export function App() {
   const [showSkills, setShowSkills] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
   const [flow, setFlow] = useState<Flow | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -199,6 +204,9 @@ export function App() {
       case "workspace":
         setWorkspace(msg.workspace);
         break;
+      case "review":
+        setReview(msg.review);
+        break;
       case "flow": {
         // Announce each page as its build starts.
         const started = msg.flow?.pages.find((p, i) => p.status === "building" && flow?.pages[i]?.status !== "building");
@@ -246,10 +254,11 @@ export function App() {
     setItems([]);
     setUsage(null);
     setFlow(null);
+    setReview(null);
   }
 
   /** A flow being built keeps the chat busy across its page turns. */
-  const working = busy || flow?.status === "building";
+  const working = busy || flow?.status === "building" || review?.status === "reviewing" || review?.status === "fixing";
 
   function sendPrompt(text: string) {
     if (working) return;
@@ -397,12 +406,17 @@ export function App() {
             onContinue={() => send({ type: "continue_flow", context, model })}
           />
         )}
+        {review && (
+          <ReviewCard review={review} onShow={(id) => toMain({ type: "show_node", id })} onDismiss={() => setReview(null)} />
+        )}
         <Composer
           skills={workspace?.skills ?? []}
           busy={working}
           context={context}
           onSend={sendPrompt}
           onStop={() => send({ type: "abort" })}
+          autoReview={workspace?.autoReview ?? true}
+          onAutoReview={(enabled) => send({ type: "set_auto_review", enabled })}
           picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={working} />}
         />
       </div>
@@ -479,6 +493,8 @@ function Composer({
   onSend,
   onStop,
   picker,
+  autoReview,
+  onAutoReview,
 }: {
   skills: SkillSummary[];
   busy: boolean;
@@ -486,6 +502,8 @@ function Composer({
   onSend: (text: string) => void;
   onStop: () => void;
   picker: ReactNode;
+  autoReview: boolean;
+  onAutoReview: (enabled: boolean) => void;
 }) {
   const [text, setText] = useState("");
   const submit = () => {
@@ -547,6 +565,17 @@ function Composer({
         />
         <div className="flex items-center gap-2 p-1.5">
           <div className="flex min-w-0 flex-1">{picker}</div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                  <Switch size="sm" checked={autoReview} onCheckedChange={(v) => onAutoReview(v)} />
+                  Review
+                </label>
+              }
+            />
+            <TooltipContent>Review each new design with fresh eyes, then fix what the reviewer finds (uses more tokens)</TooltipContent>
+          </Tooltip>
           {busy ? (
             <Button variant="destructive" size="icon-sm" aria-label="Stop" onClick={onStop}>
               <SquareIcon className="fill-current" />

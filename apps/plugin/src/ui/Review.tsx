@@ -1,0 +1,77 @@
+import { useState } from "react";
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleDotIcon, Loader2Icon, ScanEyeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import type { Review, ReviewIssue } from "@9design/shared";
+import { Badge } from "./components/ui/badge";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
+
+const SEVERITY_CLASS: Record<ReviewIssue["severity"], string> = {
+  P0: "bg-destructive text-white",
+  P1: "bg-destructive/15 text-destructive-foreground",
+  P2: "bg-warning/20 text-foreground",
+  P3: "bg-muted text-muted-foreground",
+};
+
+/** The running or last design review: score per round, issues with their status, click an issue to select its layer. */
+export function ReviewCard({ review, onShow, onDismiss }: { review: Review; onShow: (nodeId: string) => void; onDismiss: () => void }) {
+  const [open, setOpen] = useState(true);
+  const running = review.status === "reviewing" || review.status === "fixing";
+  const last = review.history[review.history.length - 1];
+  const first = review.history[0];
+  const issues = review.issues.filter((i) => i.severity !== "P3" || i.status !== "resolved");
+  return (
+    <div className="mx-2 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-xs">
+      <div className="flex items-center gap-2">
+        <ScanEyeIcon className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+          {running ? (review.status === "reviewing" ? `Reviewing · round ${review.round}` : `Fixing · round ${review.round}`) : "Design review"}
+        </span>
+        {last && (
+          <Badge variant={review.disposition === "ship" ? "success" : "secondary"}>
+            {last.maxScore ? (first && first !== last && first.maxScore ? `${first.score} → ${last.score}/${last.maxScore}` : `${last.score}/${last.maxScore}`) : "unscored"}
+            {review.disposition ? ` · ${review.disposition}` : ""}
+          </Badge>
+        )}
+        {running ? (
+          <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
+        ) : (
+          <Button variant="ghost" size="icon-xs" aria-label="Dismiss review" onClick={onDismiss}>
+            <XIcon />
+          </Button>
+        )}
+        {issues.length > 0 && (
+          <Button variant="ghost" size="icon-xs" aria-label={open ? "Hide issues" : "Show issues"} onClick={() => setOpen(!open)}>
+            {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
+          </Button>
+        )}
+      </div>
+      {review.summary && open && <p className="text-xs text-muted-foreground">{review.summary}</p>}
+      {open && issues.length > 0 && (
+        <div className="flex max-h-40 flex-col overflow-y-auto">
+          {issues.map((i) => (
+            <button
+              key={i.n}
+              disabled={!i.nodeId}
+              onClick={() => i.nodeId && onShow(i.nodeId)}
+              title={`${i.problem}\n→ ${i.fix}`}
+              className="flex items-start gap-2 rounded-sm px-1 py-1 text-left text-xs hover:bg-accent disabled:hover:bg-transparent"
+            >
+              <span className="flex h-4 shrink-0 items-center">
+                {i.status === "resolved" ? (
+                  <CheckIcon className="size-3.5 text-success" />
+                ) : i.status === "partial" || i.status === "unresolved" ? (
+                  <TriangleAlertIcon className="size-3.5 text-muted-foreground" />
+                ) : (
+                  <CircleDotIcon className="size-3.5 text-muted-foreground" />
+                )}
+              </span>
+              <span className={cn("shrink-0 rounded px-1 text-[10px] leading-4 font-medium", SEVERITY_CLASS[i.severity])}>{i.severity}</span>
+              <span className={cn("min-w-0 flex-1", i.status === "resolved" && "text-muted-foreground line-through")}>{i.problem}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {review.status === "stopped" && <p className="text-xs text-muted-foreground">Review stopped. Type /review to run it again.</p>}
+    </div>
+  );
+}

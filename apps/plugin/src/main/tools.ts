@@ -1,6 +1,7 @@
 import type {
   ApplyDesignSystemInput,
   CanvasToolName,
+  CheckDesignInput,
   LinkFlowInput,
   NodesExistInput,
   SwapComponentsInput,
@@ -12,6 +13,7 @@ import type {
 } from "@9design/shared";
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
+import { checkDesign } from "./check";
 import { applyDesignSystem, swapComponents } from "./design";
 import { linkFlow } from "./flow";
 import { getLastRenderedId, render } from "./render";
@@ -37,6 +39,8 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return designContext(input as GetDesignContextInput);
     case "get_page_overview":
       return pageOverview();
+    case "check_design":
+      return checkDesign(input as CheckDesignInput);
     case "apply_design_system":
       return applyDesignSystem(input as ApplyDesignSystemInput);
     case "swap_components":
@@ -47,7 +51,7 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return {
         nodes: found.flatMap((n) =>
-          n && !n.removed && "width" in n ? [{ id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height) }] : [],
+          n && !n.removed && "width" in n ? [{ id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height), top: topFrame(n).id }] : [],
         ),
       };
     }
@@ -132,6 +136,13 @@ async function components() {
     if (out.length >= MAX_COMPONENTS) break;
   }
   return out;
+}
+
+/** The outermost node below the page (or a section) that contains `node`. */
+function topFrame(node: BaseNode): BaseNode {
+  let n = node;
+  while (n.parent && n.parent.type !== "PAGE" && n.parent.type !== "SECTION") n = n.parent;
+  return n;
 }
 
 function pageOf(node: BaseNode): PageNode | null {
