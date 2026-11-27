@@ -1,5 +1,12 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useState } from "react";
+import { CheckCircle2Icon, KeyRoundIcon, RefreshCwIcon, TerminalIcon, XIcon } from "lucide-react";
 import type { ApiProviderId, ClientMessage, ModelRef, ProviderInfo } from "@9design/shared";
+import { Badge } from "./components/ui/badge";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "./components/ui/select";
+import { Section } from "./Panel";
+import { cn } from "./lib/utils";
 
 /**
  * Connect models: API keys (Anthropic, OpenAI, Gemini, any OpenAI-compatible
@@ -19,50 +26,71 @@ const CLI_HELP: Record<string, { install: string; login: string; plan: string }>
   codex: { install: "npm install -g @openai/codex", login: "codex login", plan: "your ChatGPT plan" },
 };
 
-export function ModelsPanel({
-  providers,
-  send,
-  error,
-}: {
-  providers: ProviderInfo[];
-  send: (msg: ClientMessage) => void;
-  error: string;
-}) {
-  const [pending, setPending] = useState<string>("");
+const Code = ({ children }: { children: string }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>;
+
+export function ModelsPanel({ providers, send, error }: { providers: ProviderInfo[]; send: (msg: ClientMessage) => void; error: string }) {
+  const [pending, setPending] = useState("");
   useEffect(() => setPending(""), [providers, error]);
   const cli = providers.filter((p) => p.kind === "cli");
   const api = providers.filter((p) => p.kind === "api");
   return (
-    <div class="models">
-      <p class="muted small">Use your own plan through a CLI you are signed in to, or your own API keys. Pick the model per prompt in the chat.</p>
-      {error && <p class="error">{error}</p>}
-      <h4>Your plan, via a signed-in CLI</h4>
-      {cli.map((p) => (
-        <CliRow provider={p} />
-      ))}
-      <button
-        class="ghost"
-        disabled={pending === "refresh"}
-        onClick={() => {
-          setPending("refresh");
-          send({ type: "refresh_providers" });
-        }}
+    <>
+      <p className="text-sm text-muted-foreground">Use your own plan through a CLI you are signed in to, or your own API keys. Pick the model per prompt in the chat.</p>
+      {error && <p className="text-sm text-destructive-foreground">{error}</p>}
+      <Section
+        title="Your plan, via a signed-in CLI"
+        action={
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={pending === "refresh"}
+            onClick={() => {
+              setPending("refresh");
+              send({ type: "refresh_providers" });
+            }}
+          >
+            <RefreshCwIcon className={cn(pending === "refresh" && "animate-spin")} />
+            {pending === "refresh" ? "Checking…" : "Refresh"}
+          </Button>
+        }
       >
-        {pending === "refresh" ? "Checking…" : "Refresh"}
-      </button>
-      <h4>API keys</h4>
-      {api.map((p) => (
-        <ApiRow
-          provider={p}
-          busy={pending === p.id}
-          onSave={(key, baseUrl) => {
-            setPending(p.id);
-            send({ type: "set_api_key", provider: p.id as ApiProviderId, key, ...(baseUrl !== undefined ? { baseUrl } : {}) });
-          }}
-          onRemove={() => send({ type: "remove_api_key", provider: p.id as ApiProviderId })}
-        />
-      ))}
-      <p class="muted small">Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from the companion to the provider.</p>
+        <div className="flex flex-col gap-2">
+          {cli.map((p) => (
+            <CliRow key={p.id} provider={p} />
+          ))}
+        </div>
+      </Section>
+      <Section title="API keys">
+        <div className="flex flex-col gap-2">
+          {api.map((p) => (
+            <ApiRow
+              key={p.id}
+              provider={p}
+              busy={pending === p.id}
+              onSave={(key, baseUrl) => {
+                setPending(p.id);
+                send({ type: "set_api_key", provider: p.id as ApiProviderId, key, ...(baseUrl !== undefined ? { baseUrl } : {}) });
+              }}
+              onRemove={() => send({ type: "remove_api_key", provider: p.id as ApiProviderId })}
+            />
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from the companion to the provider.</p>
+      </Section>
+    </>
+  );
+}
+
+function ProviderRow({ ready, icon, title, status, action, children }: { ready: boolean; icon: React.ReactNode; title: string; status: string; action?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className={cn("flex flex-col gap-2 rounded-lg border p-3", ready && "border-success/40")}>
+      <div className="flex items-center gap-2">
+        <span className="text-muted-foreground [&>svg]:size-4">{ready ? <CheckCircle2Icon className="text-success" /> : icon}</span>
+        <span className="flex-1 font-medium">{title}</span>
+        <Badge variant={ready ? "success" : "secondary"}>{status}</Badge>
+        {action}
+      </div>
+      {children}
     </div>
   );
 }
@@ -70,84 +98,71 @@ export function ModelsPanel({
 function CliRow({ provider: p }: { provider: ProviderInfo }) {
   const help = CLI_HELP[p.id];
   return (
-    <div class={`provider ${p.ready ? "ready" : ""}`}>
-      <div class="row">
-        <strong class="grow">{p.label}</strong>
-        <span class="tag">{p.status}</span>
-      </div>
+    <ProviderRow ready={p.ready} icon={<TerminalIcon />} title={p.label} status={p.status}>
       {help && !p.ready && (
-        <div class="muted small">
+        <p className="text-xs text-muted-foreground">
           Uses {help.plan}.{" "}
           {!p.cli?.installed ? (
             <>
-              Install: <code>{help.install}</code>
+              Install: <Code>{help.install}</Code>
             </>
           ) : (
             <>
-              Sign in: run <code>{help.login}</code> in a terminal
+              Sign in: run <Code>{help.login}</Code> in a terminal
             </>
           )}
           , then press Refresh.
-        </div>
+        </p>
       )}
-      {p.cli?.error && <div class="error small">{p.cli.error}</div>}
-    </div>
+      {p.cli?.error && <p className="text-xs text-destructive-foreground">{p.cli.error}</p>}
+    </ProviderRow>
   );
 }
 
-function ApiRow({
-  provider: p,
-  busy,
-  onSave,
-  onRemove,
-}: {
-  provider: ProviderInfo;
-  busy: boolean;
-  onSave: (key: string, baseUrl?: string) => void;
-  onRemove: () => void;
-}) {
+function ApiRow({ provider: p, busy, onSave, onRemove }: { provider: ProviderInfo; busy: boolean; onSave: (key: string, baseUrl?: string) => void; onRemove: () => void }) {
   const compatible = p.id === "compatible";
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(p.baseUrl ?? "");
   const [open, setOpen] = useState(false);
   const canSave = compatible ? !!baseUrl.trim() : !!key.trim();
   return (
-    <div class={`provider ${p.ready ? "ready" : ""}`}>
-      <div class="row">
-        <strong class="grow">{p.label}</strong>
-        <span class="tag">{p.status}</span>
-        {p.ready ? (
-          <button class="ghost icon" title="Remove" onClick={onRemove}>
-            ×
-          </button>
+    <ProviderRow
+      ready={p.ready}
+      icon={<KeyRoundIcon />}
+      title={p.label}
+      status={p.status}
+      action={
+        p.ready ? (
+          <Button variant="ghost" size="icon-xs" title="Remove" onClick={onRemove}>
+            <XIcon />
+          </Button>
         ) : (
-          <button class="ghost" onClick={() => setOpen(!open)}>
+          <Button variant="outline" size="xs" onClick={() => setOpen(!open)}>
             {open ? "Cancel" : "Add"}
-          </button>
-        )}
-      </div>
+          </Button>
+        )
+      }
+    >
       {open && !p.ready && (
         <form
-          class="key-form"
+          className="flex flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (canSave) onSave(key, compatible ? baseUrl : undefined);
           }}
         >
           {compatible && (
-            <input
-              value={baseUrl}
-              onInput={(e) => setBaseUrl((e.target as HTMLInputElement).value)}
-              placeholder="Base URL, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1"
-            />
+            <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Base URL, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1" />
           )}
-          <input type="password" value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} placeholder={KEY_PLACEHOLDER[p.id as ApiProviderId]} />
-          <button type="submit" disabled={!canSave || busy}>
-            {busy ? "Verifying…" : "Save"}
-          </button>
+          <div className="flex gap-2">
+            <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={KEY_PLACEHOLDER[p.id as ApiProviderId]} />
+            <Button type="submit" disabled={!canSave || busy}>
+              {busy ? "Verifying…" : "Save"}
+            </Button>
+          </div>
         </form>
       )}
-    </div>
+    </ProviderRow>
   );
 }
 
@@ -160,17 +175,7 @@ const decode = (v: string): ModelRef => {
 };
 
 /** Model picker in the composer. "Other…" lets the user type any model id for a provider. */
-export function ModelPicker({
-  providers,
-  value,
-  onChange,
-  disabled,
-}: {
-  providers: ProviderInfo[];
-  value: ModelRef | null;
-  onChange: (ref: ModelRef) => void;
-  disabled: boolean;
-}) {
+export function ModelPicker({ providers, value, onChange, disabled }: { providers: ProviderInfo[]; value: ModelRef | null; onChange: (ref: ModelRef) => void; disabled: boolean }) {
   const [custom, setCustom] = useState<ModelRef["provider"] | null>(null);
   const [customId, setCustomId] = useState("");
   const ready = providers.filter((p) => p.ready);
@@ -180,53 +185,57 @@ export function ModelPicker({
     const label = providers.find((p) => p.id === custom)?.label ?? custom;
     return (
       <form
-        class="model-custom"
+        className="flex min-w-0 flex-1 gap-1"
         onSubmit={(e) => {
           e.preventDefault();
           if (customId.trim()) onChange({ provider: custom, model: customId.trim() });
           setCustom(null);
         }}
       >
-        <input value={customId} autoFocus onInput={(e) => setCustomId((e.target as HTMLInputElement).value)} placeholder={`${label} model id`} />
-        <button type="submit" class="ghost">
+        <Input className="h-8" value={customId} autoFocus onChange={(e) => setCustomId(e.target.value)} placeholder={`${label} model id`} />
+        <Button type="submit" variant="outline" size="sm">
           Use
-        </button>
-        <button type="button" class="ghost" onClick={() => setCustom(null)}>
-          ×
-        </button>
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setCustom(null)}>
+          <XIcon />
+        </Button>
       </form>
     );
   }
 
   const listed = (p: ProviderInfo) => p.models.some((m) => value && value.provider === p.id && m.id === value.model);
   return (
-    <select
-      class="model-picker"
-      title="Model for this prompt"
+    <Select
+      value={value ? encode(value) : null}
       disabled={disabled}
-      value={value ? encode(value) : ""}
-      onChange={(e) => {
-        const v = (e.target as HTMLSelectElement).value;
+      onValueChange={(v) => {
+        if (typeof v !== "string") return;
         if (v.startsWith("custom|")) {
           setCustomId("");
           setCustom(v.slice(7) as ModelRef["provider"]);
         } else onChange(decode(v));
       }}
     >
-      {!value && <option value="">Choose a model</option>}
-      {ready.map((p) => (
-        <optgroup label={p.label}>
-          {p.models.map((m) => (
-            <option value={encode({ provider: p.id, model: m.id })}>
-              {m.label}
-              {m.note ? ` · ${m.note}` : ""}
-            </option>
-          ))}
-          {value && value.provider === p.id && !listed(p) && <option value={encode(value)}>{value.model}</option>}
-          {p.customModels && <option value={`custom|${p.id}`}>Other {p.label} model…</option>}
-        </optgroup>
-      ))}
-    </select>
+      <SelectTrigger size="sm" className="min-w-0 max-w-60" title="Model for this prompt">
+        <SelectValue>{(v: string | null) => (v ? modelLabel(providers, decode(v)) : "Choose a model")}</SelectValue>
+      </SelectTrigger>
+      <SelectContent className="max-h-80">
+        {ready.map((p, i) => (
+          <SelectGroup key={p.id}>
+            {i > 0 && <SelectSeparator />}
+            <SelectLabel>{p.label}</SelectLabel>
+            {p.models.map((m) => (
+              <SelectItem key={m.id} value={encode({ provider: p.id, model: m.id })}>
+                {m.label}
+                {m.note ? <span className="text-muted-foreground">· {m.note}</span> : null}
+              </SelectItem>
+            ))}
+            {value && value.provider === p.id && !listed(p) && <SelectItem value={encode(value)}>{value.model}</SelectItem>}
+            {p.customModels && <SelectItem value={`custom|${p.id}`}>Other {p.label} model…</SelectItem>}
+          </SelectGroup>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

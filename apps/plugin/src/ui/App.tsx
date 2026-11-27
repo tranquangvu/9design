@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
-  type CanvasToolName,
   type AssetMap,
+  type CanvasToolName,
   type ClientMessage,
   type ModelRef,
-  type ProviderInfo,
   type PromptContext,
+  type ProviderInfo,
   type ServerMessage,
   type SessionSummary,
   type ToolName,
@@ -16,11 +16,18 @@ import {
   type Workspace,
 } from "@9design/shared";
 import type { MainToUi, UiToMain } from "../messages";
+import { CopyCommand } from "./ClaudeCode";
+import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
+import { Button } from "./components/ui/button";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "./components/ui/select";
+import { Textarea } from "./components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { DesignSystemPanel } from "./DesignSystem";
-import { ProjectPanel } from "./ProjectPanel";
-import { CopyCommand } from "./ClaudeCode";
+import { cn } from "./lib/utils";
 import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
+import { Panel } from "./Panel";
+import { ProjectPanel } from "./ProjectPanel";
 import { Pairing, WaitingForCompanion } from "./Setup";
 
 type ChatItem =
@@ -46,6 +53,8 @@ const SELECTION_SUGGESTIONS = [
   "Make a mobile version (390px)",
   "Give me 3 variations",
 ];
+
+const NEW_SESSION = "__new__";
 
 const toMain = (msg: UiToMain) => parent.postMessage({ pluginMessage: msg }, "*");
 
@@ -94,11 +103,7 @@ export function App() {
         send({ type: "focus", context: msg.context });
       } else if (msg.type === "tool_done") {
         updateTool(msg.callId, msg.ok ? "ok" : "error");
-        send(
-          msg.ok
-            ? { type: "tool_result", callId: msg.callId, ok: true, result: msg.result }
-            : { type: "tool_result", callId: msg.callId, ok: false, error: msg.error },
-        );
+        send(msg.ok ? { type: "tool_result", callId: msg.callId, ok: true, result: msg.result } : { type: "tool_result", callId: msg.callId, ok: false, error: msg.error });
       }
     };
     toMain({ type: "ready" });
@@ -245,152 +250,177 @@ export function App() {
     setModel(ref);
     send({ type: "set_default_model", model: ref });
   };
-
-  // ----- screens -----
-  if (!ready) return <div class="center muted">Loading…</div>;
-  if (!token || status === "unauthorized") {
-    return <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={savePairToken} />;
-  }
-  if (status !== "authed") return <WaitingForCompanion onReset={() => setToken("")} />;
-  if (needsSetup) {
-    return (
-      <div class="panel">
-        <header>
-          <strong class="grow">Connect a model</strong>
-        </header>
-        <div class="panel-body">
-          <ModelsPanel providers={providers} send={send} error={notice} />
-        </div>
-      </div>
-    );
-  }
-  if (showModels) {
-    return (
-      <div class="panel">
-        <header>
-          <strong class="grow">Models</strong>
-          <button class="ghost" onClick={() => setShowModels(false)}>
-            Done
-          </button>
-        </header>
-        <div class="panel-body">
-          <ModelsPanel providers={providers} send={send} error={notice} />
-        </div>
-      </div>
-    );
-  }
-  if (showDesign) {
-    return (
-      <>
-        <DesignSystemPanel
-          state={workspace?.designSystem ?? null}
-          send={send}
-          error={notice}
-          onClose={() => {
-            setShowDesign(false);
-            setNotice("");
-          }}
-        />
-        {toast && <div class="toast">{toast}</div>}
-      </>
-    );
-  }
-  if (showProject) {
-    return (
-      <ProjectPanel
-        workspace={workspace}
-        send={send}
-        onClose={() => setShowProject(false)}
-        terminalCommand={mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null}
-      />
-    );
-  }
-  const currentLabel = modelLabel(providers, model);
-
-  return (
-    <div class="app">
-      <header>
-        <span class="dot" title={`Connected · ${currentLabel}`} />
-        <select
-          value={session?.id ?? ""}
-          onChange={(e) => {
-            const id = (e.target as HTMLSelectElement).value;
-            if (id) send({ type: "load_session", sessionId: id });
-            else newSession();
-          }}
-          disabled={busy}
-        >
-          <option value="">New session</option>
-          {sessions.map((s) => (
-            <option value={s.id}>{s.title}</option>
-          ))}
-        </select>
-        <button class="ghost" onClick={newSession} disabled={busy} title="New session">
-          +
-        </button>
-        <button class="ghost" onClick={() => setShowModels(true)} title="API keys and signed-in CLIs">
-          Models
-        </button>
-        <button class="ghost" onClick={() => setShowDesign(true)} title="Style, colors, fonts and tokens the agent designs with">
-          Design
-        </button>
-        <button class="ghost" onClick={() => setShowProject(true)} title="Project brief, memory and skills">
-          Project
-        </button>
-      </header>
-
-      <div class="log" ref={logRef}>
-        {items.length === 0 && workspace && !workspace.designSystem && (
-          <div class="ds-cta">
-            <strong>Start with a design system</strong>
-            <span class="muted small">Pick a style, colors, fonts and radius. The agent follows them in every design, and the file gets matching variables, text styles and a style guide.</span>
-            <button onClick={() => setShowDesign(true)}>Set up design system</button>
-          </div>
-        )}
-        {items.length === 0 && (
-          <div class="empty muted">
-            Describe a screen or component. Select a frame first to edit it.
-            <br />
-            <br />
-            e.g. “A pricing page for a note-taking app with 3 tiers”
-            <br />
-            <br />
-            New project? Run <code>/init</code> so the agent learns your file.
-            <br />
-            <br />
-            <span class="small">Pick the model for each prompt below the input. Different models are good at different things; switching keeps the conversation.</span>
-          </div>
-        )}
-        {items.map((it) =>
-          it.kind === "tool" ? (
-            <div class={`tool ${it.state}`}>
-              {it.state === "running" ? "…" : it.state === "ok" ? "✓" : "✗"} {it.name} {it.detail}
-            </div>
-          ) : (
-            <div class={`msg ${it.kind}`}>
-              {it.kind === "assistant" && it.model && <div class="model-tag">{it.model}</div>}
-              {it.text}
-            </div>
-          ),
-        )}
-        {busy && <div class="muted thinking">Working…</div>}
-        {usage && (
-          <div class="usage muted">
-            {usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens} in ({usage.cacheReadTokens} cached) · {usage.outputTokens} out
-          </div>
-        )}
-      </div>
-
-      {toast && <div class="toast">{toast}</div>}
-      <Composer
-        busy={busy}
-        context={context}
-        onSend={sendPrompt}
-        onStop={() => send({ type: "abort" })}
-        picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={busy} />}
-      />
+  const toastView = toast && (
+    <div className="pointer-events-none fixed inset-x-3 bottom-24 z-50 flex justify-center">
+      <div className="rounded-md bg-foreground px-3 py-2 text-xs text-background shadow-lg">{toast}</div>
     </div>
   );
+
+  // ----- screens -----
+  let screen: ReactNode;
+  if (!ready) screen = <div className="flex h-full items-center justify-center text-muted-foreground">Loading…</div>;
+  else if (!token || status === "unauthorized") screen = <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={savePairToken} />;
+  else if (status !== "authed") screen = <WaitingForCompanion onReset={() => setToken("")} />;
+  else if (needsSetup)
+    screen = (
+      <Panel title="Connect a model">
+        <ModelsPanel providers={providers} send={send} error={notice} />
+      </Panel>
+    );
+  else if (showModels)
+    screen = (
+      <Panel title="Models" onClose={() => setShowModels(false)}>
+        <ModelsPanel providers={providers} send={send} error={notice} />
+      </Panel>
+    );
+  else if (showDesign)
+    screen = (
+      <DesignSystemPanel
+        state={workspace?.designSystem ?? null}
+        send={send}
+        error={notice}
+        onClose={() => {
+          setShowDesign(false);
+          setNotice("");
+        }}
+      />
+    );
+  else if (showProject)
+    screen = <ProjectPanel workspace={workspace} send={send} onClose={() => setShowProject(false)} terminalCommand={mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null} />;
+  else
+    screen = (
+      <div className="flex h-full flex-col">
+        <header className="flex h-11 shrink-0 items-center gap-1.5 border-b px-2">
+          <span className="size-2 shrink-0 rounded-full bg-success" title={`Connected · ${modelLabel(providers, model)}`} />
+          <Select
+            value={session?.id ?? NEW_SESSION}
+            disabled={busy}
+            onValueChange={(id) => {
+              if (typeof id !== "string") return;
+              if (id === NEW_SESSION) newSession();
+              else send({ type: "load_session", sessionId: id });
+            }}
+          >
+            <SelectTrigger size="sm" className="min-w-0 flex-1 border-transparent shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent">
+              <SelectValue>{(id: string) => sessions.find((s) => s.id === id)?.title ?? "New session"}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="max-h-72">
+              <SelectItem value={NEW_SESSION}>New session</SelectItem>
+              {sessions.length > 0 && <SelectSeparator />}
+              {sessions.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <IconButton label="New session" onClick={newSession} disabled={busy}>
+            <PlusIcon />
+          </IconButton>
+          <IconButton label="Models: API keys and signed-in CLIs" onClick={() => setShowModels(true)}>
+            <CpuIcon />
+          </IconButton>
+          <IconButton label="Design system: style, colors, fonts and tokens" onClick={() => setShowDesign(true)}>
+            <PaletteIcon />
+          </IconButton>
+          <IconButton label="Project: brief, memory and skills" onClick={() => setShowProject(true)}>
+            <FolderIcon />
+          </IconButton>
+        </header>
+
+        <div ref={logRef} className="flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+          {items.length === 0 && workspace && !workspace.designSystem && (
+            <Alert>
+              <PaletteIcon />
+              <AlertTitle>Start with a design system</AlertTitle>
+              <AlertDescription>
+                <p>Pick a style, colors, fonts and radius. The agent follows them in every design, and the file gets matching tokens, components and a style guide.</p>
+                <Button size="sm" className="mt-1" onClick={() => setShowDesign(true)}>
+                  Set up design system
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {items.length === 0 && <EmptyState />}
+          {items.map((it, i) => (
+            <ChatRow key={i} item={it} />
+          ))}
+          {busy && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2Icon className="size-3.5 animate-spin" /> Working…
+            </div>
+          )}
+          {usage && (
+            <div className="text-right text-[11px] text-muted-foreground">
+              {usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens} in ({usage.cacheReadTokens} cached) · {usage.outputTokens} out
+            </div>
+          )}
+        </div>
+
+        <Composer
+          busy={busy}
+          context={context}
+          onSend={sendPrompt}
+          onStop={() => send({ type: "abort" })}
+          picker={<ModelPicker providers={providers} value={model} onChange={chooseModel} disabled={busy} />}
+        />
+      </div>
+    );
+
+  return (
+    <TooltipProvider>
+      {screen}
+      {toastView}
+    </TooltipProvider>
+  );
+}
+
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} disabled={disabled} />}>{children}</TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="m-auto flex max-w-72 flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
+      <SparklesIcon className="size-5" />
+      <p>Describe a screen or component. Select a frame first to edit it.</p>
+      <p className="italic">“A pricing page for a note-taking app with 3 tiers”</p>
+      <p>
+        New project? Run <code className="rounded bg-muted px-1 font-mono text-xs">/init</code> so the agent learns your file.
+      </p>
+      <p className="text-xs">Pick the model for each prompt below the input. Switching models keeps the conversation.</p>
+    </div>
+  );
+}
+
+function ChatRow({ item }: { item: ChatItem }) {
+  switch (item.kind) {
+    case "user":
+      return <div className="max-w-[85%] self-end rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{item.text}</div>;
+    case "assistant":
+      return (
+        <div className="flex flex-col gap-1 text-sm whitespace-pre-wrap break-words">
+          {item.model && <span className="text-[11px] text-muted-foreground">{item.model}</span>}
+          {item.text}
+        </div>
+      );
+    case "tool":
+      return (
+        <div className={cn("flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground", item.state === "error" && "text-destructive-foreground")}>
+          {item.state === "running" ? <Loader2Icon className="size-3 animate-spin" /> : item.state === "ok" ? <CheckIcon className="size-3 text-success" /> : <XIcon className="size-3" />}
+          {item.name} {item.detail}
+        </div>
+      );
+    case "error":
+      return <div className="text-sm whitespace-pre-wrap text-destructive-foreground">{item.text}</div>;
+    case "info":
+      return <div className="font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">{item.text}</div>;
+  }
 }
 
 function describeTool(name: string, input: unknown): string {
@@ -401,19 +431,7 @@ function describeTool(name: string, input: unknown): string {
   return "";
 }
 
-function Composer({
-  busy,
-  context,
-  onSend,
-  onStop,
-  picker,
-}: {
-  busy: boolean;
-  context: PromptContext;
-  onSend: (text: string) => void;
-  onStop: () => void;
-  picker: ComponentChildren;
-}) {
+function Composer({ busy, context, onSend, onStop, picker }: { busy: boolean; context: PromptContext; onSend: (text: string) => void; onStop: () => void; picker: ReactNode }) {
   const [text, setText] = useState("");
   const submit = () => {
     if (busy || !text.trim()) return;
@@ -423,57 +441,65 @@ function Composer({
   const sel = context.selection;
   const suggestions = text.startsWith("/") && !text.includes(" ") ? COMMANDS.filter((c) => c.name.startsWith(text.toLowerCase())) : [];
   return (
-    <footer>
+    <footer className="flex shrink-0 flex-col gap-2 border-t p-2">
       {suggestions.length > 0 && (
-        <div class="suggestions">
+        <div className="flex flex-col rounded-md border bg-popover p-1 shadow-md">
           {suggestions.map((c) => (
-            <button class="ghost suggestion" onClick={() => setText(c.name === "/remember" ? "/remember " : c.name)}>
-              <strong>{c.name}</strong> <span class="muted">{c.help}</span>
+            <button
+              key={c.name}
+              className="flex items-baseline gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+              onClick={() => setText(c.name === "/remember" ? "/remember " : c.name)}
+            >
+              <span className="font-medium">{c.name}</span>
+              <span className="text-xs text-muted-foreground">{c.help}</span>
             </button>
           ))}
         </div>
       )}
-      <div class="selection muted">
+      <div className="truncate text-xs text-muted-foreground">
         {sel.length ? (
           <>
-            Editing <strong>{sel.map((s) => s.name).join(", ")}</strong> · only the selection changes
+            Editing <span className="font-medium text-foreground">{sel.map((s) => s.name).join(", ")}</span> · only the selection changes
           </>
         ) : (
           `Page: ${context.pageName} · select a layer to edit it`
         )}
       </div>
       {sel.length > 0 && !text && !busy && (
-        <div class="quick">
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
           {SELECTION_SUGGESTIONS.map((s) => (
-            <button class="ghost chip" onClick={() => setText(s)}>
+            <Button key={s} variant="outline" size="xs" className="rounded-full font-normal" onClick={() => setText(s)}>
               {s}
-            </button>
+            </Button>
           ))}
         </div>
       )}
-      <textarea
-        value={text}
-        placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-            e.preventDefault();
-            submit();
-          }
-        }}
-        rows={3}
-      />
-      <div class="composer-bar">
-        {picker}
-        {busy ? (
-          <button class="danger" onClick={onStop}>
-            Stop
-          </button>
-        ) : (
-          <button onClick={submit} disabled={!text.trim()}>
-            Send
-          </button>
-        )}
+      <div className="flex flex-col rounded-lg border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+        <Textarea
+          value={text}
+          rows={3}
+          className="min-h-16 border-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <div className="flex items-center gap-2 p-1.5">
+          <div className="flex min-w-0 flex-1">{picker}</div>
+          {busy ? (
+            <Button variant="destructive" size="icon-sm" aria-label="Stop" onClick={onStop}>
+              <SquareIcon className="fill-current" />
+            </Button>
+          ) : (
+            <Button size="icon-sm" aria-label="Send" onClick={submit} disabled={!text.trim()}>
+              <ArrowUpIcon />
+            </Button>
+          )}
+        </div>
       </div>
     </footer>
   );

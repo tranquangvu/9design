@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/*
+ * shadcn/ui theme tokens mapped onto Figma's own theme variables (showUI
+ * themeColors: true), so the plugin uses shadcn components but follows
+ * Figma's light/dark mode and colors. Fallbacks are Figma's light values.
+ */
+
+@custom-variant dark (&:is(.figma-dark *));
+
+:root {
+  --background: var(--figma-color-bg, #ffffff);
+  --foreground: var(--figma-color-text, #1e1e1e);
+  --card: var(--figma-color-bg, #ffffff);
+  --card-foreground: var(--figma-color-text, #1e1e1e);
+  --popover: var(--figma-color-bg, #ffffff);
+  --popover-foreground: var(--figma-color-text, #1e1e1e);
+  --primary: var(--figma-color-bg-brand, #0d99ff);
+  --primary-foreground: var(--figma-color-text-onbrand, #ffffff);
+  --secondary: var(--figma-color-bg-secondary, #f5f5f5);
+  --secondary-foreground: var(--figma-color-text, #1e1e1e);
+  --muted: var(--figma-color-bg-secondary, #f5f5f5);
+  --muted-foreground: var(--figma-color-text-secondary, #757575);
+  --accent: var(--figma-color-bg-hover, #f5f5f5);
+  --accent-foreground: var(--figma-color-text, #1e1e1e);
+  --destructive: var(--figma-color-bg-danger, #f24822);
+  --destructive-foreground: var(--figma-color-text-danger, #dc3412);
+  --success: var(--figma-color-text-success, #14ae5c);
+  --warning: var(--figma-color-text-warning, #b86200);
+  --border: var(--figma-color-border, #e6e6e6);
+  --input: var(--figma-color-border, #e6e6e6);
+  --ring: var(--figma-color-border-brand-strong, #0d99ff);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: Inter, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@layer base {
+  /* Figma-like density: 13px rem keeps shadcn's proportions at the size of Figma's own panels. */
+  html {
+    font-size: 13px;
+  }
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #app {
+    @apply h-full;
+  }
+  body {
+    @apply m-0 bg-background font-sans text-foreground antialiased;
+  }
+}

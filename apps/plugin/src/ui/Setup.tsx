@@ -1,42 +1,64 @@
-import { useState } from "preact/hooks";
+import { useState } from "react";
+import { Loader2Icon, PlugZapIcon } from "lucide-react";
+import { Button } from "./components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card";
+import { Input } from "./components/ui/input";
+
+const Code = ({ children }: { children: string }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>;
 
 export function Pairing({ error, onSubmit }: { error: string; onSubmit: (token: string) => void }) {
   const [value, setValue] = useState("");
   return (
-    <div class="center">
-      <form
-        class="card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit(value);
-        }}
-      >
-        <h2>Pair with the companion</h2>
-        <p class="muted">
-          Run <code>pnpm dev:companion</code> (or <code>9design</code>) and paste the pairing token it prints.
-        </p>
-        <input value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} placeholder="Pairing token" autoFocus />
-        {error && <p class="error">{error}</p>}
-        <button type="submit" disabled={!value.trim()}>
-          Connect
-        </button>
-      </form>
+    <div className="flex h-full items-center justify-center p-4">
+      <Card className="w-full max-w-sm">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSubmit(value);
+          }}
+        >
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <PlugZapIcon className="size-4" /> Pair with the companion
+            </CardTitle>
+            <CardDescription>
+              Run <Code>pnpm dev:companion</Code> (or <Code>9design</Code>) and paste the pairing token it prints.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="Pairing token" autoFocus aria-invalid={!!error} />
+            {error && <p className="text-sm text-destructive-foreground">{error}</p>}
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" className="w-full" disabled={!value.trim()}>
+              Connect
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
     </div>
   );
 }
 
 export function WaitingForCompanion({ onReset }: { onReset: () => void }) {
   return (
-    <div class="center">
-      <div class="card">
-        <h2>Waiting for companion</h2>
-        <p class="muted">
-          Start it with <code>pnpm dev:companion</code>. Retrying on <code>ws://localhost:7777</code>…
-        </p>
-        <button class="ghost" onClick={onReset}>
-          Use a different pairing token
-        </button>
-      </div>
+    <div className="flex h-full items-center justify-center p-4">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Loader2Icon className="size-4 animate-spin" /> Waiting for the companion
+          </CardTitle>
+          <CardDescription>
+            Start it with <Code>pnpm dev:companion</Code>. Retrying on <Code>ws://localhost:7777</Code>…
+          </CardDescription>
+        </CardHeader>
+        <CardFooter>
+          <Button variant="outline" className="w-full" onClick={onReset}>
+            Use a different pairing token
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }
