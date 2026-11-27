@@ -1,5 +1,6 @@
 import type { DslNode, Fill, Gradient, Shadow } from "@9design/shared";
 import { matchShadow, snapSpacing } from "@9design/shared";
+import { photoMarker } from "../photos";
 import { colorHex, parseColor, toHex } from "./color";
 import { parseBackgroundImage, parseBlur, parseShadows, primaryFamily, px } from "./css";
 import type { RawEl, RawNode, RawRect, RawRun, RawStyle, RawText } from "./extract";
@@ -51,6 +52,8 @@ export interface ConvertResult {
   nodes: DslNode[];
   warnings: string[];
   checks: ConvertCheck[];
+  /** <img data-photo="…">: photos to find for these layers, with their laid-out size. */
+  photos: { id: string; query: string; width: number; height: number }[];
   /** HTML id attribute → DSL id (for reporting Figma ids back to the model). */
   ids: Record<string, string>;
 }
@@ -129,6 +132,7 @@ class Converter {
   private notes = new Map<string, number>();
   private ids: Record<string, string> = {};
   private checks: ConvertCheck[] = [];
+  private photos: ConvertResult["photos"] = [];
   private used = new Set<string>();
   private counter = 0;
 
@@ -155,7 +159,7 @@ class Converter {
       height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
     });
     const warnings = [...this.notes].map(([text, n]) => (n > 1 ? `${text} (${n}×)` : text));
-    return { nodes: this.nodes as DslNode[], warnings, ids: this.ids, checks: this.checks };
+    return { nodes: this.nodes as DslNode[], warnings, ids: this.ids, checks: this.checks, photos: this.photos };
   }
 
   /** A lone word on the last line leaves a hole under a paragraph; a heading's last line should not be a stub. */
@@ -716,9 +720,12 @@ class Converter {
     const name = item.names[0];
     switch (item.k) {
       case "img": {
-        const url = el.src ?? "";
+        // A described photo gets a marker URL now and a real photo (found for this box) before rendering.
+        const query = el.a["data-photo"]?.trim();
+        const url = query ? photoMarker(query) : el.src ?? "";
         const fit = el.s["object-fit"] === "contain" || el.s["object-fit"] === "scale-down" ? "fit" : "fill";
         const out = this.common(item, parent, place, name ?? el.a.alt ?? "Image");
+        if (query) this.photos.push({ id: out.id as string, query, width: item.w, height: item.h });
         if (!/^https:\/\//.test(url)) {
           this.note("images must be https URLs (placeholders used)");
           Object.assign(out, { type: "frame", layout: "none", width: place.width, height: place.height, fill: "#E5E7EB" });

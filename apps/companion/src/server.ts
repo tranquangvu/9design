@@ -35,7 +35,8 @@ import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
 import { dslToHtml } from "./html/fromDsl";
-import { HOME, readOptional, resolveKey, saveConfig, writePrivate, type Config } from "./config";
+import { HOME, readOptional, removePhotoKey, resolveKey, resolvePhotoKeys, saveConfig, storePhotoKey, writePrivate, type Config } from "./config";
+import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
@@ -235,6 +236,21 @@ export class Connection {
         this.pending.delete(msg.callId);
         return msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error));
       }
+      case "set_photo_key": {
+        if (!["unsplash", "pexels"].includes(msg.provider) || typeof msg.key !== "string" || !msg.key.trim()) return this.send({ type: "error", message: "Invalid photo key" });
+        try {
+          await verifyPhotoKey(msg.provider, msg.key.trim());
+        } catch (err) {
+          return this.send({ type: "error", message: errorText(err) });
+        }
+        await storePhotoKey(this.config, msg.provider, msg.key.trim());
+        this.send({ type: "notice", text: `${msg.provider === "unsplash" ? "Unsplash" : "Pexels"} key saved: designs now use matching photos.` });
+        return this.sendWorkspace();
+      }
+      case "remove_photo_key":
+        if (!["unsplash", "pexels"].includes(msg.provider)) return;
+        await removePhotoKey(this.config, msg.provider);
+        return this.sendWorkspace();
       case "set_auto_review":
         this.config.autoReview = msg.enabled === true;
         await saveConfig(this.config);
@@ -784,6 +800,16 @@ export class Connection {
 
   // ---------- design review ----------
 
+  /** The user's photo service keys (never sent to the plugin). */
+  photoKeys(): Promise<PhotoKeys> {
+    return resolvePhotoKeys(this.config);
+  }
+
+  private async photoStatus(): Promise<Workspace["photos"]> {
+    const keys = await this.photoKeys();
+    return { unsplash: !!keys.unsplash, pexels: !!keys.pexels };
+  }
+
   private autoReview(): boolean {
     // Tests turn the default off (NINEDESIGN_AUTO_REVIEW=off) so scripted turns stay predictable.
     return this.config.autoReview ?? process.env.NINEDESIGN_AUTO_REVIEW !== "off";
@@ -891,6 +917,7 @@ export class Connection {
     return {
       flow: this.flowHooks(true),
       review: this.reviewHooks(),
+      photoKeys: () => this.photoKeys(),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
@@ -1010,6 +1037,7 @@ export class Connection {
       paths: { home: HOME, project: projectDir(this.projectId) },
       designSystem,
       autoReview: this.autoReview(),
+      photos: await this.photoStatus(),
     };
     this.send({ type: "workspace", workspace });
   }

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_PORT, type ApiProviderId, type ModelRef } from "@9design/shared";
+import { DEFAULT_PORT, PHOTO_PROVIDERS, type ApiProviderId, type ModelRef, type PhotoProvider } from "@9design/shared";
 import { deleteKeychain, readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
@@ -28,6 +28,8 @@ export interface Config {
   port: number;
   /** Review every new design (fresh-context reviewer, then fixes). Default on. */
   autoReview?: boolean;
+  /** Fallback storage for photo service keys (no keychain). */
+  photoKeys?: Partial<Record<PhotoProvider, string>>;
   /** Legacy (v0.4), migrated to defaultModel on load. */
   engine?: "api" | "claude-code";
   claudeCodeModel?: string;
@@ -113,6 +115,35 @@ export async function removeKey(config: Config, provider: ApiProviderId): Promis
   if (config.apiKeys) delete config.apiKeys[provider];
   if (provider === "anthropic") delete config.apiKey;
   if (provider === "compatible") delete config.compatibleBaseUrl;
+  await saveConfig(config);
+}
+
+const PHOTO_ENV: Record<PhotoProvider, string> = { unsplash: "NINEDESIGN_UNSPLASH_KEY", pexels: "NINEDESIGN_PEXELS_KEY" };
+const photoAccount = (p: PhotoProvider) => `${p}-photo-key`;
+
+/** Photo service keys: env var, then the keychain, then config.json. */
+export async function resolvePhotoKeys(config: Config): Promise<Partial<Record<PhotoProvider, string>>> {
+  const out: Partial<Record<PhotoProvider, string>> = {};
+  for (const p of PHOTO_PROVIDERS) {
+    const key = process.env[PHOTO_ENV[p]] || (await readKeychain(photoAccount(p))) || config.photoKeys?.[p];
+    if (key) out[p] = key;
+  }
+  return out;
+}
+
+export async function storePhotoKey(config: Config, provider: PhotoProvider, key: string): Promise<void> {
+  const inKeychain = await writeKeychain(photoAccount(provider), key);
+  config.photoKeys ??= {};
+  if (inKeychain) delete config.photoKeys[provider];
+  else config.photoKeys[provider] = key;
+  if (!Object.keys(config.photoKeys).length) delete config.photoKeys;
+  await saveConfig(config);
+}
+
+export async function removePhotoKey(config: Config, provider: PhotoProvider): Promise<void> {
+  await deleteKeychain(photoAccount(provider));
+  if (config.photoKeys) delete config.photoKeys[provider];
+  if (config.photoKeys && !Object.keys(config.photoKeys).length) delete config.photoKeys;
   await saveConfig(config);
 }
 

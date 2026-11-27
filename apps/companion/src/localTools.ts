@@ -4,6 +4,7 @@ import { z } from "zod";
 import { writePrivate } from "./config";
 import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { createFlow, PlanFlowInput } from "./flow";
+import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { SubmitReviewInput } from "./review";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
@@ -23,6 +24,8 @@ export interface LocalToolContext {
   signal?: AbortSignal;
   /** Multi-page flows of the connection's current session. */
   flow?: FlowHooks;
+  /** The user's Unsplash / Pexels keys (for <img data-photo>). */
+  photoKeys?(): Promise<PhotoKeys>;
   /** Set during a design review turn: where submit_review delivers the result. */
   review?: { submit(review: SubmitReviewInput): void };
 }
@@ -114,6 +117,17 @@ export const LOCAL_TOOLS = {
         ...(ctx.signal ? { signal: ctx.signal } : {}),
         ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
       });
+      // Described photos: find one per box (Unsplash / Pexels with the user's key), then swap the marker URLs.
+      const keys = converted.photos.length ? ((await ctx.photoKeys?.()) ?? {}) : {};
+      const found = converted.photos.length ? await findPhotos(converted.photos, keys) : { photos: [], warnings: [] };
+      const photoFor = new Map(converted.photos.map((p, i) => [p.id, found.photos[i]!]));
+      for (const node of converted.nodes as Record<string, unknown>[]) {
+        const photo = photoFor.get(node.id as string);
+        if (!photo) continue;
+        if (typeof node.url === "string" && isPhotoMarker(node.url)) node.url = photo.url;
+        if (Array.isArray(node.fill)) node.fill = node.fill.map((f) => (f && typeof f === "object" && isPhotoMarker((f as { url?: string }).url ?? "") ? { ...f, url: photo.url } : f));
+        if (photo.source !== "placeholder") node.name = `${String(node.name ?? "Photo").slice(0, 50)} · ${photo.credit.replace(/ \(.*\)$/, "")}`;
+      }
       // Designs render in the project's appearance (a mode of the Theme collection, once it is in the file).
       const mode = ds?.appliedAt ? (ds.system.mode === "dark" ? "Dark" : "Light") : undefined;
       const rendered = (await ctx.callTool("render", {
@@ -123,10 +137,12 @@ export const LOCAL_TOOLS = {
         ...(section ? { section } : {}),
       })) as RenderResult;
       if (page) ctx.flow?.rendered(page.id, rendered.rootId);
+      reportUse(found.photos, keys);
       const ids = Object.fromEntries(
         Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
       );
-      const warnings = [...converted.warnings, ...(rendered.warnings ?? [])];
+      const warnings = [...converted.warnings, ...found.warnings, ...(rendered.warnings ?? [])];
+      const credits = found.photos.filter((p) => p.source !== "placeholder").map((p) => p.credit);
       const checks = converted.checks.flatMap((c) => (rendered.created?.[c.id] ? [{ nodeId: rendered.created[c.id], rule: c.rule, detail: c.detail }] : [])).slice(0, 20);
       return {
         rootId: rendered.rootId,
@@ -134,6 +150,7 @@ export const LOCAL_TOOLS = {
         ...(Object.keys(ids).length ? { ids } : {}),
         ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
         ...(checks.length ? { lineChecks: checks } : {}),
+        ...(credits.length ? { photoCredits: [...new Set(credits)] } : {}),
       };
     },
   }),

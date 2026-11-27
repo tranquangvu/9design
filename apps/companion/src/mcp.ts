@@ -185,6 +185,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           // Turns the companion started build flows page by page; an external terminal agent builds them itself.
           flow: c.flowHooks(source === "agent"),
           review: c.reviewHooks(),
+          photoKeys: () => c.photoKeys(),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
       }),

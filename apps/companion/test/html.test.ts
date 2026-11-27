@@ -218,6 +218,17 @@ describe("html: line checks", () => {
   });
 });
 
+describe("html: described photos", () => {
+  it("gives <img data-photo> a marker URL and asks for a photo of its laid-out size", () => {
+    const img = el(0, 0, 400, 300, S({ "object-fit": "cover" }), [], { tag: "img", src: "", a: { "data-photo": "sunlit reading nook", alt: "Reading nook" } } as any);
+    const { nodes, photos } = convert(el(0, 0, 400, 300, S(), [img]), { width: 400 });
+    expect(photos).toEqual([{ id: expect.any(String), query: "sunlit reading nook", width: 400, height: 300 }]);
+    const node = nodes.find((n) => n.id === photos[0]!.id) as any;
+    expect(node.type).toBe("image");
+    expect(node.url).toBe("https://photo.9design.invalid/sunlit%20reading%20nook");
+  });
+});
+
 describe("html: document and Tailwind", () => {
   it("compiles only the classes used, with Figma-friendly font defaults", async () => {
     expect(candidates(`<div class="p-4  bg-indigo-500" class='x'><p class="text-sm">`)).toEqual(["p-4", "bg-indigo-500", "x", "text-sm"]);
