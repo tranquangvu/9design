@@ -70,6 +70,11 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `save_version` | plugin | A named version in the file's history |
 | `audit_design_system` | plugin | Values that match a token but are not bound (fix binds them), off-system colors and type, drawn layers that should be instances |
 | `wire_states` | plugin (internal) | Interactive components: Default → Hover on hover, → Pressed on press |
+| `componentize` | plugin | Turn repeated frames into a component and instances (keeps each copy's texts and sizing) |
+| `sticky_notes` | plugin | FigJam: sticky notes in labeled columns |
+| `figjam_diagram`, `prototype_map`, `inspect_node`, `selftest_cleanup`, `kit_read`, `kit_write` | plugin (internal) | FigJam diagrams, where prototype elements lead (usability tests), self-test read-backs, the team kit in the file |
+| `reply_comment` | companion | Reply on a Figma comment thread (/comments turns) |
+| `prototype_map`, `submit_usability` | companion | Usability test turns: the prototype map and the persona's result |
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
 | `node_info`, `nodes_exist`, `swap_components` | plugin (internal) | Sizes/names of nodes, existence checks, and moving instances to regenerated component sets |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
@@ -242,6 +247,36 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
 - **`/brand <url>`.** `brand_from_url` fetches the page and up to 6 stylesheets with the SSRF guard (`fetchText`); nothing is rendered or executed. It reduces them to colors, fonts, radii and custom properties. The model maps that onto design-system choices with `set_design_system`.
 - **Built-in skills (also `/<skill>`):** `discovery` (brief, personas, IA and flows as diagrams), `wireframe`, `ux-writing` (copy, realistic content, localization), `accessibility`, `presentation`, `motion`, `design-review`.
 - **Other commands.** `/translate <language>` makes translated copies and checks the layout. `/organize` sets up pages, names and a cover. `/snapshot [title]` saves a named version.
+
+## Trust and cost
+
+- **Undo per turn.** The UI sends `turn_boundary` to the plugin when a turn starts and ends, and the plugin calls `figma.commitUndo()`. Each turn (and each job item) is then one Cmd+Z step. "Undo AI changes" calls `figma.triggerUndo()`. It is offered only while no page `nodechange` happened outside tool runs, so it can never undo the designer's own edits.
+- **Spend.** `spend.ts` prices Claude API turns from list prices (input, output, cache read, 5-minute cache write). It returns `turn_end.costUsd` and keeps a monthly total in `~/.9design/spend.json`. An optional monthly budget (`Config.budgetUsd`) stops priced turns when it is used up, with a notice at 80%. CLI turns run on the user's plan, and other providers' prices are unknown: those count tokens only.
+- **Routine model.** `Config.fastModel` runs reviewer turns, states, responsive versions, translations and usability tests. New designs, flows and directions use the chat's model.
+
+## Verification
+
+- **`/selftest`** (`selftest.ts` with the plugin's `inspect_node` / `selftest_cleanup`). It runs every canvas tool on a scratch page in the open file and checks what Figma stored. The page is removed unless a check failed. [qa-checklist.md](qa-checklist.md) covers what needs eyes.
+- **`9design eval`** (`eval.ts`) runs 12 fixed prompts through the real server with the chosen model:
+  - The plugin is an in-memory canvas: it keeps the DSL like Figma would (replace, update, delete, duplicate) and renders it back to HTML in Chrome for screenshots (`screenshotHtml`, exactly the design's box).
+  - The product's reviewer scores each design.
+  - `results.json`, `summary.md` (with the change since the previous run) and screenshots go to `~/.9design/evals/<time>/`.
+- **`9design doctor`** checks Node, the browser, models and CLIs, the port, permissions, the keychain, photo and Figma keys, and the version.
+
+## Learning and collaboration
+
+- **Designer edits (`edits.ts`).** After a turn, the companion stores trimmed DSL snapshots of the frames it drew (`Session.snapshots`). Before the next prompt it reads them again and adds `<designer_edits>` to the message: changed properties, deletions and additions. The model keeps those changes and may `remember` general rules.
+- **Repeated structures.** `audit_design_system` lists repeated structures (3+ frames with the same layer tree and size), and `componentize` turns them into a component and instances.
+- **Team kit (`kit.ts`).** The design system, brief, project memory and project skills live in the file's shared plugin data. They are written a few seconds after a change (by hash, so unchanged kits are not rewritten). On connect, they fill what the local project lacks and never overwrite local work. `/kit pull` and `/kit push` sync on demand. Keys, user instructions and user memory are never in the kit.
+- **Comments (`comments.ts`).** `/comments [file link]` reads open threads through the REST API with the user's token (keychain; sent only to api.figma.com; the file key comes from the link), makes the changes and replies with `reply_comment`.
+- **Usability tests (`usability.ts`).** `/usability-test [task]` runs 3 personas (first-timer; power user or on the go; screen-reader user), each in a fresh-context turn with read-only tools and `prototype_map`. They submit their steps, completion and problems. Problems on a layer become Usability annotations.
+
+## More media and editors
+
+- **Illustrations (`illustrations.ts`).** `<img data-illustration="…">` is generated with the user's OpenAI (`gpt-image-2`, or `NINEDESIGN_OPENAI_IMAGE_MODEL`) or Gemini image model, at the box's aspect ratio, up to 4 per render. The bytes are cached under a synthetic https URL, so the normal image path serves them.
+- **FigJam and Slides.** The plugin reports `PromptContext.editor`.
+  - In FigJam: `sticky_notes`, and `draw_diagram` with native shapes and connectors (`figjam_diagram`, laid out by `diagramLayout`).
+  - In Slides: every render becomes a slide.
 
 ## Motion
 

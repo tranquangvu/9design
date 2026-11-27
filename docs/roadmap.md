@@ -84,6 +84,16 @@
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
 
+## Trust, verification, learning, team, distribution ✅
+
+- Undo per AI turn; turn cost, monthly budget, routine model
+- `/selftest` in Figma, QA checklist, `pnpm eval` with scores over time, `9design doctor`
+- Learning from the designer's edits; repeated frames → components
+- Team kit in the file, `/comments`, `/usability-test`
+- Update checks, onboarding checklist, publishing and privacy docs
+- Generated illustrations; FigJam boards and diagrams; Figma Slides
+- Not yet: code ↔ design sync (token export to repos, Code Connect) by the owner's choice
+
 ## A whole product ✅
 
 - Jobs: `/responsive`, `/states`, `/dark`, `/explore` (directions), built one per turn with review
@@ -91,7 +101,6 @@
 - `/handoff`: annotations, React/HTML export with theme.css, spec page, versions
 - References: image attachments, `/brand <url>`; discovery and wireframe skills; flow diagrams and charts
 - `/translate`, `/organize`, `/snapshot`; ux-writing, accessibility and presentation skills
-- Not yet: illustrations (needs an image model), Figma comments (REST API only)
 
 ## Motion ✅
 
