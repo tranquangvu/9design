@@ -1,4 +1,5 @@
 import type { DslNode, Fill, Gradient, Shadow } from "@9design/shared";
+import { snapSpacing } from "@9design/shared";
 import { colorHex, parseColor, toHex } from "./color";
 import { parseBackgroundImage, parseBlur, parseShadows, primaryFamily, px } from "./css";
 import type { RawEl, RawNode, RawRect, RawRun, RawStyle, RawText } from "./extract";
@@ -24,6 +25,17 @@ export interface ConvertOptions {
   classTokens?: Record<string, string>;
   /** Text styles in the file: text whose font, size, weight and line height match gets the style. */
   textStyles?: { name: string; fontFamily: string; fontWeight: number; fontSize: number; lineHeight: number }[];
+  /** Snap gaps and padding to the Tailwind spacing scale. */
+  snapSpacing?: boolean;
+  /** Turn an element into an instance of a file component (e.g. kit classes → the design system's components). */
+  instance?: (info: InstanceInfo) => { componentId: string; properties: Record<string, string | boolean> } | null;
+}
+
+export interface InstanceInfo {
+  classes: string[];
+  /** The element's text when it holds nothing but text ("" when empty, null when it has other content). */
+  text: string | null;
+  field?: RawEl["field"];
 }
 
 export interface ConvertResult {
@@ -189,7 +201,8 @@ class Converter {
 
     // An element holding only text and no box styling is just that text.
     const only = flow[0];
-    if (flow.length === 1 && !abs.length && only!.k === "text" && !visible && noPad) {
+    const component = !!el.a["data-component"];
+    if (flow.length === 1 && !abs.length && only!.k === "text" && !visible && noPad && !component) {
       const t = only as TextItem;
       const fixedW = !el.autoW && t.lines === 1 && Math.abs(el.w - t.w) > EPS;
       if (el.autoH && !fixedW) {
@@ -210,7 +223,7 @@ class Converter {
       }
     }
     // Wrappers that add nothing (no styling, no padding, same box as their only child) disappear.
-    if (flow.length === 1 && !abs.length && !visible && noPad && sameRect(el, only!)) {
+    if (flow.length === 1 && !abs.length && !visible && noPad && !component && sameRect(el, only!)) {
       return [{ ...only!, absolute: base.absolute, z: base.z, names: [...base.names, ...only!.names], grow: only!.grow || base.grow }];
     }
     if (!flow.length && !abs.length && !visible) return [];
@@ -269,12 +282,19 @@ class Converter {
       const style = s[`border-${side}-style`];
       return { w: style === "none" || style === "hidden" ? 0 : px(s[`border-${side}-width`]), color: s[`border-${side}-color`], style };
     });
+    // Borders become inside strokes that take layout space (border-box), so padding stays the CSS padding.
+    // Transparent borders (e.g. shadcn buttons) still occupy space: they become transparent strokes.
     let stroke: Out | undefined;
-    const drawn = sides.find((b) => b.w > 0 && colorHex(b.color));
+    const drawn = sides.find((b) => b.w > 0 && colorHex(b.color)) ?? sides.find((b) => b.w > 0);
     if (drawn) {
-      const widths = sides.map((b) => (b.w > 0 && colorHex(b.color) ? b.w : 0));
+      const widths = sides.map((b) => b.w);
+      const hex = colorHex(drawn.color);
       const color =
-        el.a["data-stroke"] && isColorValue(el.a["data-stroke"]) ? el.a["data-stroke"] : this.binder.bind(colorHex(drawn.color)!, "stroke", el.a.class);
+        el.a["data-stroke"] && isColorValue(el.a["data-stroke"])
+          ? el.a["data-stroke"]
+          : hex
+            ? this.binder.bind(hex, "stroke", el.a.class)
+            : "#00000000";
       stroke = { color, width: widths.every((w) => w === widths[0]) ? widths[0] : widths };
       if (drawn.style === "dashed") stroke.dash = [drawn.w * 3, drawn.w * 2];
       if (drawn.style === "dotted") stroke.dash = [drawn.w, drawn.w];
@@ -327,6 +347,15 @@ class Converter {
   }
 
   private emit(item: Item, parent: Frame, place: Placement) {
+    if (this.opts.instance && item.el && !item.el.a["data-component"]) {
+      const inst = this.opts.instance({ classes: (item.el.a.class ?? "").split(/\s+/).filter(Boolean), text: plainText(item), field: item.el.field });
+      if (inst) {
+        const out = this.common(item, parent, place, layerName(item.el));
+        Object.assign(out, { type: "instance", componentId: inst.componentId, width: place.width });
+        if (Object.keys(inst.properties).length) out.properties = inst.properties;
+        return this.push(out);
+      }
+    }
     switch (item.k) {
       case "box":
         return this.emitBox(item, parent, place);
@@ -358,6 +387,7 @@ class Converter {
     const layout = flow.length ? this.direction(item) : null;
     Object.assign(out, { type: "frame", layout: layout?.dir ?? "none", width, height });
     applyVisual(out, vis);
+    markComponent(out, el);
     this.push(out);
 
     const frame: Frame = { id: out.id as string, auto: !!layout, width, height };
@@ -469,8 +499,15 @@ class Converter {
 
     // Space absorbed from the parent's uneven gaps sits outside this box's own geometry.
     if (extraPad) for (let i = 0; i < 4; i++) pad[i]! += extraPad[i]!;
+    if (item.vis.stroke) {
+      const b = borders(item.el);
+      for (let i = 0; i < 4; i++) pad[i] = Math.max(0, pad[i]! - b[i]!);
+      out.strokeInLayout = true;
+    }
+    if (this.opts.snapSpacing) for (let i = 0; i < 4; i++) pad[i] = snapSpacing(pad[i]!);
+    const finalGap = this.opts.snapSpacing ? snapSpacing(gap) : gap;
     Object.assign(out, {
-      ...(Math.abs(gap) > 0.01 && mainAlign !== "space-between" ? { gap: r2(gap) } : {}),
+      ...(Math.abs(finalGap) > 0.01 && mainAlign !== "space-between" ? { gap: r2(finalGap) } : {}),
       ...(pad.some((p) => p > 0.01) ? { padding: padValue(pad) } : {}),
       ...(mainAlign !== "start" ? { mainAlign } : {}),
       ...(crossAlign !== "start" ? { crossAlign } : {}),
@@ -554,8 +591,8 @@ class Converter {
       type: "frame",
       name: "Spacer",
       layout: "none",
-      width: dir === "horizontal" ? r2(size) : 1,
-      height: dir === "vertical" ? r2(size) : 1,
+      width: dir === "horizontal" ? r2(this.opts.snapSpacing ? snapSpacing(size) || 1 : size) : 1,
+      height: dir === "vertical" ? r2(this.opts.snapSpacing ? snapSpacing(size) || 1 : size) : 1,
     });
   }
 
@@ -610,6 +647,7 @@ class Converter {
     else if (truncates(h)) out.maxLines = 1;
     const token = item.attrs["data-color"];
     if (token && isColorValue(token)) out.color = token;
+    if (item.attrs["data-prop"]) out.property = item.attrs["data-prop"];
     const named = item.attrs["data-text-style"];
     const match = this.opts.textStyles?.find(
       (t) => t.fontFamily === out.fontFamily && t.fontWeight === out.fontWeight && t.fontSize === out.fontSize && t.lineHeight === out.lineHeight,
@@ -689,14 +727,22 @@ class Converter {
         Object.assign(out, { type: "frame", layout: check ? "none" : "horizontal", width: place.width, height: place.height });
         applyVisual(out, check && !vis.stroke ? { ...vis, stroke: { color: "#9CA3AF", width: 1 }, radius: f.type === "radio" ? r2(item.w / 2) : 4 } : vis);
         const pad = pads(el);
+        if (vis.stroke && !check) {
+          const b = borders(el);
+          for (let i = 0; i < 4; i++) pad[i] = Math.max(0, pad[i]! - b[i]!);
+          out.strokeInLayout = true;
+        }
+        if (this.opts.snapSpacing) for (let i = 0; i < 4; i++) pad[i] = snapSpacing(pad[i]!);
         if (!check && pad.some((p) => p > 0)) out.padding = padValue(pad);
         if (!check && !multiline) out.crossAlign = "center";
+        markComponent(out, el);
         this.push(out);
         if (check || !f.text) return;
         const runs: RawRun[] = [{ text: f.text, s: { ...el.s, color: f.color, "white-space": multiline ? "pre-wrap" : "nowrap" } }];
         const built = buildText(runs, (hex) => this.binder.bind(hex, "text"));
         const text: Out = { id: this.newId({ ...item, el: undefined }), parent: out.id, name: built.text.slice(0, 40), type: "text", text: built.text, ...built.style };
         text.width = multiline && place.width !== "hug" ? "fill" : "hug";
+        if (el.a["data-component"]) text.property = "Text";
         this.push(text);
         return;
       }
@@ -774,7 +820,34 @@ const sameRect = (a: RawRect, b: RawRect) =>
 
 const isColorValue = (v: string) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) || (v.startsWith("$") && v.length > 1);
 
-/** CSS padding + border width (Figma strokes do not take layout space). */
+/** Border widths per side [top, right, bottom, left]. */
+function borders(el: RawEl): Pad {
+  const side = (n: string) => {
+    const style = el.s[`border-${n}-style`];
+    return style === "none" || style === "hidden" ? 0 : px(el.s[`border-${n}-width`]);
+  };
+  return [side("top"), side("right"), side("bottom"), side("left")];
+}
+
+/** data-component / data-variant on an element make its frame a main component (variant). */
+function markComponent(out: Out, el: RawEl) {
+  const name = el.a["data-component"]?.trim();
+  if (!name) return;
+  out.component = name;
+  if (el.a["data-variant"]) out.variant = el.a["data-variant"];
+}
+
+/** Text of an item that holds only text. */
+function plainText(item: Item): string | null {
+  if (item.k === "text") return buildText(item.runs).text;
+  if (item.k !== "box") return null;
+  if (item.abs.length) return null;
+  if (!item.flow.length) return "";
+  const only = item.flow[0]!;
+  return item.flow.length === 1 && only.k === "text" ? buildText(only.runs).text : null;
+}
+
+/** CSS padding + border width: the content box offset used for geometry. */
 function pads(el: RawEl): Pad {
   const side = (n: string) => {
     const style = el.s[`border-${n}-style`];

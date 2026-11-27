@@ -30,7 +30,7 @@ const DESIGN_GUIDE = `# Building with render_html (new screens, pages, sections)
 - To restructure existing work, render the full updated subtree with replaceId set to the Figma id of the node being replaced, keeping what the user did not ask to change.
 
 # Design quality bar
-- Use a 4/8px spacing scale; generous whitespace; consistent radii.
+- Spacing on the Tailwind scale only (4px steps: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96); generous whitespace; consistent radii.
 - Clear typographic hierarchy (e.g. 32/24/18/16/14) with Inter unless the file uses another family. Body text 14-16px with line height ~1.5x.
 - Restrained palette: one primary color, neutrals for surfaces and text, accents only for meaning. Text contrast must meet WCAG AA.
 - Realistic, specific copy — never lorem ipsum.
@@ -96,7 +96,7 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
   ]);
 
   const sections: string[] = [];
-  if (design) sections.push(designSystemPrompt(design.system));
+  if (design) sections.push(designSystemPrompt(design.system, design.components));
   if (instructions) sections.push(`# User instructions (~/.9design/INSTRUCTIONS.md)\n${instructions}`);
   if (brief) sections.push(`# Project brief (PROJECT.md)\n${brief}`);
   if (userMemory.length || projectMemory.length) {

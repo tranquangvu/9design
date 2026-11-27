@@ -10,6 +10,8 @@ import {
   PROTOCOL_VERSION,
   isApiProvider,
   parseDesignSystem,
+  STYLE_PRESETS,
+  type RenderResult,
   type ApiProviderId,
   type CanvasToolName,
   type ClientMessage,
@@ -25,7 +27,8 @@ import {
   type Workspace,
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
-import { applyPayload, htmlDesign, loadDesignSystem, saveDesignSystem, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
+import { componentsHtml } from "./design/components";
+import { applyPayload, htmlDesign, loadDesignSystem, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
 import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
 import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
@@ -237,15 +240,44 @@ export class Connection {
     state.appliedAt = new Date().toISOString();
     await saveDesignSystem(this.projectId, state);
     const warnings = [...(applied.warnings ?? [])];
+    const mode = system.mode === "dark" ? "Dark" : "Light";
+    const style = STYLE_PRESETS.find((s) => s.id === system.style)!.title;
+
+    // Base components (Button, Badge, Input, …) as real component sets. Instances of the previous ones move over.
+    let made = "";
+    try {
+      const converted = await htmlToDsl({ html: componentsHtml(system, style), width: 1200, design: htmlDesign(system) });
+      const rendered = (await this.callTool("render", { nodes: converted.nodes, page: STYLE_GUIDE_PAGE, mode }, "agent")) as RenderResult;
+      const components = rendered.components ?? [];
+      if (state.components?.length || state.componentsId) {
+        await this.callTool(
+          "swap_components",
+          { from: (state.components ?? []).map((c) => c.id), to: components.map((c) => c.id), removeIds: state.componentsId ? [state.componentsId] : [] },
+          "agent",
+        );
+      }
+      state.components = components;
+      state.componentsId = rendered.rootId;
+      await saveDesignSystem(this.projectId, state);
+      made = `, ${components.length} components`;
+      warnings.push(...rendered.warnings.slice(0, 3));
+    } catch (err) {
+      warnings.push(`Components skipped: ${errorText(err)}`);
+    }
+
     let guide = "";
     try {
-      const converted = await htmlToDsl({ html: styleGuideHtml(system, this.context.fileName || "Project"), width: 1440, design: htmlDesign(system) });
+      const converted = await htmlToDsl({
+        html: styleGuideHtml(system, this.context.fileName || "Project"),
+        width: 1440,
+        design: htmlDesign(system, state.components),
+      });
       const rendered = (await this.callTool(
         "render",
         {
           nodes: converted.nodes,
           page: STYLE_GUIDE_PAGE,
-          mode: system.mode === "dark" ? "Dark" : "Light",
+          mode,
           ...(state.styleGuideId ? { replaceId: state.styleGuideId } : {}),
         },
         "agent",
@@ -256,7 +288,7 @@ export class Connection {
     } catch (err) {
       warnings.push(`Style guide skipped: ${errorText(err)}`);
     }
-    this.send({ type: "notice", text: `Design system applied: ${applied.variables} variables, ${applied.textStyles} text styles${guide}.` });
+    this.send({ type: "notice", text: `Design system applied: ${applied.variables} variables, ${applied.textStyles} text styles${made}${guide}.` });
     if (warnings.length) this.send({ type: "error", message: warnings.slice(0, 3).join(" ") });
   }
 
@@ -513,6 +545,11 @@ export class Connection {
 
   /** Run a canvas tool in this plugin. Used by the built-in agent and by MCP clients. */
   async callTool(name: CanvasToolName, input: unknown, source: ToolSource): Promise<unknown> {
+    // With a design system, gaps and padding stay on the Tailwind spacing scale whoever writes the DSL.
+    if (name === "render" || name === "update") {
+      const ds = await loadDesignSystem(this.projectId);
+      if (ds) input = snapDslSpacing(name, input);
+    }
     const assets = await resolveAssets(name as ToolName, input);
     const callId = randomUUID();
     return new Promise((resolve, reject) => {

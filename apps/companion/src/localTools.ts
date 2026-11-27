@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { CanvasToolName } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
-import { htmlDesign, loadDesignSystem } from "./design/system";
+import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
@@ -69,7 +69,7 @@ export const LOCAL_TOOLS = {
         ...(height ? { height } : {}),
         ...(name ? { name } : {}),
         ...(ctx.signal ? { signal: ctx.signal } : {}),
-        ...(ds ? { design: htmlDesign(ds.system) } : {}),
+        ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
       });
       // Designs render in the project's appearance (a mode of the Theme collection, once it is in the file).
       const mode = ds?.appliedAt ? (ds.system.mode === "dark" ? "Dark" : "Light") : undefined;

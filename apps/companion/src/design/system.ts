@@ -8,6 +8,8 @@ import {
   iconPrefix,
   parseDesignSystem,
   resolveColors,
+  TAILWIND_SPACING,
+  snapSpacing,
   type ApplyDesignSystemInput,
   type DesignSystem,
   type DesignSystemState,
@@ -15,6 +17,7 @@ import {
 } from "@9design/shared";
 import { writePrivate } from "../config";
 import { projectDir } from "../sessions";
+import { instanceResolver } from "./components";
 import { KIT_REFERENCE, KITS, kitCss } from "./kit";
 
 /**
@@ -35,10 +38,15 @@ export async function loadDesignSystem(projectId: string): Promise<DesignSystemS
     const raw = JSON.parse(await readFile(file(projectId), "utf8")) as Partial<DesignSystemState>;
     const system = parseDesignSystem(raw.system);
     if (!system) return null;
+    const components = Array.isArray(raw.components)
+      ? raw.components.filter((c) => c && typeof c.name === "string" && typeof c.id === "string" && c.properties && typeof c.properties === "object")
+      : undefined;
     return {
       system,
       ...(typeof raw.appliedAt === "string" ? { appliedAt: raw.appliedAt } : {}),
       ...(typeof raw.styleGuideId === "string" ? { styleGuideId: raw.styleGuideId } : {}),
+      ...(components?.length ? { components } : {}),
+      ...(typeof raw.componentsId === "string" ? { componentsId: raw.componentsId } : {}),
     };
   } catch {
     return null;
@@ -137,7 +145,12 @@ export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
     collection: COLLECTION,
     modes: [...order],
     colors: THEME_TOKENS.map((t) => ({ name: t, values: order.map((m) => value(m)[t]) })),
-    numbers: Object.entries(radiusScale(ds)).map(([k, v]) => ({ name: `radius/${k}`, value: v })),
+    numbers: [
+      ...Object.entries(radiusScale(ds)).map(([k, v]) => ({ name: `radius/${k}`, value: v })),
+      ...Object.entries(TAILWIND_SPACING)
+        .filter(([, v]) => v > 0)
+        .map(([k, v]) => ({ name: `spacing/${k}`, value: v })),
+    ],
     textStyles: textStyles(ds),
   };
 }
@@ -162,13 +175,20 @@ const KIT_FILLS: Record<string, string> = {
   "ds-kbd": "muted",
 };
 
-/** render_html options for a project with a design system. */
-export function htmlDesign(ds: DesignSystem) {
-  return { css: designCss(ds), tokens: { ...colorsFor(ds) } as Record<string, string>, classTokens: KIT_FILLS, textStyles: textStyles(ds) };
+/** render_html options for a project with a design system (and, once created, its components). */
+export function htmlDesign(ds: DesignSystem, components: DesignSystemState["components"] = []) {
+  return {
+    css: designCss(ds),
+    tokens: { ...colorsFor(ds) } as Record<string, string>,
+    classTokens: KIT_FILLS,
+    textStyles: textStyles(ds),
+    snapSpacing: true,
+    ...(components.length ? { instance: instanceResolver(components) } : {}),
+  };
 }
 
 /** The design-system section of the system prompt. */
-export function designSystemPrompt(ds: DesignSystem): string {
+export function designSystemPrompt(ds: DesignSystem, components: DesignSystemState["components"] = []): string {
   const style = STYLE_PRESETS.find((s) => s.id === ds.style)!;
   const icons = ICON_LIBRARIES.find((i) => i.id === ds.icons)!;
   const colors = colorsFor(ds);
@@ -186,7 +206,9 @@ With render_html (the theme and kit are preloaded):
 - Radius: rounded-sm/md/lg/xl/2xl/3xl/4xl follow the theme radius. Type: font-sans, font-heading (h1–h6 use it), Tailwind sizes (text-4xl font-bold maps to Heading/H1, text-sm to Body/Small).
 - Components: use the kit classes, already styled for ${style.title}:
 ${kit}
-With render (DSL): use $tokens ($primary, $background, $muted-foreground, …) and textStyle names.
+- Spacing follows the Tailwind scale only (gap-*, p-*, m-*, space-*: 1 = 4px, 2 = 8px, 3 = 12px, 4 = 16px, 6 = 24px, 8 = 32px, 12 = 48px, 16 = 64px, 24 = 96px); no arbitrary values like p-[18px]. Gaps and padding snap to the scale and bind to the file's spacing/* variables.
+${components.length ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Plain kit markup becomes instances of them automatically (keep a button's or badge's content to its text label; icon buttons and composed alerts stay drawn).
+` : ""}With render (DSL): use $tokens ($primary, $background, $muted-foreground, …), textStyle names, gap/padding on the Tailwind scale (4, 8, 12, 16, 24, 32, 48, 64…)${components.length ? `, and instance nodes of the components (ids: ${components.map((c) => `${c.name} ${c.id}`).join(", ")}; properties as listed by get_design_context)` : ""}.
 
 Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
 }
@@ -306,4 +328,33 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
     </div>
   </section>
 </div>`;
+}
+
+/** Snap gap and padding in render/update input to the Tailwind spacing scale. */
+export function snapDslSpacing(tool: "render" | "update", input: unknown): unknown {
+  const snapProps = (p: Record<string, unknown>) => {
+    const out = { ...p };
+    if (typeof out.gap === "number") out.gap = snapSpacing(out.gap);
+    if (typeof out.padding === "number") out.padding = snapSpacing(out.padding);
+    else if (Array.isArray(out.padding)) out.padding = out.padding.map((v) => (typeof v === "number" ? snapSpacing(v) : v));
+    return out;
+  };
+  if (!input || typeof input !== "object") return input;
+  const i = input as Record<string, unknown>;
+  if (tool === "render" && Array.isArray(i.nodes)) return { ...i, nodes: i.nodes.map((n) => (n && typeof n === "object" ? snapProps(n as Record<string, unknown>) : n)) };
+  if (tool === "update" && Array.isArray(i.changes)) {
+    return { ...i, changes: i.changes.map((c) => (c && typeof c === "object" && (c as { set?: unknown }).set ? { ...c, set: snapProps((c as { set: Record<string, unknown> }).set) } : c)) };
+  }
+  return input;
+}
+
+/** The project's components that still exist in the file (the user may delete them). */
+export async function liveComponents(state: DesignSystemState, callTool: (name: "nodes_exist", input: unknown) => Promise<unknown>) {
+  if (!state.components?.length) return [];
+  try {
+    const { existing } = (await callTool("nodes_exist", { ids: state.components.map((c) => c.id) })) as { existing: string[] };
+    return state.components.filter((c) => existing.includes(c.id));
+  } catch {
+    return [];
+  }
 }
