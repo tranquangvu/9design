@@ -1,4 +1,8 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -347,5 +351,119 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     await client.close();
     a.close();
     b.close();
+  });
+});
+
+describe("claude-code engine (the user's own Claude Code, run headless)", () => {
+  let server: Server;
+  let wsUrl: string;
+  let logFile: string;
+  const saved = { bin: process.env.NINEDESIGN_CLAUDE_BIN, log: process.env.FAKE_CLAUDE_LOG };
+
+  beforeAll(async () => {
+    process.env.NINEDESIGN_CLAUDE_BIN = fileURLToPath(new URL("./fakeClaude.mjs", import.meta.url));
+    logFile = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "runs.jsonl");
+    process.env.FAKE_CLAUDE_LOG = logFile;
+    server = await listen(config);
+    wsUrl = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => {
+    server.close();
+    process.env.NINEDESIGN_CLAUDE_BIN = saved.bin;
+    process.env.FAKE_CLAUDE_LOG = saved.log;
+    delete process.env.FAKE_CLAUDE_LOGGED_OUT;
+  });
+
+  const runs = (): { args: string[]; prompt: string; cwd: string; system: string | null; mcp: any }[] =>
+    existsSync(logFile) ? readFileSync(logFile, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+
+  async function plugin(onTool?: (name: string, input: any, source: string) => unknown) {
+    const p = new FakePlugin("null", onTool, wsUrl);
+    await p.pair("proj-cc");
+    p.send({ type: "set_engine", engine: "claude-code" });
+    const engine = await p.next("engine");
+    expect(engine).toMatchObject({ engine: "claude-code", claudeCode: { installed: true, loggedIn: true, version: "9.9.9", plan: "max" } });
+    // Account details from `claude auth status` never leave the companion.
+    expect(JSON.stringify(engine)).not.toMatch(/someone@example\.com|org-1/);
+    return p;
+  }
+
+  it("runs a turn through Claude Code, which draws via a turn-scoped MCP token", async () => {
+    const calls: string[] = [];
+    const p = await plugin((name, _i, source) => (calls.push(`${name}:${source}`), { rootId: "9:9" }));
+    p.prompt("DRAW a pricing card");
+    const end = await p.next("turn_end");
+    expect(end).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 100 } });
+    // The tool call counts as this turn's own work, not as an external MCP client.
+    expect(calls).toEqual(["render:agent"]);
+    const text = p.received.filter((m) => m.type === "text_delta").map((m: any) => m.text).join("");
+    expect(text).toBe("Done: made a card.");
+
+    const [run] = runs();
+    expect(run!.args).toEqual(expect.arrayContaining(["-p", "--strict-mcp-config", "--permission-mode", "dontAsk", "--allowedTools", "mcp__9design"]));
+    expect(run!.args[run!.args.indexOf("--tools") + 1]).toBe(""); // no Bash, no file tools
+    expect(run!.args).toContain("--session-id");
+    expect(run!.args).not.toContain("--resume");
+    expect(run!.cwd).toContain(join("projects", "proj-cc"));
+    expect((run as any).sawApiKey).toBe(false); // the companion's API key never reaches Claude Code
+    expect(run!.system).toContain("You are 9design");
+    expect(run!.prompt).toContain("<context>");
+    const auth = run!.mcp.mcpServers["9design"].headers.Authorization as string;
+    expect(auth).not.toContain(config.token); // never the long-lived pairing token
+    expect(readdirSync(join(process.env.NINEDESIGN_HOME!, "run"))).toEqual([]); // per-turn files removed
+
+    // The turn token is dead once the turn is over.
+    const late = await fetch(run!.mcp.mcpServers["9design"].url, {
+      method: "POST",
+      headers: { authorization: auth, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(late.status).toBe(401);
+
+    // Second turn resumes the same Claude Code session; history shows both turns.
+    const { session } = await p.next("session");
+    p.prompt("Make it blue", session.id);
+    await p.next("turn_end");
+    const second = runs()[1]!;
+    expect(second.args[second.args.indexOf("--resume") + 1]).toBe(session.id);
+    p.send({ type: "load_session", sessionId: session.id });
+    const history = await p.next("history");
+    expect(history.items).toEqual([
+      { role: "user", text: "DRAW a pricing card" },
+      { role: "tool", name: "render" },
+      { role: "assistant", text: "Done: made a card." },
+      { role: "user", text: "Make it blue" },
+      { role: "assistant", text: "Done: made a card." },
+    ]);
+
+    // /compact asks Claude Code for a summary (no tools) and starts a new session with it.
+    p.send({ type: "prompt", sessionId: session.id, text: "/compact", context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+    expect((await p.next("turn_end")).stopReason).toBe("command");
+    const summaryRun = runs()[2]!;
+    expect(summaryRun.mcp).toBeNull();
+    const compacted = (await p.next("history")).items[0] as { text: string };
+    expect(compacted.text).toContain("SUMMARY");
+    p.close();
+  });
+
+  it("stops Claude Code when the user aborts", async () => {
+    const p = await plugin();
+    p.prompt("HANG forever");
+    await new Promise((r) => setTimeout(r, 300));
+    p.send({ type: "abort" });
+    expect((await p.next("turn_end")).stopReason).toBe("aborted");
+    p.close();
+  });
+
+  it("explains when Claude Code is not signed in", async () => {
+    const p = await plugin();
+    process.env.FAKE_CLAUDE_LOGGED_OUT = "1";
+    p.send({ type: "check_claude_code" });
+    expect((await p.next("engine")).claudeCode.loggedIn).toBe(false);
+    p.prompt("A login screen");
+    expect((await p.next("error")).message).toMatch(/not signed in/);
+    expect((await p.next("turn_end")).stopReason).toBe("error");
+    delete process.env.FAKE_CLAUDE_LOGGED_OUT;
+    p.close();
   });
 });
