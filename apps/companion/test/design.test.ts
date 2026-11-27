@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   ApplyDesignSystemInput,
   DEFAULT_DESIGN_SYSTEM,
+  FONTS,
   STYLE_PRESETS,
   contrast,
   contrastIssues,
@@ -72,6 +73,18 @@ describe("design system: choices and tokens", () => {
     expect(p.effectStyles.find((e) => e.name === "shadow/md")!.shadows).toHaveLength(2);
     expect(p.renames.variables).toContainEqual({ from: "radius/md", to: "rounded/md" });
     expect(p.renames.textStyles).toContainEqual({ from: "Heading/H1", to: "text-4xl/font-bold tracking-tight" });
+  });
+
+  it("offers a curated, unique set of Google Fonts with Vietnamese support flagged", () => {
+    const families = FONTS.map((f) => f.family);
+    expect(new Set(families).size).toBe(families.length);
+    expect(FONTS.length).toBeGreaterThanOrEqual(80);
+    for (const kind of ["sans", "serif", "display", "mono"] as const) expect(FONTS.some((f) => f.kind === kind)).toBe(true);
+    expect(FONTS.find((f) => f.family === "Be Vietnam Pro")).toMatchObject({ kind: "sans", vietnamese: true });
+    expect(FONTS.find((f) => f.family === "Bebas Neue")).toMatchObject({ kind: "display", weights: [400, 400] });
+    expect(parseDesignSystem(ds({ font: "Be Vietnam Pro", headingFont: "Fraunces" }))).toMatchObject({ font: "Be Vietnam Pro" });
+    // A display font for headings only, mono stacks for code.
+    expect(designCss(ds({ headingFont: "Unbounded" }))).toContain('--font-heading: "Unbounded", ui-sans-serif');
   });
 
   it("validates untrusted settings", () => {

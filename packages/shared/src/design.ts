@@ -1,3 +1,4 @@
+import { FONTS } from "./fonts";
 import { contrast, hexToOklch, isHex, isHex6, oklchToHex, type Oklch } from "./oklch";
 import { ACCENT_COLORS, BASE_COLORS, THEME_TOKENS, type ThemeColors, type ThemeToken } from "./themes";
 
@@ -51,36 +52,7 @@ export type AccentId = keyof typeof ACCENT_COLORS;
 export const BASE_COLOR_IDS = Object.keys(BASE_COLORS) as BaseColorId[];
 export const ACCENT_IDS = Object.keys(ACCENT_COLORS) as AccentId[];
 
-export type FontKind = "sans" | "serif" | "mono";
-/** Google Fonts families (all available in Figma). */
-export const FONTS: { family: string; kind: FontKind }[] = [
-  { family: "Geist", kind: "sans" },
-  { family: "Inter", kind: "sans" },
-  { family: "Noto Sans", kind: "sans" },
-  { family: "Nunito Sans", kind: "sans" },
-  { family: "Figtree", kind: "sans" },
-  { family: "Roboto", kind: "sans" },
-  { family: "Raleway", kind: "sans" },
-  { family: "DM Sans", kind: "sans" },
-  { family: "Public Sans", kind: "sans" },
-  { family: "Outfit", kind: "sans" },
-  { family: "Oxanium", kind: "sans" },
-  { family: "Manrope", kind: "sans" },
-  { family: "Space Grotesk", kind: "sans" },
-  { family: "Montserrat", kind: "sans" },
-  { family: "IBM Plex Sans", kind: "sans" },
-  { family: "Source Sans 3", kind: "sans" },
-  { family: "Instrument Sans", kind: "sans" },
-  { family: "JetBrains Mono", kind: "mono" },
-  { family: "Geist Mono", kind: "mono" },
-  { family: "Noto Serif", kind: "serif" },
-  { family: "Roboto Slab", kind: "serif" },
-  { family: "Merriweather", kind: "serif" },
-  { family: "Lora", kind: "serif" },
-  { family: "Playfair Display", kind: "serif" },
-  { family: "EB Garamond", kind: "serif" },
-  { family: "Instrument Serif", kind: "serif" },
-];
+export { FONTS, type FontInfo, type FontKind } from "./fonts";
 
 /** Base radius in rem (shadcn's `--radius`); the scale is derived from it. */
 export const RADII = [0, 0.3, 0.5, 0.625, 0.75, 1] as const;

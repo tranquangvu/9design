@@ -67,6 +67,7 @@ export function DesignSystemPanel({ state, send, error, onClose }: { state: Desi
   const colors = resolveColors(ds);
   const issues = contrastIssues(colors[ds.mode]);
   const [showAdvanced, setShowAdvanced] = useState(!!(ds.overrides?.light || ds.overrides?.dark));
+  const [vietnamese, setVietnamese] = useState(false);
   const custom = !!ds.brandColor;
   const chooseAccent = (accent: DesignSystem["accent"]) => setDs((d) => ({ ...d, accent, brandColor: null }));
   const chooseBrand = (hex: string) => setDs((d) => ({ ...d, accent: null, brandColor: hex.toUpperCase() }));
@@ -205,14 +206,28 @@ export function DesignSystemPanel({ state, send, error, onClose }: { state: Desi
         )}
       </Section>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Section title="Font">
-          <FontSelect value={ds.font} onChange={(f) => set("font", f ?? ds.font)} />
-        </Section>
-        <Section title="Headings">
-          <FontSelect value={ds.headingFont} onChange={(f) => set("headingFont", f)} allowSame />
-        </Section>
-      </div>
+      <Section
+        title="Fonts"
+        action={
+          <Choice on={vietnamese} onClick={() => setVietnamese(!vietnamese)} className="h-6 px-2 text-xs">
+            Vietnamese only
+          </Choice>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs text-muted-foreground">Body</Label>
+            <FontSelect value={ds.font} onChange={(f) => set("font", f ?? ds.font)} vietnamese={vietnamese} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs text-muted-foreground">Headings</Label>
+            <FontSelect value={ds.headingFont} onChange={(f) => set("headingFont", f)} allowSame vietnamese={vietnamese} />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {FONTS.length} Google Fonts, all available in Figma. <span className="font-medium">VI</span> = includes Vietnamese.
+        </p>
+      </Section>
 
       <Section title="Radius">
         <Choices options={RADII.map((r) => [String(r), String(r)] as const)} value={String(ds.radius)} onChange={(v) => set("radius", Number(v))} />
@@ -305,24 +320,39 @@ function HexInput({ value, onCommit, sixOnly }: { value: string; onCommit: (v: s
 
 const SAME = "__same__";
 
-function FontSelect({ value, onChange, allowSame }: { value: string | null; onChange: (f: string | null) => void; allowSame?: boolean }) {
+const FONT_GROUPS = [
+  ["sans", "Sans"],
+  ["serif", "Serif"],
+  ["display", "Display"],
+  ["mono", "Mono"],
+] as const;
+
+function FontSelect({ value, onChange, allowSame, vietnamese }: { value: string | null; onChange: (f: string | null) => void; allowSame?: boolean; vietnamese?: boolean }) {
+  // The current choice stays listed even when the filter would hide it.
+  const shown = FONTS.filter((f) => !vietnamese || f.vietnamese || f.family === value);
   return (
     <Select value={value ?? SAME} onValueChange={(v) => typeof v === "string" && onChange(v === SAME ? null : v)}>
       <SelectTrigger size="sm" className="w-full">
-        <SelectValue>{(v: string) => (v === SAME ? "Same as font" : v)}</SelectValue>
+        <SelectValue>{(v: string) => (v === SAME ? "Same as body" : v)}</SelectValue>
       </SelectTrigger>
       <SelectContent className="max-h-72">
-        {allowSame && <SelectItem value={SAME}>Same as font</SelectItem>}
-        {(["sans", "serif", "mono"] as const).map((kind) => (
-          <SelectGroup key={kind}>
-            <SelectLabel>{kind === "sans" ? "Sans" : kind === "serif" ? "Serif" : "Mono"}</SelectLabel>
-            {FONTS.filter((f) => f.kind === kind).map((f) => (
-              <SelectItem key={f.family} value={f.family}>
-                {f.family}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        ))}
+        {allowSame && <SelectItem value={SAME}>Same as body</SelectItem>}
+        {FONT_GROUPS.map(([kind, title]) => {
+          const fonts = shown.filter((f) => f.kind === kind);
+          if (!fonts.length) return null;
+          return (
+            <SelectGroup key={kind}>
+              <SelectLabel>{title}</SelectLabel>
+              {fonts.map((f) => (
+                <SelectItem key={f.family} value={f.family}>
+                  <span style={{ fontFamily: `"${f.family}", ${kind === "mono" ? "monospace" : kind === "serif" ? "serif" : "sans-serif"}` }}>{f.family}</span>
+                  {f.vietnamese && <span className="text-[10px] font-medium text-muted-foreground">VI</span>}
+                  {f.weights[0] === f.weights[1] && <span className="text-[10px] text-muted-foreground">1 weight</span>}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          );
+        })}
       </SelectContent>
     </Select>
   );
