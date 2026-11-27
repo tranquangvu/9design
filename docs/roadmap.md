@@ -88,7 +88,8 @@
 
 - `check_design`: measured checks on the real Figma layout (overflow, contrast, uneven cards, misaligned actions, unbalanced columns, occlusion, blurry/broken images, tap targets, spacing scale, type hierarchy, template tells); stragglers and unbalanced headings measured in Chrome
 - Fresh-context reviewer with read-only tools and the `design-review` rubric (8 criteria 0-4, P0-P3, specificity, evidence), fix rounds with a verdict pass; per flow page; `/review`; Review switch
-- Next: content-aware photos from Unsplash / Pexels (user keys), reviewer on a different model
+- Content-aware photos: `<img data-photo="…">` → Unsplash / Pexels (user keys), best aspect fit, 2× crop, photographer credit
+- Next: reviewer on a different model, review on several viewports
 
 ## Whole apps and features ✅
 

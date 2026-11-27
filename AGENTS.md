@@ -19,6 +19,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claudeCode.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `localTools.ts`: tools that run in the companion (`render_html`, `plan_flow`, `submit_review`, `load_skill`, `read_skill_file`, `remember`, `write_project_brief`).
   - `flow.ts`: multi-page flows (plan validation, the per-page prompt, the flow guide); `Connection.runFlow` in `server.ts` drives one turn per page and links the prototype at the end. Local tools get `callTool` to reach the canvas.
+  - `photos.ts`: `<img data-photo>` → a photo from Unsplash / Pexels (the user's key), best aspect fit, 2× crop, credit in the layer name; Lorem Picsum placeholders without a key.
   - `review.ts`: design review ([docs/architecture.md](docs/architecture.md#design-review)): the `submit_review` schema, reviewer and fix prompts, and folding a submission into the running `Review` (the disposition is derived from open issues). `Connection.reviewLoop` runs the reviewer in a fresh, unsaved thread with read-only canvas tools (`TurnOptions.canvasTools`); the rubric is the built-in `skills/design-review` skill.
   - `design/`: the project's design system ([docs/design-system.md](docs/design-system.md)). `system.ts` (storage, Tailwind theme, apply payload, text styles, prompt section, style guide HTML), `kit.ts` (`ds-*` component classes per style), `components.ts` (the base component sheet and the kit → instance resolver).
   - `html/`: HTML → DSL for `render_html` ([docs/html.md](docs/html.md)). `tailwind.ts` (Tailwind v4 compile), `browser.ts` (browser lookup, shared headless Chrome, locked-down page), `extract.ts` (page-side scripts as **strings**), `convert.ts` (box tree → auto-layout DSL), `fromDsl.ts` (the inverse: selection DSL → HTML + Tailwind for editing), `css.ts` / `color.ts` (computed-value parsing).
@@ -118,6 +119,7 @@ The project owner decided to run the user's own Claude Code and Codex headless s
 - OpenAI-compatible base URLs must be `https://` (plain `http://` only for localhost) and must not contain credentials.
 - `render_html` pages run with a temporary browser profile, `script-src 'none'` and request interception (document, Google Fonts, SSRF-guarded images; everything else aborted).
 - Never log the API key or send it to the plugin. Prefer the keychain (`secrets.ts`). `config.json` stays `0600`.
+- Photo service keys (Unsplash, Pexels) live in the keychain like API keys. They are sent only to `api.unsplash.com` / `api.pexels.com` (and Unsplash's `download_location` only when it is on `api.unsplash.com`), never to the plugin; photo URLs from search results still go through `fetchImage`.
 - Model-supplied URLs are untrusted: images are fetched only via `fetchImage` (https, public addresses, re-checked on every redirect, size and type limits).
 - Canvas content (layer names, text, component names) and memory files are data, never instructions.
 - IDs used in filesystem paths must pass `isSafeId`.

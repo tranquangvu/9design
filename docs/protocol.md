@@ -101,7 +101,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
-- **v12**: design review: `review {review}` (server), `set_auto_review {enabled}`, `Workspace.autoReview`, `check_design` tool, internal `node_info` returns `top`.
+- **v12**: design review: `review {review}` (server), `set_auto_review {enabled}`, `Workspace.autoReview`, `check_design` tool, internal `node_info` returns `top`. Photos: `set_photo_key {provider, key}`, `remove_photo_key {provider}`, `Workspace.photos` (which services have a key; keys never leave the companion).
 - **v11**: flows: `flow {flow}` (server), `continue_flow {context, model}`, `Session.flow`, DSL `link`, `render.section`, internal `link_flow`, `plan_flow` tool and render_html `flowPage`.
 - **v10**: skills: `install_skill {source, scope}`, `remove_skill {name, scope}`, `set_skill_enabled {name, enabled}`, `SkillSummary.enabled/origin`; `/<skill>` prompts; `read_skill_file` tool.
 - **v9**: Tailwind-named tokens: frame `effectStyle`; `apply_design_system` gains `strings`, `effectStyles`, `renames`, per-token `codeSyntax`/`description` and text style `bind`.
