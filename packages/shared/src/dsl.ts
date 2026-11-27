@@ -98,6 +98,11 @@ const base = {
     .enum(["auto", "absolute"])
     .optional()
     .describe("'absolute' takes a child out of its auto-layout parent's flow (badges, overlays); place it with x/y relative to the parent"),
+  link: z
+    .string()
+    .max(64)
+    .optional()
+    .describe("Prototype link: id of the flow page this element navigates to when clicked"),
 };
 
 // ---------- property groups (shared by node schemas and the update tool) ----------
@@ -283,6 +288,12 @@ export const RenderInput = z.object({
     .optional()
     .describe("Figma node id to replace in place (from get_selection). Omit to create a new design"),
   page: z.string().min(1).max(100).optional().describe("Page to draw on (created if missing). Default: the current page"),
+  section: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Section to place the new design in (created if missing), next to the designs already in it. Ignored with replaceId"),
   mode: z
     .string()
     .min(1)
@@ -364,6 +375,14 @@ export const SwapComponentsInput = z.object({
 });
 export type SwapComponentsInput = z.infer<typeof SwapComponentsInput>;
 
+/** Connect a flow's pages as a prototype: elements marked with `link` navigate to the target page's frame. */
+export const LinkFlowInput = z.object({
+  name: z.string().min(1).max(100),
+  pages: z.array(z.object({ id: z.string().min(1).max(64), frameId: z.string().min(1) })).min(1).max(60),
+  startFrameId: z.string().min(1),
+});
+export type LinkFlowInput = z.infer<typeof LinkFlowInput>;
+
 /** Which of these node ids still exist (the user may have deleted generated components). */
 export const NodesExistInput = z.object({ ids: z.array(z.string()).max(200) });
 export type NodesExistInput = z.infer<typeof NodesExistInput>;
@@ -374,6 +393,7 @@ export const INTERNAL_TOOL_INPUTS = {
   nodes_exist: NodesExistInput,
   /** Size and type of nodes (render_html uses a replaced node's width by default). */
   node_info: NodesExistInput,
+  link_flow: LinkFlowInput,
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 

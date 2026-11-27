@@ -7,7 +7,7 @@ import type { DesignSystem, DesignSystemState } from "./design";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /**
  * Where a model runs.
@@ -114,6 +114,39 @@ export interface Workspace {
   designSystem: DesignSystemState | null;
 }
 
+/** One screen of a planned flow. */
+export interface FlowPage {
+  /** Slug used in links and render_html's flowPage, e.g. "checkout". */
+  id: string;
+  name: string;
+  purpose: string;
+  /** Key content, top to bottom. */
+  content: string[];
+  /** Page ids this page leads to. */
+  links: string[];
+  status: "pending" | "building" | "done" | "failed";
+  /** Figma id of the page's frame once built. */
+  frameId?: string;
+}
+
+/** A multi-screen design the agent planned (an app, a feature, a user flow) and builds page by page. */
+export interface Flow {
+  id: string;
+  name: string;
+  platform: "mobile" | "tablet" | "desktop";
+  width: number;
+  /** Fixed screen height (mobile), or none to fit the content. */
+  height?: number;
+  /** Figma section the pages are placed in. */
+  section: string;
+  summary: string;
+  pages: FlowPage[];
+  /** building: pages are being built one after another; paused: stopped by the user or an error. */
+  status: "building" | "paused" | "done";
+  /** Prototype connections made after the last page. */
+  linked?: number;
+}
+
 export interface PromptContext {
   fileName: string;
   pageName: string;
@@ -150,6 +183,8 @@ export type ClientMessage =
   | { type: "install_skill"; source: string; scope: "user" | "project" }
   | { type: "remove_skill"; name: string; scope: "user" | "project" }
   | { type: "set_skill_enabled"; name: string; enabled: boolean }
+  /** Build the remaining pages of the current session's flow. */
+  | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
   | { type: "set_design_system"; system: DesignSystem; apply: boolean };
 
@@ -172,6 +207,8 @@ export type ServerMessage =
   | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap; source: ToolSource }
   | { type: "turn_end"; stopReason: string; usage: Usage; model?: ModelRef }
   | { type: "workspace"; workspace: Workspace }
+  /** The current session's flow (plan and per-page progress), or null. */
+  | { type: "flow"; flow: Flow | null }
   /** Short, user-visible notification (e.g. "Remembered: …"). */
   | { type: "notice"; text: string }
   | { type: "error"; message: string };
