@@ -161,6 +161,22 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
     return `set ${setId}, ${w.wired} variant(s) wired: hover a Chip instance in Present`;
   });
 
+  // Instances need async main-component lookups under dynamic-page; check_design once broke on them.
+  await check("check_design on a frame with instances", async () => {
+    expect(setId, "needs the component set");
+    const r = (await call("render", {
+      page,
+      beside: { id: setId, side: "below" },
+      nodes: [
+        { id: "w", type: "frame", name: "Selftest instances", width: 390, layout: "vertical", padding: 24, gap: 12, fill: "#FFFFFF" },
+        { id: "ci", parent: "w", type: "instance", componentId: setId },
+      ],
+    })) as Any;
+    const c = (await call("check_design", { nodeId: r.rootId })) as Any;
+    expect(Array.isArray(c.findings), "no findings list");
+    return `${c.findings.length} findings`;
+  });
+
   await check("motion (Figma Motion, Beta)", async () => {
     try {
       const r = (await call("motion", { tracks: [{ nodeId: a, property: "opacity", keyframes: [{ at: 0, value: 0 }, { at: 0.4, value: 1, easing: "ease-out" }] }], styles: [] })) as Any;

@@ -161,10 +161,17 @@ class Converter {
     const bodyFill = root.vis.fills.length ? [] : this.visual(body).fills;
     if (!root.vis.fills.length) root.vis.fills = bodyFill.length ? bodyFill : ["#FFFFFF"];
     const name = this.opts.name ?? root.el.a["data-name"] ?? "Design";
-    root = { ...root, names: [name], abs: [...root.abs, ...fixed] };
     // A fixed-height screen (a phone) with more content than fits scrolls in the prototype.
     const contentBottom = Math.max(root.y + root.h, ...root.flow.map((k) => k.y + k.h));
     if (this.opts.height && contentBottom > root.y + this.opts.height + EPS && !root.vis.scroll) root.vis = { ...root.vis, clip: true, scroll: "vertical" };
+    // A transparent status bar over scrolling content collides with it. Give it the solid color
+    // that is behind it at rest: identical before scrolling, readable after.
+    const bar = root.vis.scroll ? fixed.find((i): i is BoxItem => i.k === "box" && i.names.includes("Status bar")) : undefined;
+    if (bar && !bar.vis.fills.length) {
+      const behind = solidBehind(root, bar);
+      if (behind) bar.vis = { ...bar.vis, fills: [behind] };
+    }
+    root = { ...root, names: [name], abs: [...root.abs, ...fixed] };
     this.emitBox(root, null, {
       width: this.opts.width,
       height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
@@ -589,7 +596,9 @@ class Converter {
     // Children, with uneven gaps absorbed into plain neighbours or turned into spacers.
     for (let i = 0; i < flow.length; i++) {
       const child = flow[i]!;
-      const extra = mainAlign === "start" && i > 0 ? gaps[i - 1]! - gap : 0;
+      // A growing neighbour (flex-1) already takes that space; its rect can be narrower than its
+      // share (a text collapsed from a flex-1 span keeps its glyph width), so a spacer would squeeze it.
+      const extra = mainAlign === "start" && i > 0 && !flow[i - 1]!.grow && !child.grow ? gaps[i - 1]! - gap : 0;
       let extraPad: Pad | undefined;
       if (extra > 0.5) {
         if (child.k === "box" && !hasVisuals(child.vis) && child.flow.length > 0) {
@@ -896,6 +905,29 @@ interface Fit {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+const meets = (a: RawRect, b: RawRect) => a.x < b.x + b.w - EPS && b.x < a.x + a.w - EPS && a.y < b.y + b.h - EPS && b.y < a.y + a.h - EPS;
+const covers = (a: RawRect, b: RawRect) => a.x <= b.x + EPS && a.y <= b.y + EPS && a.x + a.w >= b.x + b.w - EPS && a.y + a.h >= b.y + b.h - EPS;
+
+/** The one solid color painted behind rect (the topmost box covering it), or null when text, media, gradients or partial boxes show there. */
+function solidBehind(root: BoxItem, rect: RawRect): string | null {
+  const solid = (v: Visual) => (v.fills.length === 1 && typeof v.fills[0] === "string" && v.opacity >= 1 ? (v.fills[0] as string) : null);
+  let color = solid(root.vis);
+  const walk = (box: BoxItem): boolean => {
+    for (const k of [...box.flow, ...box.abs]) {
+      if (!meets(k, rect)) continue;
+      if (k.k !== "box") return false;
+      if (k.vis.fills.length) {
+        const c = solid(k.vis);
+        if (!c || !covers(k, rect)) return false;
+        color = c;
+      }
+      if (!walk(k)) return false;
+    }
+    return true;
+  };
+  return walk(root) ? color : null;
+}
 const bump = (s: Sizing, by: number): Sizing => (typeof s === "number" && by ? r2(s + by) : s);
 const start = (r: RawRect, axis: "x" | "y") => (axis === "x" ? r.x : r.y);
 const end = (r: RawRect, axis: "x" | "y") => (axis === "x" ? r.x + r.w : r.y + r.h);

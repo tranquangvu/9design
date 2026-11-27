@@ -33,7 +33,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   annotate:
     "Add Dev Mode annotations (markdown notes, optional measured properties, a category such as Behavior, Interaction, Accessibility, Content, Spec) to layers, for developer handoff and accessibility notes (focus order, labels, alt text).",
   organize:
-    "Organize the file: create pages in a given order (Cover, Flows, Components, Archive, …), move top-level frames or sections onto them, and rename layers.",
+    "Organize the file: create pages in a given order (Cover, Flows, Components, Archive, …), move top-level frames or sections onto them, and rename layers. Only for pages the user wants to keep: never create a page for a test or scratch work (pages cannot be deleted by a tool); try things beside the design and delete them with update instead.",
   save_version:
     "Save a named version in the file's version history (a checkpoint before big changes, or a milestone).",
   audit_design_system:

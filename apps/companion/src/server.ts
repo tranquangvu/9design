@@ -117,6 +117,9 @@ export function startServer(config: Config): Server {
     verifyClient: ({ origin }: { origin?: string }) => ALLOWED_ORIGINS.has(origin),
   });
   wss.on("connection", (ws) => new Connection(ws, config, hub, catalog, port));
+  // Per-turn files (MCP token, prompt) left by a companion that was killed mid-turn. Only once
+  // this process owns the port: another live companion sharing the data dir keeps its files.
+  http.once("listening", () => void rm(join(HOME, "run"), { recursive: true, force: true }).catch(() => undefined));
   http.listen(config.port, "127.0.0.1");
   return http;
 }
@@ -368,6 +371,8 @@ export class Connection {
         if (this.flowRunning) this.flowStop = true;
         if (this.reviewRunning) this.reviewStop = true;
         this.turn?.abort();
+        // Nothing running here (e.g. the companion restarted mid-turn): still end the plugin's turn so Stop always unsticks it.
+        if (!this.turn && !this.flowRunning && !this.reviewRunning) this.send(endWith("aborted"));
         return this.rejectPending("Aborted by the user", "agent");
       case "list_sessions":
         return this.send({ type: "sessions", items: await listSessions(this.projectId) });

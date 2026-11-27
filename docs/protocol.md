@@ -28,7 +28,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `remove_api_key` | `provider` | Deletes the key (and the compatible base URL). Replies `providers` |
 | `prompt` | `sessionId \| null`, `text`, `context`, `model: {provider, model} \| null` | `null` session starts a new one; `null` model uses the default. Text starting with `/` is a command (`/init`, `/compact`, `/remember <text>`). One turn at a time per connection |
 | `tool_result` | `callId`, `ok`, `result` \| `error` | Reply to a `tool_call` |
-| `abort` | — | Cancels the running turn and pending tool calls |
+| `abort` | — | Cancels the running turn and pending tool calls. With nothing running (e.g. after a companion restart) it still answers `turn_end` (`aborted`) |
 | `list_sessions` | — | Replies `sessions` |
 | `load_session` | `sessionId` | Replies `session` + `history` |
 | `get_workspace` | — | Replies `workspace` |

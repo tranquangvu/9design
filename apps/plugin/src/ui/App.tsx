@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, Sele
 import { Textarea } from "./components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { CompanionConnection, type ConnStatus } from "./connection";
+import { parseMarkdown, type Inline } from "./markdown";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
 import { readImage } from "./attachments";
@@ -284,6 +285,18 @@ export function App() {
   /** A flow being built keeps the chat busy across its page turns. */
   const working = busy || flow?.status === "building" || review?.status === "reviewing" || review?.status === "fixing";
 
+  // A turn does not survive a lost connection (a restarted companion starts with no turns),
+  // so end it here; otherwise the chat waits for a turn_end that never comes.
+  useEffect(() => {
+    if (status !== "offline" || !working) return;
+    setBusy(false);
+    setFlow((f) => (f?.status === "building" ? { ...f, status: "paused" } : f));
+    setReview((r) => (r && (r.status === "reviewing" || r.status === "fixing") ? { ...r, status: "stopped" } : r));
+    setItems((prev) => prev.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" } : i)));
+    push({ kind: "info", text: "Lost the connection to the companion, so this turn stopped. Send the prompt again once it is back." });
+    toMain({ type: "turn_boundary", end: true });
+  }, [status]);
+
   function sendPrompt(text: string, attachments: Attachment[] = []) {
     if (working) return;
     const command = text.split(/\s+/, 1)[0]!.toLowerCase();
@@ -481,15 +494,51 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
   );
 }
 
+function InlineText({ parts }: { parts: Inline[] }) {
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.t === "bold" ? <strong key={i} className="font-semibold">{p.v}</strong> : p.t === "code" ? <code key={i} className="rounded bg-muted px-1 font-mono text-[12px]">{p.v}</code> : <span key={i}>{p.v}</span>,
+      )}
+    </>
+  );
+}
+
+/** Assistant replies: the Markdown subset models use (see markdown.ts), as React elements. */
+function Markdown({ text }: { text: string }) {
+  return (
+    <>
+      {parseMarkdown(text).map((b, i) =>
+        b.k === "code" ? (
+          <pre key={i} className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{b.v}</pre>
+        ) : b.k === "table" ? (
+          <div key={i} className="overflow-x-auto">
+            <table className="w-full border-collapse text-[12px]">
+              <thead>
+                <tr>{b.head.map((c, j) => <th key={j} className="border-b px-1.5 py-1 text-left font-medium"><InlineText parts={c} /></th>)}</tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="border-b px-1.5 py-1 align-top"><InlineText parts={c} /></td>)}</tr>)}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p key={i} className="whitespace-pre-wrap"><InlineText parts={b.inline} /></p>
+        ),
+      )}
+    </>
+  );
+}
+
 function ChatRow({ item }: { item: ChatItem }) {
   switch (item.kind) {
     case "user":
       return <div className="max-w-[85%] self-end rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{item.text}</div>;
     case "assistant":
       return (
-        <div className="flex flex-col gap-1 text-sm whitespace-pre-wrap break-words">
+        <div className="flex flex-col gap-1 text-sm break-words">
           {item.model && <span className="text-[11px] text-muted-foreground">{item.model}</span>}
-          {item.text}
+          <Markdown text={item.text} />
         </div>
       );
     case "tool":

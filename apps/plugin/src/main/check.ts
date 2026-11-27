@@ -30,6 +30,20 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
 
   const all: SceneNode[] = [top, ...("findAll" in top ? (top as FrameNode).findAll(() => true) : [])].slice(0, MAX_NODES);
   const shown = all.filter((n) => isShown(n, top));
+  // dynamic-page forbids the sync mainComponent getter; resolve instance names up front.
+  const componentNames = new Map<SceneNode, string>();
+  for (const n of shown) {
+    if (n.type !== "INSTANCE") continue;
+    const main = await n.getMainComponentAsync().catch(() => null);
+    componentNames.set(n, main?.parent?.type === "COMPONENT_SET" ? main.parent.name : main?.name ?? "");
+  }
+  const interactive = (n: SceneNode) => isInteractive(n, componentNames);
+
+  // Device screens: fixed layers (system bars, tab bar) stay put while the content scrolls under them.
+  const screen = top.type === "FRAME" ? (top as FrameNode) : null;
+  const fixedLayers = screen ? fixedChildren(screen) : [];
+  const scrollMax = screen ? scrollRange(screen) : 0;
+  const systemBar = (n: SceneNode) => /^(Status bar|Home indicator|Gesture handle)$/.test(n.name);
   const f = new Findings();
   const mobile = rootBox.width <= 480;
   const texts = shown.filter((n): n is TextNode => n.type === "TEXT" && n.characters.trim().length > 0);
@@ -53,7 +67,7 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
     // Overflow: cut off by a clipping ancestor, or spilling out of its parent.
     const clip = clippingAncestor(t, top);
     const clipBox = clip && box(clip);
-    if (clipBox && outside(b, clipBox) > 1) f.add("text-overflow", "P1", t, `Text is cut off by "${clip!.name}" (${Math.round(outside(b, clipBox))}px outside).`, "Let the container grow (hug), shorten the copy or reduce the size.");
+    if (clipBox && outsideUnscrolled(b, clipBox, clip!) > 1) f.add("text-overflow", "P1", t, `Text is cut off by "${clip!.name}" (${Math.round(outsideUnscrolled(b, clipBox, clip!))}px outside).`, "Let the container grow (hug), shorten the copy or reduce the size.");
     else {
       const parent = t.parent && "absoluteBoundingBox" in t.parent ? box(t.parent as SceneNode) : null;
       if (parent && t.parent !== top && outside(b, parent) > 2) f.add("text-overflow", "P2", t, `Text spills ${Math.round(outside(b, parent))}px out of "${t.parent!.name}".`, "Make the text fill its container width or let the container hug its content.");
@@ -167,7 +181,10 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
         for (const lower of all.slice(0, all.indexOf(upper))) {
           for (const t of textsIn(lower)) {
             const tb = box(t);
-            if (tb && intersection(tb, ub) > 0.15 * tb.width * tb.height) {
+            // Content scrolls out from under a fixed layer: covered only if it is covered at rest and fully scrolled.
+            const covered = (b: Box) => intersection(b, ub) > 0.15 * b.width * b.height;
+            const sm = fixedChildren(frame).includes(upper) ? scrollRange(frame) : 0;
+            if (tb && covered(tb) && !(sm > 0 && !covered(shifted(tb, sm)))) {
               f.add("text-occlusion", "P1", t, `Covered by "${upper.name}".`, "Move the overlapping layer or the text so the text stays readable.");
               break;
             }
@@ -187,7 +204,11 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
         ["padding-left", frame.paddingLeft],
       ];
       const keys: Record<string, string> = { gap: "itemSpacing", "padding-top": "paddingTop", "padding-right": "paddingRight", "padding-bottom": "paddingBottom", "padding-left": "paddingLeft" };
-      const off = values.filter(([k, v]) => v > 0 && !bound[keys[k]!] && !SCALE.has(v) && !(k === "gap" && frame.primaryAxisAlignItems === "SPACE_BETWEEN"));
+      const fb = box(frame);
+      const atTop = !!fb && fixedLayers.some((c) => c.name === "Status bar") && Math.abs(fb.y - rootBox.y) < 1;
+      const atBottom = !!fb && fixedLayers.some((c) => /^(Home indicator|Gesture handle)$/.test(c.name)) && Math.abs(fb.y + fb.height - (rootBox.y + rootBox.height)) < 1;
+      const safeArea = (k: string) => (k === "padding-top" && atTop) || (k === "padding-bottom" && atBottom);
+      const off = values.filter(([k, v]) => v > 0 && !bound[keys[k]!] && !SCALE.has(v) && !safeArea(k) && !(k === "gap" && frame.primaryAxisAlignItems === "SPACE_BETWEEN"));
       if (off.length) f.add("off-scale-spacing", "P3", frame, off.map(([k, v]) => `${k} ${v}px`).join(", ") + " off the spacing scale.", "Use Tailwind steps (4, 8, 12, 16, 20, 24, 32…).");
     }
 
@@ -225,14 +246,13 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   }
 
   // ---------- safe areas (device screens: system bars drawn as fixed layers) ----------
-  if (top.type === "FRAME" && top.numberOfFixedChildren > 0) {
-    const fixed = top.children.slice(top.children.length - top.numberOfFixedChildren);
-    const bars = fixed.filter((c) => /^(Status bar|Home indicator|Gesture handle)$/.test(c.name)).map((c) => ({ node: c, b: box(c) })).filter((x) => x.b);
-    const inFixed = (n: SceneNode) => fixed.some((c) => c === n || isInside(n, c));
+  if (fixedLayers.length) {
+    const bars = fixedLayers.filter(systemBar).map((c) => ({ node: c, b: box(c) })).filter((x) => x.b);
+    const inFixed = (n: SceneNode) => fixedLayers.some((c) => c === n || isInside(n, c));
     for (const n of shown) {
       if (n === top || inFixed(n) || !(n.type === "TEXT" || interactive(n))) continue;
       const b = box(n);
-      const bar = b && bars.find((x) => overlaps(b, x.b!));
+      const bar = b && bars.find((x) => overlaps(x.node.name === "Status bar" ? b : shifted(b, scrollMax), x.b!));
       if (bar) f.add("safe-area", "P1", n, `Sits under the ${bar.node.name.toLowerCase()}.`, bar.node.name === "Status bar" ? "Start the content below the safe area: pt-(--safe-top) on the screen or the top bar." : "Keep the content above the safe area: pb-(--safe-bottom) on the bottom bar.");
     }
   }
@@ -336,6 +356,31 @@ function lineHeightPx(s: { fontSize: number; lineHeight: LineHeight } | undefine
   return s.fontSize * 1.2;
 }
 
+/** Fixed (non-scrolling) children of a frame: Figma keeps them last. */
+function fixedChildren(frame: SceneNode): SceneNode[] {
+  if (frame.type !== "FRAME" || !frame.numberOfFixedChildren) return [];
+  return frame.children.slice(frame.children.length - frame.numberOfFixedChildren);
+}
+
+/** How far a vertically scrolling frame's content can move up (0 when it does not scroll). */
+function scrollRange(frame: SceneNode): number {
+  if (frame.type !== "FRAME" || frame.overflowDirection === "NONE" || frame.overflowDirection === "HORIZONTAL") return 0;
+  const fb = box(frame);
+  const fixed = fixedChildren(frame);
+  const bottoms = frame.children.filter((c) => c.visible && !fixed.includes(c)).map((c) => box(c)).filter((b): b is Box => !!b).map((b) => b.y + b.height);
+  return fb && bottoms.length ? Math.max(0, Math.max(...bottoms) - (fb.y + fb.height)) : 0;
+}
+
+const shifted = (b: Box, dy: number): Box => ({ ...b, y: b.y - dy });
+
+/** Like outside(), but a frame that scrolls along an axis reveals what lies beyond it on that axis. */
+function outsideUnscrolled(inner: Box, outer: Box, clip: FrameNode): number {
+  const dir = clip.overflowDirection;
+  const v = dir === "VERTICAL" || dir === "BOTH" ? 0 : Math.max(0, outer.y - inner.y, inner.y + inner.height - (outer.y + outer.height));
+  const h = dir === "HORIZONTAL" || dir === "BOTH" ? 0 : Math.max(0, outer.x - inner.x, inner.x + inner.width - (outer.x + outer.width));
+  return Math.max(v, h);
+}
+
 function clippingAncestor(n: SceneNode, root: SceneNode): FrameNode | null {
   for (let p = n.parent; p && p.type !== "PAGE"; p = p.parent) {
     if (isFrameLike(p) && (p as FrameNode).clipsContent) return p as FrameNode;
@@ -368,10 +413,10 @@ function cardLike(f: FrameNode): boolean {
   return radius >= 6 && edged && f.width >= 120 && f.height >= 80;
 }
 
-function interactive(n: SceneNode): boolean {
+function isInteractive(n: SceneNode, componentNames: Map<SceneNode, string>): boolean {
   if (n.type === "TEXT") return false;
   if (n.getPluginData(LINK_KEY) || ("reactions" in n && n.reactions.length > 0)) return true;
-  const name = n.type === "INSTANCE" ? (n.mainComponent?.parent?.type === "COMPONENT_SET" ? n.mainComponent.parent.name : n.mainComponent?.name ?? "") : n.name;
+  const name = n.type === "INSTANCE" ? componentNames.get(n) ?? "" : n.name;
   return /^(button|icon ?button|checkbox|switch|toggle|radio|tab)\b/i.test(name);
 }
 

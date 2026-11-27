@@ -50,9 +50,12 @@ export async function linkFlow(input: LinkFlowInput) {
       const link = node.getPluginData(LINK_KEY);
       const target = frames.get(link);
       if (!("setReactionsAsync" in node) || (link !== "back" && (!target || target === p.frameId))) continue;
+      // Sheets and modals open as overlays: BACK there walks the history underneath instead of dismissing them.
       const action: Action =
         link === "back"
-          ? { type: "BACK" }
+          ? presentation.get(p.id) === "screen"
+            ? { type: "BACK" }
+            : { type: "CLOSE" }
           : {
               type: "NODE",
               destinationId: target!,

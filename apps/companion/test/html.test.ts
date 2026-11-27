@@ -288,10 +288,28 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     for (const name of ["Status bar", "Home indicator", "Tab bar"]) expect(byName(nodes, name)).toMatchObject({ parent: root.id, position: "absolute", fixed: true });
     expect(byName(nodes, "Tab bar").y).toBe(852 - 83);
     expect(byName(nodes, "Home indicator")).toMatchObject({ width: 134, height: 5, fill: "#000000" });
+    // The screen scrolls, so the status bar takes the white behind it instead of letting rows run under the clock.
+    expect(byName(nodes, "Status bar").fill).toBe("#FFFFFF");
     expect(byName(nodes, "Stories")).toMatchObject({ scroll: "horizontal" });
     // The system bars are drawn last (on top) and in order.
     const names = nodes.filter((n: any) => n.parent === root.id).map((n: any) => n.name);
     expect(names.slice(-3)).toEqual(["Tab bar", "Status bar", "Home indicator"]);
+  });
+
+  it("lets a flex-1 truncated title fill its row without a spacer squeezing it", async () => {
+    // The iOS list row: the collapsed title keeps its glyph width, which once read as a gap.
+    const html = `<div class="flex w-[361px] items-center gap-3 px-4 py-2.5 text-[17px]"><span class="flex-1 truncate">Title</span><span>Value</span></div>`;
+    const { nodes } = await htmlToDsl({ html, width: 361 });
+    expect(nodes.some((n: any) => n.name === "Spacer")).toBe(false);
+    expect(byName(nodes, "Title")).toMatchObject({ width: "fill", maxLines: 1 });
+  });
+
+  it("keeps the status bar transparent over a gradient or photo header", async () => {
+    const rows = Array.from({ length: 14 }, (_, i) => `<div class="h-16 px-4">Row ${i + 1}</div>`).join("");
+    const html = `<div class="flex flex-col bg-white"><header class="h-64 bg-linear-to-b from-emerald-700 to-emerald-500 pt-(--safe-top)"></header>${rows}</div>`;
+    const d = DEVICES.iphone;
+    const { nodes } = await htmlToDsl({ html: withDeviceChrome(html, d, "light"), width: d.width, height: d.height });
+    expect(byName(nodes, "Status bar").fill).toBeUndefined();
   });
 
   it("lays the same HTML out differently at each breakpoint", async () => {

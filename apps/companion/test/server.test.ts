@@ -1204,6 +1204,24 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     p.close();
   });
 
+  it("ends the plugin's turn on abort even when no turn is running", async () => {
+    // A restarted companion has no turn, but the reconnected plugin may still think one runs.
+    const p = await plugin();
+    p.send({ type: "abort" });
+    expect((await p.next("turn_end")).stopReason).toBe("aborted");
+    p.close();
+  });
+
+  it("removes per-turn files left by a companion that was killed mid-turn", async () => {
+    const stale = join(process.env.NINEDESIGN_HOME!, "run", "stale-turn");
+    mkdirSync(stale, { recursive: true });
+    writeFileSync(join(stale, "mcp.json"), "{}");
+    const server = await listen(config);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(existsSync(stale)).toBe(false);
+    server.close();
+  });
+
   it("explains when Claude Code is not signed in", async () => {
     const p = await plugin();
     process.env.FAKE_CLAUDE_LOGGED_OUT = "1";

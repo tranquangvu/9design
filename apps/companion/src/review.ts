@@ -96,7 +96,7 @@ The user asked for: "${request.slice(0, 600)}"
 Check that the design covers what they asked for.
 
 ${verdict ? `This is a verdict pass (round ${review.round}). The designer changed the canvas to fix these issues from the last round:
-${previous.map(issueLine).join("\n")}
+${previous.map((i, k) => issueLine(i, k + 1)).join("\n")}
 Give a verdict for each by its number in \`verdicts\`, judged only by fresh screenshots and check_design. Report only regressions the fixes introduced as new issues (at most 3).
 
 ` : ""}You can look (screenshot, check_design, get_design_context) but not edit. Follow the rubric below, then call submit_review exactly once and stop.
@@ -111,7 +111,7 @@ export function fixPrompt(review: Review): string {
   const open = openIssues(review);
   const blocking = open.filter((i) => BLOCKING.has(i.severity));
   return `A design review of ${review.names.map((n) => `"${n}"`).join(", ")} (round ${review.round}, score ${review.score}/${review.maxScore}, ${review.disposition}) found these issues:
-${open.map(issueLine).join("\n")}
+${open.map((i, k) => issueLine(i, k + 1)).join("\n")}
 
 ${review.disposition === "rebuild" ? "The reviewer says the structure does not work: rebuild the named sections (render_html with replaceId), keeping what works." : `Fix ${blocking.length ? "every P0-P2 issue, and P3 ones when they are cheap" : "the P3 issues that are cheap to fix"}.`}
 Use update for small changes (text, sizes, colors, spacing, fill/hug) and render_html with replaceId = the section's or layer's id for layout changes (keep its content and design language). Do not redesign what works. Keep: ${review.keep ?? "the overall direction"}.

@@ -59,7 +59,8 @@ const onNodeChange = () => {
   if (!toolsRunning) setUndo(false);
 };
 function watchPage() {
-  watched?.off("nodechange", onNodeChange);
+  // The page may be gone (selftest deletes its scratch page); off() on a removed node throws.
+  if (watched && !watched.removed) watched.off("nodechange", onNodeChange);
   watched = figma.currentPage;
   watched.on("nodechange", onNodeChange);
 }
