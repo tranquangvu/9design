@@ -119,6 +119,11 @@ const frameProps = {
   backdropBlur: z.number().min(0).optional().describe("Background blur radius (frosted glass; needs a translucent fill)"),
   clip: z.boolean().optional(),
   strokeInLayout: z.boolean().optional().describe("Strokes take layout space, like CSS box-sizing: border-box"),
+  effectStyle: z
+    .string()
+    .max(80)
+    .optional()
+    .describe("Name of a local effect style (e.g. 'shadow/md'); applied instead of shadow when the file has it"),
   component: z
     .string()
     .min(1)
@@ -311,11 +316,19 @@ export type GetDesignContextInput = z.infer<typeof GetDesignContextInput>;
 export const GetPageOverviewInput = z.object({});
 
 /** Writes the project's design system into the file: color variables (one value per mode), radius variables and text styles. */
+const TokenMeta = {
+  /** Shown in Dev Mode code snippets (WEB), e.g. "var(--primary)". */
+  codeSyntax: z.string().max(120).optional(),
+  description: z.string().max(300).optional(),
+};
+const Rename = z.object({ from: z.string().min(1).max(80), to: z.string().min(1).max(80) });
+
 export const ApplyDesignSystemInput = z.object({
   collection: z.string().min(1).max(60),
   modes: z.array(z.string().min(1).max(30)).min(1).max(4),
-  colors: z.array(z.object({ name: z.string().min(1).max(80), values: z.array(HexColor).min(1) })).max(200),
-  numbers: z.array(z.object({ name: z.string().min(1).max(80), value: z.number() })).max(50).default([]),
+  colors: z.array(z.object({ name: z.string().min(1).max(80), values: z.array(HexColor).min(1), ...TokenMeta })).max(200),
+  numbers: z.array(z.object({ name: z.string().min(1).max(80), value: z.number(), ...TokenMeta })).max(150).default([]),
+  strings: z.array(z.object({ name: z.string().min(1).max(80), value: z.string().max(120), ...TokenMeta })).max(20).default([]),
   textStyles: z
     .array(
       z.object({
@@ -326,10 +339,19 @@ export const ApplyDesignSystemInput = z.object({
         lineHeight: z.number().positive(),
         letterSpacing: z.number().optional(),
         textCase: z.enum(["none", "upper", "lower", "title"]).optional(),
+        description: z.string().max(300).optional(),
+        /** Variables (by name) to bind the style's fontSize / fontWeight / fontFamily to. */
+        bind: z.object({ fontSize: z.string().optional(), fontWeight: z.string().optional(), fontFamily: z.string().optional() }).optional(),
       }),
     )
-    .max(50)
+    .max(120)
     .default([]),
+  effectStyles: z
+    .array(z.object({ name: z.string().min(1).max(80), description: z.string().max(300).optional(), shadows: z.array(Shadow).min(1).max(8) }))
+    .max(20)
+    .default([]),
+  /** Earlier names to rename in place (keeps every binding). */
+  renames: z.object({ variables: z.array(Rename).default([]), textStyles: z.array(Rename).default([]) }).default({ variables: [], textStyles: [] }),
 });
 export type ApplyDesignSystemInput = z.infer<typeof ApplyDesignSystemInput>;
 
