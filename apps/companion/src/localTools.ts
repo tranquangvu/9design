@@ -8,6 +8,7 @@ import { componentName, htmlDocument, reactComponent } from "./exportCode";
 import { brandFromUrl } from "./brand";
 import { chartHtml, ChartInput } from "./chart";
 import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
+import { DEVICE_IDS, DEVICES, viewportLabel, withDeviceChrome, type DeviceId, type SystemBars } from "./devices";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { generateIllustrations, isIllustrationMarker, type ImageKeys } from "./illustrations";
@@ -77,123 +78,182 @@ interface LocalTool<S extends z.ZodType> {
 
 const define = <S extends z.ZodType>(t: LocalTool<S>) => t;
 
+const RenderHtmlSchema = z.object({
+  html: z
+    .string()
+    .min(1)
+    .max(400_000)
+    .describe("Static HTML (a fragment or a full document) styled with Tailwind classes and/or <style>. No JavaScript (it does not run)"),
+  width: z
+    .number()
+    .int()
+    .min(160)
+    .max(4096)
+    .optional()
+    .describe("Frame width in px: 1440 desktop (default), 390 mobile, 768 tablet. With replaceId it defaults to the replaced layer's width"),
+  height: z
+    .number()
+    .int()
+    .min(100)
+    .max(20_000)
+    .optional()
+    .describe("Fixed frame height (e.g. 844 for one mobile screen). Omit to fit the content"),
+  name: z.string().max(100).optional().describe("Layer name of the root frame"),
+  replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
+  flowPage: z.string().max(64).optional().describe("Id of the plan_flow page this is: sets its size, name and place in the flow's section"),
+  besideId: z.string().optional().describe("Place the new design next to this frame (another viewport, a state, a direction)"),
+  side: z.enum(["right", "below"]).optional().describe("With besideId: right (default) or below"),
+  page: z.string().min(1).max(100).optional().describe("Figma page to draw on (created if missing), e.g. 'Cover'"),
+  device: z
+    .enum(DEVICE_IDS)
+    .optional()
+    .describe(
+      "App screen on a device: sets the screen size and draws the status bar and home indicator (or gesture handle) as fixed layers. Leave room with pt-(--safe-top) and pb-(--safe-bottom). iphone 393×852, iphone-pro-max 440×956, iphone-se 375×667, android 412×917, android-compact 360×800, ipad 820×1180",
+    ),
+  systemBars: z.enum(["dark", "light", "none"]).optional().describe("With device: dark icons (light screens, default), light icons (dark screens or photos under the bar), or none"),
+  breakpoints: z
+    .array(z.number().int().min(320).max(2560))
+    .min(2)
+    .max(4)
+    .optional()
+    .describe("Responsive web: lay the same HTML out at each width (e.g. [1440, 768, 390]) and draw one frame per width, side by side. Write mobile-first Tailwind (md:, lg: variants)"),
+});
+type RenderHtmlInput = z.infer<typeof RenderHtmlSchema>;
+
+/** One render_html layout and render (render_html with breakpoints calls it once per width). */
+async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
+  let { html, width: requestedWidth, height: requestedHeight, name: requestedName, replaceId, flowPage, besideId, side, page: pageName } = input;
+  // A page of the current flow takes the flow's size, the page's name and the flow's section.
+  const flow = flowPage ? ctx.flow?.current() : null;
+  const page = flow?.pages.find((p) => p.id === flowPage);
+  if (flowPage && !page) throw new Error(`No page "${flowPage}" in the current flow${flow ? ` (pages: ${flow.pages.map((p) => p.id).join(", ")})` : "; call plan_flow first"}.`);
+  const deviceId = input.device ?? (page && !page.sourceId ? flow?.device : undefined);
+  const device = deviceId ? DEVICES[deviceId as DeviceId] : undefined;
+  if (device) {
+    requestedWidth ??= device.width;
+    requestedHeight ??= device.height;
+  }
+  const height = requestedHeight ?? page?.height ?? (flow?.kind === "responsive" ? undefined : flow?.height);
+  const name = requestedName ?? page?.name;
+  const section = page && !replaceId && !page.frameId && !page.sourceId && flow!.section ? flow!.section : undefined;
+  // Responsive versions sit to the right of their source, states below it.
+  if (page?.sourceId && !page.frameId && !replaceId && !besideId) {
+    besideId = page.sourceId;
+    side = side ?? (flow?.kind === "states" ? "below" : "right");
+  }
+  if (page?.frameId && !replaceId) replaceId = page.frameId; // building a page again replaces it
+  // Replacing a layer: lay the HTML out at that layer's width unless told otherwise.
+  // Replacing a layer: lay the HTML out at that layer's width and keep its name, unless told otherwise.
+  let width = requestedWidth ?? page?.width ?? flow?.width ?? 1440;
+  let layerName = name;
+  if (replaceId && (!requestedWidth || !name)) {
+    try {
+      const info = (await ctx.callTool("node_info", { ids: [replaceId] })) as { nodes: { width: number; name: string }[] };
+      const old = info.nodes[0];
+      if (old?.width && !requestedWidth) width = Math.max(160, Math.min(4096, Math.round(old.width)));
+      if (old?.name && !name && !/data-name\s*=/.test(html.split(">")[0] ?? "")) layerName = old.name;
+    } catch {
+      // keep the defaults
+    }
+  }
+  const ds = await loadDesignSystem(ctx.projectId);
+  // App screens: the system bars as fixed layers and the safe areas as CSS variables.
+  if (device) html = withDeviceChrome(html, device, (input.systemBars as SystemBars | undefined) ?? (ds?.system.mode === "dark" ? "light" : "dark"));
+  const converted = await htmlToDsl({
+    html,
+    width,
+    ...(height ? { height } : {}),
+    ...(layerName ? { name: layerName } : {}),
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
+    ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
+  });
+  // Described photos: find one per box (Unsplash / Pexels with the user's key), then swap the marker URLs.
+  const photoRequests = converted.photos.filter((p) => p.kind !== "illustration");
+  const drawRequests = converted.photos.filter((p) => p.kind === "illustration");
+  const keys = photoRequests.length ? ((await ctx.photoKeys?.()) ?? {}) : {};
+  const found = photoRequests.length ? await findPhotos(photoRequests, keys) : { photos: [], warnings: [] };
+  const photoFor = new Map(photoRequests.map((p, i) => [p.id, found.photos[i]!]));
+  // Illustrations: generated with the user's image model, swapped in like photos.
+  const drawn = drawRequests.length ? await generateIllustrations(drawRequests, (await ctx.imageKeys?.()) ?? {}) : { urls: [], warnings: [] as string[], provider: undefined };
+  drawRequests.forEach((r, i) => {
+    const url = drawn.urls[i];
+    const node = (converted.nodes as Record<string, unknown>[]).find((n) => n.id === r.id);
+    if (!node || !url) return;
+    if (typeof node.url === "string" && isIllustrationMarker(node.url)) node.url = url;
+    if (Array.isArray(node.fill)) node.fill = node.fill.map((f) => (f && typeof f === "object" && isIllustrationMarker((f as { url?: string }).url ?? "") ? { ...f, url } : f));
+    node.name = `${String(node.name ?? "Illustration").slice(0, 50)} · generated (${drawn.provider})`;
+  });
+  found.warnings.push(...drawn.warnings);
+  for (const node of converted.nodes as Record<string, unknown>[]) {
+    const photo = photoFor.get(node.id as string);
+    if (!photo) continue;
+    if (typeof node.url === "string" && isPhotoMarker(node.url)) node.url = photo.url;
+    if (Array.isArray(node.fill)) node.fill = node.fill.map((f) => (f && typeof f === "object" && isPhotoMarker((f as { url?: string }).url ?? "") ? { ...f, url: photo.url } : f));
+    if (photo.source !== "placeholder") node.name = `${String(node.name ?? "Photo").slice(0, 50)} · ${photo.credit.replace(/ \(.*\)$/, "")}`;
+  }
+  // Designs render in the project's appearance (a mode of the Theme collection, once it is in the file).
+  const mode = ds?.appliedAt ? (ds.system.mode === "dark" ? "Dark" : "Light") : undefined;
+  const rendered = (await ctx.callTool("render", {
+    nodes: converted.nodes,
+    ...(replaceId ? { replaceId } : {}),
+    ...(mode ? { mode } : {}),
+    ...(section ? { section } : {}),
+    ...(besideId && !replaceId ? { beside: { id: besideId, side: side ?? "right" } } : {}),
+    ...(pageName ? { page: pageName } : {}),
+  })) as RenderResult;
+  if (page) ctx.flow?.rendered(page.id, rendered.rootId);
+  reportUse(found.photos, keys);
+  const ids = Object.fromEntries(
+    Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
+  );
+  const warnings = [...converted.warnings, ...found.warnings, ...(rendered.warnings ?? [])];
+  const credits = found.photos.filter((p) => p.source !== "placeholder").map((p) => p.credit);
+  const checks = converted.checks.flatMap((c) => (rendered.created?.[c.id] ? [{ nodeId: rendered.created[c.id], rule: c.rule, detail: c.detail }] : [])).slice(0, 20);
+  return {
+    rootId: rendered.rootId,
+    layers: converted.nodes.length,
+    ...(device ? { device: `${device.label} ${device.width}×${device.height}; safe areas ${device.top}px top, ${device.bottom}px bottom` } : {}),
+    ...(Object.keys(ids).length ? { ids } : {}),
+    ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
+    ...(checks.length ? { lineChecks: checks } : {}),
+    ...(credits.length ? { photoCredits: [...new Set(credits)] } : {}),
+  };
+}
+
 export const LOCAL_TOOLS = {
   render_html: define({
     description: RENDER_HTML_DESCRIPTION,
-    schema: z.object({
-      html: z
-        .string()
-        .min(1)
-        .max(400_000)
-        .describe("Static HTML (a fragment or a full document) styled with Tailwind classes and/or <style>. No JavaScript (it does not run)"),
-      width: z
-        .number()
-        .int()
-        .min(160)
-        .max(4096)
-        .optional()
-        .describe("Frame width in px: 1440 desktop (default), 390 mobile, 768 tablet. With replaceId it defaults to the replaced layer's width"),
-      height: z
-        .number()
-        .int()
-        .min(100)
-        .max(20_000)
-        .optional()
-        .describe("Fixed frame height (e.g. 844 for one mobile screen). Omit to fit the content"),
-      name: z.string().max(100).optional().describe("Layer name of the root frame"),
-      replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
-      flowPage: z.string().max(64).optional().describe("Id of the plan_flow page this is: sets its size, name and place in the flow's section"),
-      besideId: z.string().optional().describe("Place the new design next to this frame (another viewport, a state, a direction)"),
-      side: z.enum(["right", "below"]).optional().describe("With besideId: right (default) or below"),
-      page: z.string().min(1).max(100).optional().describe("Figma page to draw on (created if missing), e.g. 'Cover'"),
-    }),
-    async run({ html, width: requestedWidth, height: requestedHeight, name: requestedName, replaceId, flowPage, besideId, side, page: pageName }, ctx) {
-      // A page of the current flow takes the flow's size, the page's name and the flow's section.
-      const flow = flowPage ? ctx.flow?.current() : null;
-      const page = flow?.pages.find((p) => p.id === flowPage);
-      if (flowPage && !page) throw new Error(`No page "${flowPage}" in the current flow${flow ? ` (pages: ${flow.pages.map((p) => p.id).join(", ")})` : "; call plan_flow first"}.`);
-      const height = requestedHeight ?? page?.height ?? (flow?.kind === "responsive" ? undefined : flow?.height);
-      const name = requestedName ?? page?.name;
-      const section = page && !replaceId && !page.frameId && !page.sourceId && flow!.section ? flow!.section : undefined;
-      // Responsive versions sit to the right of their source, states below it.
-      if (page?.sourceId && !page.frameId && !replaceId && !besideId) {
-        besideId = page.sourceId;
-        side = side ?? (flow?.kind === "states" ? "below" : "right");
+    schema: RenderHtmlSchema,
+    async run(input, ctx) {
+      const flow = input.flowPage ? ctx.flow?.current() : null;
+      const page = flow?.pages.find((p) => p.id === input.flowPage);
+      const breakpoints = input.breakpoints ?? (page && !page.sourceId && !input.width ? flow?.breakpoints : undefined);
+      if (!breakpoints?.length) return renderHtmlOnce(input, ctx);
+      // One HTML, one frame per width: the first takes the requested place (a flow page, a replacement), the others sit next to it.
+      const widths = [...new Set(breakpoints)];
+      const labels = widths.map(viewportLabel);
+      const base = (input.name ?? page?.name ?? /data-name\s*=\s*"([^"]+)"/.exec(input.html)?.[1] ?? "Design").replace(/ · (Desktop|Tablet|Mobile)( \d+)?$/, "");
+      const versions: { width: number; rootId: string }[] = [];
+      const warnings = new Set<string>();
+      let first: Record<string, unknown> | null = null;
+      for (const [i, width] of widths.entries()) {
+        const label = labels.filter((l) => l === labels[i]).length > 1 ? `${labels[i]} ${width}` : labels[i];
+        const prev = versions.at(-1)?.rootId;
+        const r = (await renderHtmlOnce(
+          {
+            ...input,
+            device: undefined,
+            width,
+            name: `${base} · ${label}`,
+            ...(i === 0 ? {} : { replaceId: undefined, flowPage: undefined, besideId: prev, side: input.flowPage ? "below" : "right" }),
+          },
+          ctx,
+        )) as Record<string, unknown> & { rootId: string; warnings?: string[] };
+        versions.push({ width, rootId: r.rootId });
+        for (const w of r.warnings ?? []) warnings.add(w);
+        first ??= r;
       }
-      if (page?.frameId && !replaceId) replaceId = page.frameId; // building a page again replaces it
-      // Replacing a layer: lay the HTML out at that layer's width unless told otherwise.
-      // Replacing a layer: lay the HTML out at that layer's width and keep its name, unless told otherwise.
-      let width = requestedWidth ?? page?.width ?? flow?.width ?? 1440;
-      let layerName = name;
-      if (replaceId && (!requestedWidth || !name)) {
-        try {
-          const info = (await ctx.callTool("node_info", { ids: [replaceId] })) as { nodes: { width: number; name: string }[] };
-          const old = info.nodes[0];
-          if (old?.width && !requestedWidth) width = Math.max(160, Math.min(4096, Math.round(old.width)));
-          if (old?.name && !name && !/data-name\s*=/.test(html.split(">")[0] ?? "")) layerName = old.name;
-        } catch {
-          // keep the defaults
-        }
-      }
-      const ds = await loadDesignSystem(ctx.projectId);
-      const converted = await htmlToDsl({
-        html,
-        width,
-        ...(height ? { height } : {}),
-        ...(layerName ? { name: layerName } : {}),
-        ...(ctx.signal ? { signal: ctx.signal } : {}),
-        ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
-      });
-      // Described photos: find one per box (Unsplash / Pexels with the user's key), then swap the marker URLs.
-      const photoRequests = converted.photos.filter((p) => p.kind !== "illustration");
-      const drawRequests = converted.photos.filter((p) => p.kind === "illustration");
-      const keys = photoRequests.length ? ((await ctx.photoKeys?.()) ?? {}) : {};
-      const found = photoRequests.length ? await findPhotos(photoRequests, keys) : { photos: [], warnings: [] };
-      const photoFor = new Map(photoRequests.map((p, i) => [p.id, found.photos[i]!]));
-      // Illustrations: generated with the user's image model, swapped in like photos.
-      const drawn = drawRequests.length ? await generateIllustrations(drawRequests, (await ctx.imageKeys?.()) ?? {}) : { urls: [], warnings: [] as string[], provider: undefined };
-      drawRequests.forEach((r, i) => {
-        const url = drawn.urls[i];
-        const node = (converted.nodes as Record<string, unknown>[]).find((n) => n.id === r.id);
-        if (!node || !url) return;
-        if (typeof node.url === "string" && isIllustrationMarker(node.url)) node.url = url;
-        if (Array.isArray(node.fill)) node.fill = node.fill.map((f) => (f && typeof f === "object" && isIllustrationMarker((f as { url?: string }).url ?? "") ? { ...f, url } : f));
-        node.name = `${String(node.name ?? "Illustration").slice(0, 50)} · generated (${drawn.provider})`;
-      });
-      found.warnings.push(...drawn.warnings);
-      for (const node of converted.nodes as Record<string, unknown>[]) {
-        const photo = photoFor.get(node.id as string);
-        if (!photo) continue;
-        if (typeof node.url === "string" && isPhotoMarker(node.url)) node.url = photo.url;
-        if (Array.isArray(node.fill)) node.fill = node.fill.map((f) => (f && typeof f === "object" && isPhotoMarker((f as { url?: string }).url ?? "") ? { ...f, url: photo.url } : f));
-        if (photo.source !== "placeholder") node.name = `${String(node.name ?? "Photo").slice(0, 50)} · ${photo.credit.replace(/ \(.*\)$/, "")}`;
-      }
-      // Designs render in the project's appearance (a mode of the Theme collection, once it is in the file).
-      const mode = ds?.appliedAt ? (ds.system.mode === "dark" ? "Dark" : "Light") : undefined;
-      const rendered = (await ctx.callTool("render", {
-        nodes: converted.nodes,
-        ...(replaceId ? { replaceId } : {}),
-        ...(mode ? { mode } : {}),
-        ...(section ? { section } : {}),
-        ...(besideId && !replaceId ? { beside: { id: besideId, side: side ?? "right" } } : {}),
-        ...(pageName ? { page: pageName } : {}),
-      })) as RenderResult;
-      if (page) ctx.flow?.rendered(page.id, rendered.rootId);
-      reportUse(found.photos, keys);
-      const ids = Object.fromEntries(
-        Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
-      );
-      const warnings = [...converted.warnings, ...found.warnings, ...(rendered.warnings ?? [])];
-      const credits = found.photos.filter((p) => p.source !== "placeholder").map((p) => p.credit);
-      const checks = converted.checks.flatMap((c) => (rendered.created?.[c.id] ? [{ nodeId: rendered.created[c.id], rule: c.rule, detail: c.detail }] : [])).slice(0, 20);
-      return {
-        rootId: rendered.rootId,
-        layers: converted.nodes.length,
-        ...(Object.keys(ids).length ? { ids } : {}),
-        ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
-        ...(checks.length ? { lineChecks: checks } : {}),
-        ...(credits.length ? { photoCredits: [...new Set(credits)] } : {}),
-      };
+      return { ...first!, versions, ...(warnings.size ? { warnings: [...warnings].slice(0, 30) } : {}) };
     },
   }),
 

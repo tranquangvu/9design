@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Flow, FlowPage } from "@9design/shared";
 import { z } from "zod";
+import { DEVICE_IDS, DEVICES } from "./devices";
 
 /**
  * Multi-screen work (an app, a feature, a user flow): the model plans the
@@ -14,6 +15,13 @@ export const PlanFlowInput = z.object({
   name: z.string().min(1).max(80).describe("Name of the app, feature or flow, e.g. 'Quill onboarding'"),
   platform: z.enum(["mobile", "tablet", "desktop"]),
   width: z.number().int().min(320).max(2560).optional().describe("Frame width; default 390 mobile, 768 tablet, 1440 desktop"),
+  device: z.enum(DEVICE_IDS).optional().describe("Native or mobile-web app screens on a device (status bar, home indicator, safe areas): iphone, iphone-pro-max, iphone-se, android, android-compact, ipad. Sets the size"),
+  breakpoints: z
+    .array(z.number().int().min(320).max(2560))
+    .min(2)
+    .max(4)
+    .optional()
+    .describe("Responsive website: every page is drawn at each width, e.g. [1440, 768, 390]; the first width is the clickable prototype"),
   summary: z.string().min(1).max(1200).describe("The user flow in a few sentences: who, what they do, the main path and branches"),
   pages: z
     .array(
@@ -42,12 +50,17 @@ export function createFlow(plan: PlanFlowInput): Flow {
   }
   const unknown = plan.pages.flatMap((p) => p.links.filter((l) => !ids.has(l)).map((l) => `${p.id} → ${l}`));
   if (unknown.length) throw new Error(`Links to pages that are not in the plan: ${unknown.join(", ")}.`);
+  const device = plan.device ? DEVICES[plan.device] : undefined;
+  const breakpoints = !device && plan.breakpoints ? [...new Set(plan.breakpoints)] : undefined;
   return {
     id: randomUUID(),
     name: plan.name,
     platform: plan.platform,
-    width: plan.width ?? WIDTH[plan.platform],
-    ...(plan.platform === "mobile" ? { height: 844 } : {}),
+    ...(device
+      ? { device: plan.device!, width: device.width, height: device.height }
+      : breakpoints
+        ? { breakpoints, width: breakpoints[0]! }
+        : { width: plan.width ?? WIDTH[plan.platform], ...(plan.platform === "mobile" ? { height: 844 } : {}) }),
     section: `${plan.name} · flow`,
     summary: plan.summary,
     pages: plan.pages.map((p): FlowPage => ({ ...p, status: "pending" })),
@@ -177,11 +190,20 @@ Content, top to bottom:
 ${page.content.map((c) => `- ${c}`).join("\n")}
 ${targets.length ? `Leads to: ${targets.map((t) => `${t.name} (data-link="${t.id}")`).join(", ")}.` : "This page has no onward links."}
 
-Call render_html once for this page with flowPage: "${page.id}" (it is ${flow.width}px wide${flow.height ? ` and one ${flow.height}px screen tall: keep tab bars and fixed footers inside it` : ""}, and is placed in the flow's section).
+Call render_html once for this page with flowPage: "${page.id}" (${sizeNote(flow)}, and is placed in the flow's section).
 ${built.length ? `Keep the design language of the pages already built (${built.join(", ")}): the same navigation, header, spacing, type and components, so the screens read as one product.` : "This is the first page: it sets the design language (navigation, header, spacing, type, components) for the rest of the flow."}
 Put data-link="<page id>" on the elements that navigate (buttons, links, tabs, list rows). Pages: ${names}.
 Check the result with one screenshot, fix real problems, then reply with one short sentence.`;
 }
 
+function sizeNote(flow: Flow): string {
+  const device = flow.device && flow.device in DEVICES ? DEVICES[flow.device as keyof typeof DEVICES] : undefined;
+  if (device)
+    return `it is a ${device.label} screen, ${device.width}×${device.height}; the status bar and the ${device.os === "android" ? "gesture handle" : "home indicator"} are drawn for you as fixed layers: start content below pt-(--safe-top), keep bottom bars above pb-(--safe-bottom), make tab bars and floating buttons position: fixed so they stay put while the content scrolls`;
+  if (flow.breakpoints)
+    return `it is drawn at ${flow.breakpoints.join(", ")}px from the same HTML: write mobile-first Tailwind with md: and lg: variants so every width works; data-link goes on the ${flow.breakpoints[0]}px version's elements`;
+  return `it is ${flow.width}px wide${flow.height ? ` and one ${flow.height}px screen tall: keep tab bars and fixed footers inside it` : ""}`;
+}
+
 export const FLOW_GUIDE = `# Apps, features and flows
-When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions). Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;
+When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions). Pick the platform in plan_flow: device for app screens (iphone, android, ipad…), breakpoints for a responsive website (e.g. [1440, 768, 390]), or a single width. Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;

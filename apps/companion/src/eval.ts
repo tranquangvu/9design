@@ -5,6 +5,7 @@ import { PROTOCOL_VERSION, type ModelRef, type Review, type ServerMessage } from
 import { WebSocket } from "ws";
 import { HOME, type Config } from "./config";
 import { buildDocument } from "./html";
+import { fetchIcon } from "./assets";
 import { browserPool, screenshotHtml } from "./html/browser";
 import { dslToHtml } from "./html/fromDsl";
 import { tailwindCss } from "./html/tailwind";
@@ -30,6 +31,7 @@ export const EVAL_PROMPTS: { id: string; prompt: string }[] = [
   { id: "empty-inbox", prompt: "Design the empty state of an email inbox for a new user, with a clear next step." },
   { id: "mobile-checkout", prompt: "Design a mobile checkout screen: order summary, shipping address, payment method and a sticky pay button." },
   { id: "restaurant", prompt: "Design a website home page for a neighborhood Vietnamese restaurant in Hanoi: menu highlights, story, reservations." },
+  { id: "responsive-landing", prompt: "Design a responsive landing page for a yoga studio that works on desktop, tablet and phone: hero, classes, teachers, schedule, sign-up." },
   { id: "kanban", prompt: "Design a kanban board for a product team: columns, cards with assignees and labels, filters and a search bar." },
 ];
 
@@ -111,10 +113,22 @@ class Canvas {
   }
 }
 
+/** Icons are <iconify-icon> elements, which need a script to draw: put their SVGs in, as Figma would. */
+async function inlineIcons(html: string): Promise<string> {
+  const tags = [...html.matchAll(/<iconify-icon\b([^>]*)><\/iconify-icon>/g)];
+  const svgs = await Promise.all(tags.map((t) => fetchIcon(/\bicon="([^"]+)"/.exec(t[1]!)?.[1] ?? "")));
+  let i = 0;
+  return html.replace(/<iconify-icon\b([^>]*)><\/iconify-icon>/g, (_, attrs: string) => {
+    const asset = svgs[i++]!;
+    const svg = asset.kind === "svg" ? asset.svg.replace(/<svg\b/, '<svg width="100%" height="100%"') : "";
+    return `<span${attrs} style="display:inline-block">${svg}</span>`;
+  });
+}
+
 async function screenshot(canvas: Canvas, id: string) {
   const nodes = canvas.subtree(id);
   if (!nodes.length) throw new Error(`Node ${id} not found`);
-  const html = dslToHtml(nodes as never)[0]?.html ?? "";
+  const html = await inlineIcons(dslToHtml(nodes as never)[0]?.html ?? "");
   const css = await tailwindCss(html, []);
   const { width } = canvas.size(id);
   const shot = await screenshotHtml(buildDocument(html, css), Math.round(width));

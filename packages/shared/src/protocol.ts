@@ -192,6 +192,10 @@ export interface Flow {
   width: number;
   /** Fixed screen height (mobile), or none to fit the content. */
   height?: number;
+  /** App flows: the device every screen is drawn on (status bar, safe areas). */
+  device?: string;
+  /** Responsive web flows: every page is laid out at each of these widths (the first is the prototype). */
+  breakpoints?: number[];
   /** Figma section the pages are placed in. */
   section: string;
   summary: string;

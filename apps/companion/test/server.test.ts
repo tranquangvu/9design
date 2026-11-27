@@ -256,6 +256,39 @@ describe("agent turn", () => {
     p.close();
   });
 
+  it.skipIf(!chrome)("render_html with breakpoints draws one frame per width, side by side", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => (calls.push({ name, input }), rendered(input)));
+    await p.pair();
+    const html = `<div data-name="Pricing" class="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">${'<div class="h-40 rounded-xl bg-slate-200"></div>'.repeat(3)}</div>`;
+    api.script({ blocks: [{ type: "tool_use", name: "render_html", input: { html, breakpoints: [1440, 768, 390] } }] }, { blocks: [{ type: "text", text: "Done." }] });
+    p.prompt("a responsive pricing section");
+    await p.next("turn_end");
+    expect(calls.map((c) => [c.input.nodes[0].name, c.input.nodes[0].width, c.input.beside?.side])).toEqual([
+      ["Pricing · Desktop", 1440, undefined],
+      ["Pricing · Tablet", 768, "right"],
+      ["Pricing · Mobile", 390, "right"],
+    ]);
+    expect(calls[2]!.input.beside.id).toBe("9:1");
+    const result = JSON.parse(api.requests.at(-1)!.messages.at(-1).content[0].content);
+    expect(result.versions).toEqual([{ width: 1440, rootId: "9:1" }, { width: 768, rootId: "9:1" }, { width: 390, rootId: "9:1" }]);
+    p.close();
+  });
+
+  it.skipIf(!chrome)("render_html on a device draws the system bars as fixed layers", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => (calls.push({ name, input }), rendered(input)));
+    await p.pair();
+    api.script({ blocks: [{ type: "tool_use", name: "render_html", input: { html: `<div class="pt-(--safe-top) px-4"><h1 class="text-3xl font-bold">Today</h1></div>`, device: "android" } }] }, { blocks: [{ type: "text", text: "Done." }] });
+    p.prompt("an android home screen");
+    await p.next("turn_end");
+    const nodes = calls[0]!.input.nodes;
+    expect(nodes[0]).toMatchObject({ width: 412, height: 917 });
+    expect(nodes.filter((n: any) => n.fixed).map((n: any) => n.name)).toEqual(["Status bar", "Gesture handle"]);
+    expect(JSON.parse(api.requests.at(-1)!.messages.at(-1).content[0].content).device).toMatch(/Android \(Pixel\) 412×917/);
+    p.close();
+  });
+
   it("edits a selection: the prompt carries its HTML, and render_html replaces it at its own width", async () => {
     const calls: { name: string; input: any }[] = [];
     const p = new FakePlugin("null", (name, input) => {
