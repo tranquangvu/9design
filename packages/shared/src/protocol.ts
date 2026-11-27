@@ -6,7 +6,7 @@ import type { AssetMap } from "./constants";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /**
  * Where a model runs.

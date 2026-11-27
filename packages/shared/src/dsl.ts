@@ -27,14 +27,61 @@ const Padding = z
   .union([z.number().min(0), z.array(z.number().min(0)).length(4)])
   .describe("Single value or [top, right, bottom, left]");
 
-const Stroke = z.object({ color: Color, width: z.number().positive() });
-const Shadow = z.object({
+export const HexColor = z.string().regex(HEX_COLOR).describe("Hex color (#RGB, #RRGGBB, #RRGGBBAA)");
+
+export const Gradient = z.object({
+  type: z.enum(["linear", "radial"]),
+  angle: z
+    .number()
+    .optional()
+    .describe("Linear only: CSS degrees (0 = to top, 90 = to right, 180 = to bottom, 135 = to bottom right). Default 180"),
+  stops: z
+    .array(z.object({ color: HexColor, position: z.number().min(0).max(1).describe("0..1") }))
+    .min(2)
+    .max(16),
+});
+export type Gradient = z.infer<typeof Gradient>;
+
+export const ImageFill = z.object({
+  type: z.literal("image"),
+  url: z.string().url().describe("https URL of a PNG/JPEG/GIF"),
+  fit: z.enum(["fill", "fit", "crop"]).optional().describe("Default fill (cover)"),
+});
+export type ImageFill = z.infer<typeof ImageFill>;
+
+export const Fill = z.union([Color, Gradient, ImageFill]);
+export type Fill = z.infer<typeof Fill>;
+const Fills = z
+  .union([Fill, z.array(Fill).min(1).max(8)])
+  .describe("A color, gradient or image, or a list of them painted bottom to top");
+/** Text can be a color or a gradient (no images). */
+export const TextFill = z.union([Color, Gradient]);
+export type TextFill = z.infer<typeof TextFill>;
+
+const Radius = z
+  .union([z.number().min(0), z.array(z.number().min(0)).length(4)])
+  .describe("Single value or [topLeft, topRight, bottomRight, bottomLeft]");
+
+const Stroke = z.object({
+  color: Color,
+  width: z
+    .union([z.number().positive(), z.array(z.number().min(0)).length(4)])
+    .describe("Single value or per side [top, right, bottom, left] (e.g. [0, 0, 1, 0] for a bottom border)"),
+  align: z.enum(["inside", "center", "outside"]).optional().describe("Default inside"),
+  dash: z.array(z.number().positive()).min(1).max(4).optional().describe("Dash pattern in pixels, e.g. [4, 4]"),
+});
+export const Shadow = z.object({
   color: Color,
   x: z.number(),
   y: z.number(),
   blur: z.number().min(0),
   spread: z.number().optional(),
+  inset: z.boolean().optional().describe("Inner shadow"),
 });
+export type Shadow = z.infer<typeof Shadow>;
+const Shadows = z.union([Shadow, z.array(Shadow).min(1).max(8)]).describe("One shadow or a list (top first, like CSS)");
+
+const TextDecoration = z.enum(["none", "underline", "strikethrough"]);
 
 const base = {
   id: z.string().min(1).describe("Unique id within this render call, e.g. 'card', 'title'"),
@@ -45,25 +92,31 @@ const base = {
     .describe("id of the parent frame defined EARLIER in the list; null/omitted for the root"),
   name: z.string().optional().describe("Layer name shown in Figma"),
   opacity: z.number().min(0).max(1).optional(),
-  x: z.number().optional().describe("Only for children of layout 'none' frames"),
-  y: z.number().optional().describe("Only for children of layout 'none' frames"),
+  x: z.number().optional().describe("Only for children of layout 'none' frames or absolute children"),
+  y: z.number().optional().describe("Only for children of layout 'none' frames or absolute children"),
+  position: z
+    .enum(["auto", "absolute"])
+    .optional()
+    .describe("'absolute' takes a child out of its auto-layout parent's flow (badges, overlays); place it with x/y relative to the parent"),
 };
 
 // ---------- property groups (shared by node schemas and the update tool) ----------
 
 const frameProps = {
   layout: z.enum(["vertical", "horizontal", "none"]).optional().describe("Auto layout direction; default vertical"),
-  gap: z.number().min(0).optional(),
+  gap: z.number().optional().describe("Space between children; negative values overlap them (avatar stacks)"),
   padding: Padding.optional(),
   mainAlign: z.enum(["start", "center", "end", "space-between"]).optional(),
   crossAlign: z.enum(["start", "center", "end"]).optional(),
   wrap: z.boolean().optional().describe("Wrap children onto new lines (horizontal layout only)"),
   width: Size.optional(),
   height: Size.optional(),
-  fill: Color.optional(),
-  radius: z.number().min(0).optional(),
+  fill: Fills.optional(),
+  radius: Radius.optional(),
   stroke: Stroke.optional(),
-  shadow: Shadow.optional(),
+  shadow: Shadows.optional(),
+  blur: z.number().min(0).optional().describe("Layer blur radius"),
+  backdropBlur: z.number().min(0).optional().describe("Background blur radius (frosted glass; needs a translucent fill)"),
   clip: z.boolean().optional(),
 };
 
@@ -73,10 +126,31 @@ const textProps = {
   fontSize: z.number().positive().optional(),
   fontWeight: z.number().int().min(100).max(900).optional().describe("100-900"),
   fontFamily: z.string().optional().describe("Default Inter"),
-  color: Color.optional(),
+  color: TextFill.optional(),
+  italic: z.boolean().optional(),
+  decoration: TextDecoration.optional(),
+  textCase: z.enum(["none", "upper", "lower", "title"]).optional(),
   align: z.enum(["left", "center", "right"]).optional(),
   lineHeight: z.number().positive().optional().describe("Pixels"),
   letterSpacing: z.number().optional().describe("Pixels"),
+  maxLines: z.number().int().positive().optional().describe("Truncate with an ellipsis after this many lines"),
+  spans: z
+    .array(
+      z.object({
+        start: z.number().int().min(0),
+        end: z.number().int().positive(),
+        fontWeight: z.number().int().min(100).max(900).optional(),
+        fontFamily: z.string().optional(),
+        fontSize: z.number().positive().optional(),
+        italic: z.boolean().optional(),
+        color: TextFill.optional(),
+        decoration: TextDecoration.optional(),
+        letterSpacing: z.number().optional(),
+      }),
+    )
+    .max(200)
+    .optional()
+    .describe("Rich text: style overrides for character ranges [start, end) of text, e.g. a bold word or a colored link"),
   width: Size.optional().describe("'fill' for paragraphs that should wrap, 'hug' for single-line labels"),
 };
 
@@ -91,8 +165,8 @@ export const ShapeNode = z.object({
   type: z.enum(["rect", "ellipse"]),
   width: Size,
   height: Size,
-  fill: Color.optional(),
-  radius: z.number().min(0).optional(),
+  fill: Fills.optional(),
+  radius: Radius.optional(),
   stroke: Stroke.optional(),
 });
 
@@ -128,7 +202,7 @@ export const ImageNode = z.object({
   width: Size,
   height: Size,
   fit: z.enum(["fill", "fit", "crop"]).optional().describe("Default fill (cover)"),
-  radius: z.number().min(0).optional(),
+  radius: Radius.optional(),
 });
 
 export const InstanceNode = z.object({
@@ -162,6 +236,7 @@ export const UpdateProps = z
     visible: z.boolean(),
     x: z.number(),
     y: z.number(),
+    position: base.position,
     ...frameProps,
     text: textProps.text,
     textStyle: textProps.textStyle,
@@ -169,9 +244,14 @@ export const UpdateProps = z
     fontWeight: textProps.fontWeight,
     fontFamily: textProps.fontFamily,
     color: textProps.color,
+    italic: textProps.italic,
+    decoration: textProps.decoration,
+    textCase: textProps.textCase,
     align: textProps.align,
     lineHeight: textProps.lineHeight,
     letterSpacing: textProps.letterSpacing,
+    maxLines: textProps.maxLines,
+    spans: textProps.spans,
     properties: InstanceNode.shape.properties,
   })
   .partial();
