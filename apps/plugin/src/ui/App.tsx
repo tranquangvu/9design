@@ -49,7 +49,7 @@ type ChatItem =
 const COMMANDS = [
   { name: "/init", help: "Inspect the file and write the project brief" },
   { name: "/review", help: "Review and polish the selection (or the last design)" },
-  { name: "/responsive", help: "/responsive [mobile tablet desktop]: versions of the selection for other screens" },
+  { name: "/responsive", help: "/responsive [mobile tablet desktop]: versions of the selection for other screens; /responsive sync: carry hand edits of one breakpoint to the others" },
   { name: "/states", help: "Empty, loading, error… states of the selected screen" },
   { name: "/dark", help: "Copy the selection into dark mode and check contrast" },
   { name: "/explore", help: "/explore <what>: 3 different design directions" },

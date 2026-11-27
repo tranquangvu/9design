@@ -31,6 +31,10 @@ export const PlanFlowInput = z.object({
         purpose: z.string().min(1).max(300),
         content: z.array(z.string().min(1).max(200)).min(1).max(14).describe("Key content and components, top to bottom"),
         links: z.array(z.string().regex(SLUG)).max(10).default([]).describe("Ids of pages this page leads to"),
+        presentation: z
+          .enum(["screen", "sheet", "modal"])
+          .optional()
+          .describe("screen (default); sheet: a bottom sheet over the page that opens it (pickers, filters, share); modal: a centered dialog (confirmations)"),
       }),
     )
     .min(2)
@@ -45,6 +49,7 @@ const WIDTH = { mobile: 390, tablet: 768, desktop: 1440 } as const;
 export function createFlow(plan: PlanFlowInput): Flow {
   const ids = new Set<string>();
   for (const p of plan.pages) {
+    if (p.id === "back") throw new Error('"back" is reserved for back buttons (data-link="back"); name the page differently.');
     if (ids.has(p.id)) throw new Error(`Duplicate page id "${p.id}".`);
     ids.add(p.id);
   }
@@ -192,8 +197,15 @@ ${targets.length ? `Leads to: ${targets.map((t) => `${t.name} (data-link="${t.id
 
 Call render_html once for this page with flowPage: "${page.id}" (${sizeNote(flow)}, and is placed in the flow's section).
 ${built.length ? `Keep the design language of the pages already built (${built.join(", ")}): the same navigation, header, spacing, type and components, so the screens read as one product.` : "This is the first page: it sets the design language (navigation, header, spacing, type, components) for the rest of the flow."}
-Put data-link="<page id>" on the elements that navigate (buttons, links, tabs, list rows). Pages: ${names}.
+${presentationNote(flow, page)}Put data-link="<page id>" on the elements that navigate (buttons, links, tabs, list rows), and data-link="back" on back buttons and close buttons. Pages: ${names}.
 Check the result with one screenshot, fix real problems, then reply with one short sentence.`;
+}
+
+function presentationNote(flow: Flow, page: FlowPage): string {
+  if (page.presentation === "sheet")
+    return "This page is a bottom sheet: draw it as a full-size frame with a transparent-black scrim (bg-black/40) and the sheet at the bottom (rounded-t-3xl, a grabber pill, its content and actions, padded above the safe area). In the prototype it slides up over the page that opens it.\n";
+  if (page.presentation === "modal") return "This page is a modal dialog: draw it as a full-size frame with a scrim (bg-black/40) and the dialog centered. In the prototype it fades in over the page that opens it.\n";
+  return flow.device ? "Tab bar items link to their tab's page (they switch without animation); other links push the next screen.\n" : "";
 }
 
 function sizeNote(flow: Flow): string {
@@ -206,4 +218,4 @@ function sizeNote(flow: Flow): string {
 }
 
 export const FLOW_GUIDE = `# Apps, features and flows
-When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions). Pick the platform in plan_flow: device for app screens (iphone, android, ipad…), breakpoints for a responsive website (e.g. [1440, 768, 390]), or a single width. Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;
+When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions). Pick the platform in plan_flow: device for app screens (iphone, android, ipad…), breakpoints for a responsive website (e.g. [1440, 768, 390]), or a single width. Pickers, filters and share menus are pages with presentation "sheet", confirmations "modal": they open over the page that links to them. Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;

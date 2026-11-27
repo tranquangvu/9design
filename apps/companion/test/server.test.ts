@@ -275,6 +275,41 @@ describe("agent turn", () => {
     p.close();
   });
 
+  it.skipIf(!chrome)("redraws a responsive group in place and gives the model its source when a version is selected", async () => {
+    const calls: { name: string; input: any }[] = [];
+    let next = 0;
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "nodes_exist") return { existing: input.ids };
+      if (name === "get_selection") return { nodes: [], html: [{ id: "20:2", html: "<div>edited</div>" }] };
+      return { ...rendered(input), rootId: `20:${++next}` };
+    });
+    await p.pair("proj-group");
+    const html = `<div data-name="Hero" class="p-6 lg:p-16"><h1 class="text-3xl lg:text-6xl">Calm</h1></div>`;
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html, breakpoints: [1440, 390] } }] },
+      { blocks: [{ type: "text", text: "Done." }] },
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: html.replace("Calm", "Calmer"), breakpoints: [1440, 390], replaceId: "20:2" } }] },
+      { blocks: [{ type: "text", text: "Done." }] },
+    );
+    p.prompt("a hero");
+    await p.next("turn_end");
+    p.send({ type: "prompt", sessionId: null, text: "make it calmer", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "20:2", name: "Hero · Mobile", type: "FRAME" }] } });
+    await p.next("turn_end");
+    const renders = calls.filter((c) => c.name === "render");
+    expect(renders.map((r) => [r.input.replaceId, r.input.beside?.id])).toEqual([
+      [undefined, undefined],
+      [undefined, "20:1"],
+      ["20:1", undefined],
+      ["20:2", undefined],
+    ]);
+    // The second prompt carried the shared source for the selected version.
+    const prompt = api.requests.map((r: any) => JSON.stringify(r.messages.at(-1).content)).find((t: string) => t.includes("make it calmer"))!;
+    expect(prompt).toContain("<responsive_source frame=\\\"20:2\\\">");
+    expect(prompt).toContain("breakpoints [1440, 390]");
+    p.close();
+  });
+
   it.skipIf(!chrome)("render_html on a device draws the system bars as fixed layers", async () => {
     const calls: { name: string; input: any }[] = [];
     const p = new FakePlugin("null", (name, input) => (calls.push({ name, input }), rendered(input)));
@@ -509,6 +544,7 @@ describe("flows: plan an app, build every page, link the prototype", () => {
         { id: "home", frameId: "7:4" },
       ],
       startFrameId: "7:2",
+      platform: "web",
     });
     // Each page was its own turn, prompted by the companion.
     const prompts = api.requests.map((r: any) => {

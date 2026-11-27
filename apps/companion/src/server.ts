@@ -33,6 +33,8 @@ import {
 import { resolveAssets } from "./assets";
 import { componentsHtml, INTERACTIVE_SETS } from "./design/components";
 import { diagramHtml } from "./diagram";
+import { groupOf, responsiveNote, syncPrompt } from "./responsive";
+import { flowPlatform } from "./devices";
 import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
@@ -92,7 +94,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /usability-test [task], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop|sync], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /usability-test [task], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -615,6 +617,15 @@ export class Connection {
       case "/compact":
         return this.compact(sessionId);
       case "/responsive": {
+        if (/^sync\b/i.test(arg)) {
+          const id = context.selection[0]?.id;
+          const group = await groupOf(this.projectId, id);
+          if (!id || !group) {
+            this.send({ type: "error", message: "Select a version of a responsive design (drawn with breakpoints) that you edited by hand, then run /responsive sync." });
+            return endWith("error");
+          }
+          return this.modelTurn(sessionId, trimmed, syncPrompt(group, id, await this.nodeHtml(id)), context, DEFAULT_LOCAL_TOOLS, model);
+        }
         const viewports = arg
           .toLowerCase()
           .split(/[\s,]+/)
@@ -879,9 +890,11 @@ export class Connection {
     const selection = withSelection && context.selection.length ? await this.selectionSnapshot() : undefined;
     const tracking = process.env.NINEDESIGN_EDIT_TRACKING !== "off";
     const edits = opts.ephemeral || !tracking ? "" : await this.designerEdits(session);
+    // Selected versions of a responsive design: their shared source, so edits reach every width.
+    const responsive = selection ? await this.responsiveNotes(context.selection.map((n) => n.id)) : "";
     const userText = opts.ephemeral
       ? formatUserMessage(modelText, context)
-      : [threadRecap(session, thread), edits, formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
+      : [threadRecap(session, thread), edits, responsive, formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
     const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
     session.log.push({ role: "user", text: displayText });
 
@@ -1152,7 +1165,12 @@ export class Connection {
       try {
         const linked = (await this.callTool(
           "link_flow",
-          { name: flow.name, pages: built.map((p) => ({ id: p.id, frameId: p.frameId! })), startFrameId: built[0]!.frameId! },
+          {
+            name: flow.name,
+            pages: built.map((p) => ({ id: p.id, frameId: p.frameId!, ...(p.presentation ? { presentation: p.presentation } : {}) })),
+            startFrameId: built[0]!.frameId!,
+            platform: flowPlatform(flow),
+          },
           "agent",
         )) as { links: number };
         flow.linked = linked.links;
@@ -1476,6 +1494,18 @@ export class Connection {
       snaps[id] = trimmed;
     }
     return lines.length ? `<designer_edits>\n${EDITS_NOTE}\n${lines.slice(0, 30).map((l) => `- ${l}`).join("\n")}\n</designer_edits>` : "";
+  }
+
+  private async responsiveNotes(ids: string[]): Promise<string> {
+    const notes: string[] = [];
+    const seen = new Set<string>();
+    for (const id of ids.slice(0, 10)) {
+      const group = await groupOf(this.projectId, id);
+      if (!group || seen.has(group.id)) continue;
+      seen.add(group.id);
+      notes.push(responsiveNote(group, id));
+    }
+    return notes.join("\n\n");
   }
 
   /** A layer as HTML + Tailwind (for job prompts that start from an existing frame). */

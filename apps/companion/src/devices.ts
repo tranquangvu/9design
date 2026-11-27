@@ -72,3 +72,9 @@ export function withDeviceChrome(html: string, device: Device, bars: SystemBars)
 export function viewportLabel(width: number): string {
   return width >= 1024 ? "Desktop" : width >= 600 ? "Tablet" : "Mobile";
 }
+
+/** The navigation feel of a flow's prototype. */
+export function flowPlatform(flow: { device?: string }): "ios" | "android" | "web" {
+  const device = flow.device && flow.device in DEVICES ? DEVICES[flow.device as DeviceId] : undefined;
+  return !device ? "web" : device.os === "android" ? "android" : "ios";
+}

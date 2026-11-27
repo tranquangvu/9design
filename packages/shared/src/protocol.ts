@@ -180,6 +180,8 @@ export interface FlowPage {
   sourceId?: string;
   width?: number;
   height?: number;
+  /** How the page appears in the prototype: a full screen (default), or a bottom sheet / modal over the screen it opens from. */
+  presentation?: "screen" | "sheet" | "modal";
 }
 
 /** A multi-screen design the agent planned (an app, a feature, a user flow) and builds page by page. */

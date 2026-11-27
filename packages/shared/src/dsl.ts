@@ -565,8 +565,13 @@ export type SwapComponentsInput = z.infer<typeof SwapComponentsInput>;
 /** Connect a flow's pages as a prototype: elements marked with `link` navigate to the target page's frame. */
 export const LinkFlowInput = z.object({
   name: z.string().min(1).max(100),
-  pages: z.array(z.object({ id: z.string().min(1).max(64), frameId: z.string().min(1) })).min(1).max(60),
+  pages: z
+    .array(z.object({ id: z.string().min(1).max(64), frameId: z.string().min(1), presentation: z.enum(["screen", "sheet", "modal"]).optional() }))
+    .min(1)
+    .max(60),
   startFrameId: z.string().min(1),
+  /** Navigation feel: iOS push, Android slide, web smart animate. */
+  platform: z.enum(["ios", "android", "web"]).optional(),
 });
 export type LinkFlowInput = z.infer<typeof LinkFlowInput>;
 

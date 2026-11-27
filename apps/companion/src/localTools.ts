@@ -8,6 +8,7 @@ import { componentName, htmlDocument, reactComponent } from "./exportCode";
 import { brandFromUrl } from "./brand";
 import { chartHtml, ChartInput } from "./chart";
 import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
+import { groupOf, saveGroup } from "./responsive";
 import { DEVICE_IDS, DEVICES, viewportLabel, withDeviceChrome, type DeviceId, type SystemBars } from "./devices";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
@@ -229,23 +230,30 @@ export const LOCAL_TOOLS = {
       const page = flow?.pages.find((p) => p.id === input.flowPage);
       const breakpoints = input.breakpoints ?? (page && !page.sourceId && !input.width ? flow?.breakpoints : undefined);
       if (!breakpoints?.length) return renderHtmlOnce(input, ctx);
-      // One HTML, one frame per width: the first takes the requested place (a flow page, a replacement), the others sit next to it.
+      // One HTML, one frame per width. Drawing a responsive group again replaces its frames in place;
+      // otherwise the first width takes the requested place (a flow page, a replacement) and the others sit next to it.
       const widths = [...new Set(breakpoints)];
       const labels = widths.map(viewportLabel);
-      const base = (input.name ?? page?.name ?? /data-name\s*=\s*"([^"]+)"/.exec(input.html)?.[1] ?? "Design").replace(/ · (Desktop|Tablet|Mobile)( \d+)?$/, "");
+      const group = await groupOf(ctx.projectId, input.replaceId ?? page?.frameId);
+      const known = group ? Object.values(group.frames) : [];
+      const alive = new Set(known.length ? ((await ctx.callTool("nodes_exist", { ids: known })) as { existing: string[] }).existing : []);
+      const base = (input.name ?? page?.name ?? group?.name ?? /data-name\s*=\s*"([^"]+)"/.exec(input.html)?.[1] ?? "Design").replace(/ · (Desktop|Tablet|Mobile)( \d+)?$/, "");
       const versions: { width: number; rootId: string }[] = [];
       const warnings = new Set<string>();
       let first: Record<string, unknown> | null = null;
       for (const [i, width] of widths.entries()) {
         const label = labels.filter((l) => l === labels[i]).length > 1 ? `${labels[i]} ${width}` : labels[i];
         const prev = versions.at(-1)?.rootId;
+        const existing = group?.frames[String(width)];
+        const replaceId = existing && alive.has(existing) ? existing : i === 0 && !group ? input.replaceId : undefined;
         const r = (await renderHtmlOnce(
           {
             ...input,
             device: undefined,
             width,
             name: `${base} · ${label}`,
-            ...(i === 0 ? {} : { replaceId: undefined, flowPage: undefined, besideId: prev, side: input.flowPage ? "below" : "right" }),
+            replaceId,
+            ...(i === 0 ? {} : { flowPage: undefined, besideId: replaceId ? undefined : prev, side: input.flowPage ? "below" : "right" }),
           },
           ctx,
         )) as Record<string, unknown> & { rootId: string; warnings?: string[] };
@@ -253,6 +261,13 @@ export const LOCAL_TOOLS = {
         for (const w of r.warnings ?? []) warnings.add(w);
         first ??= r;
       }
+      await saveGroup(ctx.projectId, {
+        ...(group ? { id: group.id } : {}),
+        name: base,
+        widths,
+        frames: Object.fromEntries(versions.map((v) => [String(v.width), v.rootId])),
+        html: input.html,
+      });
       return { ...first!, versions, ...(warnings.size ? { warnings: [...warnings].slice(0, 30) } : {}) };
     },
   }),
