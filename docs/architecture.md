@@ -61,6 +61,8 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
 | `check_design` | plugin | Measured design checks on the real Figma layout (see [Design review](#design-review)) |
+| `prototype` | plugin | Prototype interactions: triggers (click, hover, press, drag, after-delay, mouse, key), actions (navigate, overlay, swap, scroll-to, change-to, back, close, url) with Smart Animate / dissolve / directional transitions; scrolling frames; flow starting points (see [Motion](#motion)) |
+| `motion` | plugin | Figma Motion timelines (Beta API): keyframe tracks and Figma animation styles on layers (see [Motion](#motion)) |
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
 | `node_info`, `nodes_exist`, `swap_components` | plugin (internal) | Sizes/names of nodes, existence checks, and moving instances to regenerated component sets |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
@@ -188,6 +190,27 @@ messages: <context> + new prompt          volatile
 3. `render_html` with `flowPage` takes the flow's size, the page's name and the flow's section (`render.section`: the plugin places pages side by side in one Figma section). It also marks the page done with its frame id. Building a page again replaces its frame. Elements with `data-link="<page id>"` carry DSL `link` (stored as plugin data).
 4. After the last page, the internal `link_flow` tool sets an On click → Navigate reaction on every linked element and registers the flow's starting point, so Present clicks through the app.
 5. Stop pauses the flow; unfinished pages go back to pending and `continue_flow` resumes them. Pages a turn did not render are marked failed and retried on Continue. The flow is saved with the session and shown in the plugin's flow card. Clicking a page there selects its frame.
+
+## Motion
+
+Two kinds of motion, both written by the plugin (`main/motion.ts`). The built-in `motion` skill tells the model which to use and how.
+
+- **Prototype (`prototype`).** It writes `setReactionsAsync` reactions:
+  - Triggers: click, hover, press, drag, after-delay, mouse enter/leave/down/up, key.
+  - Actions: navigate, overlay, swap, scroll-to, change-to, back, close, url.
+  - Transitions: Smart Animate, dissolve, scroll animate, move/push/slide. Easing presets, cubic bezier or springs.
+  - Units: trigger delays are milliseconds (Figma docs); transition durations are seconds (undocumented, matches what Figma reports for UI-made transitions).
+  - Navigate, overlay and swap targets are lifted to their top-level frame.
+  - A Smart Animate navigate between frames that share almost no layer names returns a warning. Smart Animate matches by name, so state frames need the same `data-name`s and nesting.
+  - `change-to` between variants of a component set makes interactive components (hover and pressed states).
+  - It also sets scrolling frames (`overflowDirection`, `numberOfFixedChildren`) and flow starting points.
+  - Overlay position and background are read-only in the Plugin API, so overlays open with Figma's defaults.
+- **Figma Motion (`motion`).** It uses the Beta Motion API:
+  - Manual keyframe tracks via `applyManualKeyframeTrack`: opacity, translation, scale, rotation, size, radius, gap as FLOAT values; the first fill as COLOR.
+  - Figma animation styles by name via `applyAnimationStyle`. get_design_context lists them as `animationStyles`.
+  - The node's timeline is stretched to the last keyframe.
+  - When `figma.motion` is missing, the tool fails with a hint to use `prototype`.
+- **Flows.** Linked flow pages now use Smart Animate (300ms ease-out): shared layers such as a header or tab bar stay put.
 
 ## Design review
 

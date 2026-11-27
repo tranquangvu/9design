@@ -93,7 +93,7 @@ The UI validates `input` again with the shared Zod schema before forwarding it. 
 | `Host` is `localhost:<port>` or `127.0.0.1:<port>` | 403 |
 | method `POST` | 405 |
 
-Tools: `render`, `update`, `get_selection`, `screenshot`, `get_design_context`, `get_page_overview`, `check_design` (pairing token: executed in the most recently focused plugin with `source: "mcp"`; turn token: in that turn's plugin with `source: "agent"`), `get_project_context` (file/page/selection, brief, instructions, memory, skills index), `render_html` (HTML → DSL in the companion, then a `render` call in the plugin), `load_skill`, `remember`, `write_project_brief`. Screenshots are returned as MCP image content. The server's `instructions` carry the 9design workflow and DSL guide.
+Tools: `render`, `update`, `get_selection`, `screenshot`, `get_design_context`, `get_page_overview`, `check_design`, `prototype`, `motion` (pairing token: executed in the most recently focused plugin with `source: "mcp"`; turn token: in that turn's plugin with `source: "agent"`), `get_project_context` (file/page/selection, brief, instructions, memory, skills index), `render_html` (HTML → DSL in the companion, then a `render` call in the plugin), `load_skill`, `remember`, `write_project_brief`. Screenshots are returned as MCP image content. The server's `instructions` carry the 9design workflow and DSL guide.
 
 ## UI ⇄ main thread (inside the plugin)
 
@@ -101,7 +101,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
-- **v12**: design review: `review {review}` (server), `set_auto_review {enabled}`, `Workspace.autoReview`, `check_design` tool, internal `node_info` returns `top`. Photos: `set_photo_key {provider, key}`, `remove_photo_key {provider}`, `Workspace.photos` (which services have a key; keys never leave the companion).
+- **v12**: motion tools `prototype` and `motion` (canvas, model-visible), `animationStyles` in get_design_context; design review: `review {review}` (server), `set_auto_review {enabled}`, `Workspace.autoReview`, `check_design` tool, internal `node_info` returns `top`. Photos: `set_photo_key {provider, key}`, `remove_photo_key {provider}`, `Workspace.photos` (which services have a key; keys never leave the companion).
 - **v11**: flows: `flow {flow}` (server), `continue_flow {context, model}`, `Session.flow`, DSL `link`, `render.section`, internal `link_flow`, `plan_flow` tool and render_html `flowPage`.
 - **v10**: skills: `install_skill {source, scope}`, `remove_skill {name, scope}`, `set_skill_enabled {name, enabled}`, `SkillSummary.enabled/origin`; `/<skill>` prompts; `read_skill_file` tool.
 - **v9**: Tailwind-named tokens: frame `effectStyle`; `apply_design_system` gains `strings`, `effectStyles`, `renames`, per-token `codeSyntax`/`description` and text style `bind`.

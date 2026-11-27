@@ -84,6 +84,13 @@
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
 
+## Motion ✅
+
+- `prototype`: Smart Animate state changes and screen transitions, overlays, after-delay sequences, interactive components (change-to between variants), scrolling frames, starting points
+- `motion`: Figma Motion timelines (Beta): keyframe tracks and animation styles
+- Built-in `motion` skill; flow pages linked with Smart Animate
+- Next: verify units and Motion value types in Figma, read existing interactions back in get_selection
+
 ## Design review ✅
 
 - `check_design`: measured checks on the real Figma layout (overflow, contrast, uneven cards, misaligned actions, unbalanced columns, occlusion, blurry/broken images, tap targets, spacing scale, type hierarchy, template tells); stragglers and unbalanced headings measured in Chrome
