@@ -14,6 +14,8 @@ export default defineConfig({
       NINEDESIGN_CODEX_BIN: join(tmpdir(), "9design-no-codex"),
       // render_html tests use the local Chrome when there is one, without fetching Google Fonts.
       NINEDESIGN_HTML_FONTS: "off",
+      // No automatic design review unless a test turns it on (set_auto_review).
+      NINEDESIGN_AUTO_REVIEW: "off",
     },
     testTimeout: 20_000,
   },

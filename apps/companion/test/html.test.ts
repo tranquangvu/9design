@@ -206,6 +206,18 @@ describe("html: box tree → DSL", () => {
   });
 });
 
+describe("html: line checks", () => {
+  it("flags a paragraph straggler and an unbalanced heading with the layer's DSL id", () => {
+    const para = { ...(text(0, 0, 400, 72, "A paragraph long enough to wrap over three lines with a lonely last word", 3) as any), last: 0.12 };
+    const heading = { ...(text(0, 80, 400, 80, "Ship faster with one design system", 2) as any), last: 0.3, runs: [{ text: "Ship faster with one design system", s: S({ "font-size": "36px" }) }] };
+    const even = { ...(text(0, 170, 400, 48, "Two even lines of body copy here", 2) as any), last: 0.9 };
+    const body = el(0, 0, 400, 220, S(), [el(0, 0, 400, 72, S(), [para]), el(0, 80, 400, 80, S({ "font-size": "36px" }), [heading]), el(0, 170, 400, 48, S(), [even])]);
+    const { checks, nodes } = convert(body, { width: 400 });
+    expect(checks.map((c) => c.rule)).toEqual(["straggler", "unbalanced-heading"]);
+    for (const c of checks) expect(nodes.find((n) => n.id === c.id)?.type).toBe("text");
+  });
+});
+
 describe("html: document and Tailwind", () => {
   it("compiles only the classes used, with Figma-friendly font defaults", async () => {
     expect(candidates(`<div class="p-4  bg-indigo-500" class='x'><p class="text-sm">`)).toEqual(["p-4", "bg-indigo-500", "x", "text-sm"]);

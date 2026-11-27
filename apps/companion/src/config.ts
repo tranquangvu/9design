@@ -26,6 +26,8 @@ export interface Config {
   model: string;
   effort: Effort;
   port: number;
+  /** Review every new design (fresh-context reviewer, then fixes). Default on. */
+  autoReview?: boolean;
   /** Legacy (v0.4), migrated to defaultModel on load. */
   engine?: "api" | "claude-code";
   claudeCodeModel?: string;

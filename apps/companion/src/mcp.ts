@@ -35,6 +35,8 @@ const VERSION = "0.4.0";
 export interface TurnBinding {
   connection: Connection;
   localTools: readonly LocalToolName[];
+  /** Canvas tools the turn may use (default: all). */
+  canvasTools?: readonly ToolName[];
   /** Records tool use in the session log. */
   onTool?: (name: string) => void;
 }
@@ -102,7 +104,7 @@ export async function handleMcpRequest(
   // Stateless: a fresh server + transport per request (no session state to leak or expire).
   const server = buildServer(
     turn
-      ? { resolve: () => turn.connection, source: "agent", localTools: turn.localTools, instructions: BASE_SYSTEM_NOTE, onTool: turn.onTool }
+      ? { resolve: () => turn.connection, source: "agent", localTools: turn.localTools, ...(turn.canvasTools ? { canvasTools: turn.canvasTools } : {}), instructions: BASE_SYSTEM_NOTE, onTool: turn.onTool }
       : { resolve: () => requirePlugin(hub), source: "mcp", localTools: DEFAULT_MCP_LOCAL_TOOLS, instructions: MCP_INSTRUCTIONS },
   );
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -118,6 +120,7 @@ interface Routing {
   resolve: () => Connection;
   source: ToolSource;
   localTools: readonly LocalToolName[];
+  canvasTools?: readonly ToolName[];
   instructions: string;
   onTool?: (name: string) => void;
 }
@@ -127,11 +130,12 @@ const DEFAULT_MCP_LOCAL_TOOLS = Object.keys(LOCAL_TOOLS) as LocalToolName[];
 /** Turn-scoped clients already got the full 9design system prompt from the companion. */
 const BASE_SYSTEM_NOTE = "Tools for the 9design Figma canvas. Follow the system prompt.";
 
-function buildServer({ resolve, source, localTools, instructions, onTool }: Routing): McpServer {
+function buildServer({ resolve, source, localTools, canvasTools, instructions, onTool }: Routing): McpServer {
   const server = new McpServer({ name: "9design", version: VERSION }, { instructions });
 
-  const readOnly = new Set<ToolName>(["get_selection", "screenshot", "get_design_context", "get_page_overview"]);
+  const readOnly = new Set<ToolName>(["get_selection", "screenshot", "get_design_context", "get_page_overview", "check_design"]);
   for (const name of Object.keys(TOOL_INPUTS) as ToolName[]) {
+    if (canvasTools && !canvasTools.includes(name)) continue;
     server.registerTool(
       name,
       {
@@ -180,6 +184,7 @@ function buildServer({ resolve, source, localTools, instructions, onTool }: Rout
           callTool: (tool, input) => c.callTool(tool, input, source),
           // Turns the companion started build flows page by page; an external terminal agent builds them itself.
           flow: c.flowHooks(source === "agent"),
+          review: c.reviewHooks(),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
       }),

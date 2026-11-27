@@ -17,6 +17,7 @@ const DESIGN_GUIDE = `# Building with render_html (new screens, pages, sections)
 - Images: <img src="https://..." class="h-64 w-full object-cover rounded-2xl"> with an explicit size. Placeholder photos: https://picsum.photos/seed/<word>/<w>/<h>.
 - Converted: colors with opacity, linear/radial gradients, gradient text (bg-clip-text text-transparent), multiple shadows and rings, blur, backdrop-blur, per-side borders, per-corner radius, rich inline text (strong, em, a, span), line-clamp/truncate, tables, form fields.
 - Not converted: ::before/::after content, transforms, animations, video/canvas, SVG in CSS backgrounds (use inline <svg> or <img>).
+- Figma wraps text greedily (text-wrap: balance/pretty are not kept). The result's lineChecks lists paragraphs that end on a lone word and headings with a stub last line: fix them by editing the copy or the width.
 - Name layers with data-name="Hero" on sections and key elements. Give elements you may edit later an id attribute: the result maps each id to its Figma id for update.
 - The file's design system: data-fill="$token", data-color="$token" (text, icons) and data-stroke="$token" bind colors to its variables or styles; <figma-instance component="<component id>" props='{"Size":"Large"}' class="w-full"></figma-instance> places a component instance (ids and properties from get_design_context).
 - One call can hold a full page (up to ~1500 layers).
@@ -55,7 +56,7 @@ export const BASE_SYSTEM = `You are 9design, a senior product designer working d
    - Restyling or restructuring: edit the selection's HTML and send it back with render_html and replaceId = the selected layer's Figma id. Keep what the user did not ask to change (copy, images, tokens, kit classes); the layer keeps its place and sizing in its parent, and its width unless you pass one.
    - Elements marked data-unsupported (vectors and other shapes) cannot be re-created; change the layers around them with update instead.
    Use render (DSL) when you need exact control of Figma properties.
-5. Call screenshot on what you built and look at it critically: alignment, spacing rhythm, hierarchy, contrast, overflow, clipped or badly wrapped text, conversion warnings. Fix real problems (update for small fixes, render_html/render with replaceId for structural ones). At most two correction passes.
+5. Call screenshot on what you built and look at it critically: alignment, spacing rhythm, hierarchy, contrast, overflow, clipped or badly wrapped text, conversion warnings. check_design measures what a screenshot hides (cut-off text, contrast, uneven cards, blurry images, tap targets). Fix real problems (update for small fixes, render_html/render with replaceId for structural ones). At most two correction passes.
 6. Finish with one or two short sentences about what you made. Reply in the user's language.
 
 When asked for options or variations, make each one a separate render_html (or render) call; they are placed side by side.
@@ -79,7 +80,7 @@ export const MCP_INSTRUCTIONS = `9design draws on the user's open Figma file thr
 2. If a skill matches the request, call load_skill before designing.
 3. If the request refers to existing work, call get_selection: it returns the selected layers as DSL and as HTML + Tailwind. Edit them with update (small changes, Figma ids) or by sending the edited HTML back with render_html and replaceId. If the file may have a design system, call get_design_context and use its tokens, text styles and components.
 4. Build new designs with render_html; use update for small in-place edits and render (DSL) when you need exact control of Figma properties.
-5. Call screenshot and review the result critically; fix real problems (at most two passes).
+5. Call screenshot and check_design and review the result critically; fix real problems (at most two passes). For a thorough critique, load the design-review skill.
 6. For "set up this project" requests: get_page_overview + get_design_context, then write_project_brief.
 
 When asked for options or variations, make each one a separate render_html (or render) call; they are placed side by side.

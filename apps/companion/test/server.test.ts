@@ -187,6 +187,7 @@ describe("agent turn", () => {
       "screenshot",
       "get_design_context",
       "get_page_overview",
+      "check_design",
       "render_html",
       "plan_flow",
       "load_skill",
@@ -460,6 +461,92 @@ describe("flows: plan an app, build every page, link the prototype", () => {
     });
     expect(prompts.some((t: string) => t.includes("Build page 2/3") && t.includes('flowPage: "sign-up"'))).toBe(true);
     expect((await p.next("notice")).text).toMatch(/Built 3\/3 pages of "Quill"/);
+    p.close();
+  });
+});
+
+describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
+  it("reviews a new design with read-only tools, has the designer fix it, then re-scores", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "render") return { ...rendered(input), rootId: "7:1" };
+      if (name === "node_info") return { nodes: [{ id: "7:1", name: "Pricing", type: "FRAME", width: 1440, height: 900, top: "7:1" }] };
+      if (name === "check_design") return { root: { id: "7:1" }, sections: [], findings: [{ rule: "row-imbalance", severity: "P2", nodeId: "7:5" }], counts: {}, checkedNodes: 40, note: "" };
+      return { ok: true };
+    });
+    await p.pair("proj-review");
+    p.send({ type: "set_auto_review", enabled: true });
+    expect((await p.next("workspace")).workspace.autoReview).toBe(true);
+
+    const scores = { hierarchy: 3, layout: 2, spacing: 3, typography: 3, color: 3, imagery: null, consistency: 3, content: 3 };
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Pricing" }] } }] },
+      { blocks: [{ type: "text", text: "Drew the pricing page." }] },
+      // Reviewer, round 1.
+      { blocks: [{ type: "tool_use", name: "check_design", input: { nodeId: "7:1" } }] },
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "submit_review",
+            input: {
+              scores,
+              specificity: "Specific enough.",
+              issues: [{ severity: "P2", criterion: "layout", nodeId: "7:5", problem: "Plan cards are 412 / 356px tall", fix: "Make the cards fill the row height" }],
+              keep: "The headline",
+              summary: "Solid, one layout issue.",
+              disposition: "ship",
+            },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Submitted." }] },
+      // Designer fixes.
+      { blocks: [{ type: "tool_use", name: "update", input: { changes: [{ id: "7:5", set: { height: "fill" } }] } }] },
+      { blocks: [{ type: "text", text: "Cards now fill the row." }] },
+      // Reviewer, verdict pass.
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "submit_review",
+            input: { scores: { ...scores, layout: 4 }, specificity: "Specific.", issues: [], verdicts: [{ issue: 1, status: "resolved" }], keep: "The headline", summary: "Fixed.", disposition: "ship" },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Done." }] },
+    );
+    p.prompt("Design a pricing page");
+
+    let review;
+    do review = (await p.next("review")).review;
+    while (review?.status !== "done");
+    // The reviewer's "ship" with an open P2 became "fix"; the verdict pass resolved it.
+    expect(review.history).toEqual([
+      { round: 1, score: 20, maxScore: 28, open: 1 },
+      { round: 2, score: 22, maxScore: 28, open: 0 },
+    ]);
+    expect(review.issues.map((i: any) => [i.severity, i.status])).toEqual([["P2", "resolved"]]);
+    expect(review.disposition).toBe("ship");
+    expect((await p.next("notice")).text).toMatch(/Review: 20\/28 → 22\/28 · ship · fixed 1/);
+
+    // Reviewer turns: fresh context (one user message) and no editing tools.
+    const reviewerReqs = api.requests.filter((r: any) => r.tools.some((t: any) => t.name === "submit_review"));
+    expect(reviewerReqs.length).toBe(5); // round 1: check, submit, final text; round 2: submit, final text
+    const reviewerTools = reviewerReqs[0].tools.map((t: any) => t.name);
+    expect(reviewerTools).toEqual(["screenshot", "get_design_context", "check_design", "submit_review", "load_skill", "read_skill_file"]);
+    const firstUser = reviewerReqs[0].messages[0].content;
+    expect(reviewerReqs[0].messages.length).toBe(1);
+    expect(JSON.stringify(firstUser)).toContain("design reviewer");
+    expect(JSON.stringify(firstUser)).not.toContain("conversation_so_far");
+    // The designer got the issues in its own thread.
+    const fixReq = api.requests.find((r: any) => JSON.stringify(r.messages.at(-1)).includes("A design review of"));
+    expect(JSON.stringify(fixReq.messages.at(-1))).toContain("Plan cards are 412 / 356px tall");
+    expect(fixReq.tools.some((t: any) => t.name === "render_html")).toBe(true);
+    expect(calls.map((c) => c.name)).toEqual(["render", "node_info", "check_design", "update"]);
+    p.send({ type: "set_auto_review", enabled: false }); // the config is shared with later tests
+    expect((await p.next("workspace")).workspace.autoReview).toBe(false);
     p.close();
   });
 });

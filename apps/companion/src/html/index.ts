@@ -1,7 +1,7 @@
 import { RenderInput, type DslNode } from "@9design/shared";
 import { z } from "zod";
 import { snapshot } from "./browser";
-import { convert, type ConvertOptions } from "./convert";
+import { convert, type ConvertOptions, type ConvertResult } from "./convert";
 import { tailwindCss } from "./tailwind";
 
 /**
@@ -23,6 +23,7 @@ export interface HtmlToDslOptions {
 export interface HtmlToDslResult {
   nodes: DslNode[];
   warnings: string[];
+  checks: ConvertResult["checks"];
   ids: Record<string, string>;
 }
 
@@ -61,5 +62,5 @@ export async function htmlToDsl(opts: HtmlToDslOptions): Promise<HtmlToDslResult
   // The converter's output must be valid render input; a failure here is a converter bug, not the model's.
   const checked = RenderInput.safeParse({ nodes: result.nodes });
   if (!checked.success) throw new Error(`Internal HTML conversion error: ${z.prettifyError(checked.error).slice(0, 800)}`);
-  return { nodes: checked.data.nodes, warnings: [...snap.warnings, ...result.warnings], ids: result.ids };
+  return { nodes: checked.data.nodes, warnings: [...snap.warnings, ...result.warnings], ids: result.ids, checks: result.checks };
 }

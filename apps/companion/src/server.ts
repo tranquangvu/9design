@@ -12,6 +12,7 @@ import {
   parseDesignSystem,
   STYLE_PRESETS,
   type Flow,
+  type Review,
   type RenderResult,
   type ApiProviderId,
   type CanvasToolName,
@@ -30,10 +31,11 @@ import {
 import { resolveAssets } from "./assets";
 import { componentsHtml } from "./design/components";
 import { nextPage, pagePrompt } from "./flow";
+import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
 import { dslToHtml } from "./html/fromDsl";
-import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
+import { HOME, readOptional, resolveKey, saveConfig, writePrivate, type Config } from "./config";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
@@ -48,6 +50,7 @@ import {
   saveSession,
   summary,
   threadFor,
+  threadKey,
   threadRecap,
   type Session,
   type Thread,
@@ -69,7 +72,8 @@ const MAX_DOC_CHARS = 50_000;
  */
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
-export const COMMANDS_HELP = "/init (write the project brief), /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+export const COMMANDS_HELP =
+  "/init (write the project brief), /review (review and polish the selection or the last design), /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -97,6 +101,19 @@ export function startServer(config: Config): Server {
 }
 
 type TurnEnd = Extract<ServerMessage, { type: "turn_end" }>;
+
+interface TurnOptions {
+  /** A fresh thread that is not kept (the reviewer): no conversation, no recap. */
+  ephemeral?: boolean;
+  /** Canvas tools the turn may use (default: all). */
+  canvasTools?: ToolName[];
+  /** Shown before the model name in the chat, e.g. "Reviewer". */
+  label?: string;
+}
+
+/** The reviewer looks and measures; it cannot edit. */
+const REVIEW_CANVAS_TOOLS: ToolName[] = ["screenshot", "check_design", "get_design_context"];
+const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "read_skill_file"];
 const zeroUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
 const endWith = (stopReason: string, usage = zeroUsage()): TurnEnd => ({ type: "turn_end", stopReason, usage });
 
@@ -118,6 +135,17 @@ export class Connection {
   private flowSessionId: string | null = null;
   private flowRunning = false;
   private flowStop = false;
+  /** The running or last design review, and what the current reviewer turn submitted. */
+  private review: Review | null = null;
+  private reviewRunning = false;
+  private reviewStop = false;
+  private reviewSubmitted: SubmitReviewInput | null = null;
+  private reviewTurnActive = false;
+  /** Frames the current design turn rendered (review targets), and the session it ran in. */
+  private renderedRoots: string[] = [];
+  private currentSessionId: string | null = null;
+  /** Set by /review: what to review once the command returns. */
+  private pendingReview: string[] | null = null;
   private pending = new Map<string, PendingCall>();
 
   constructor(
@@ -171,19 +199,27 @@ export class Connection {
       case "prompt": {
         this.context = msg.context;
         this.hub.touch(this);
-        if (this.flowRunning) return this.send({ type: "error", message: "The flow is still being built. Press Stop first." });
+        if (this.flowRunning || this.reviewRunning) return this.send({ type: "error", message: "The agent is still working. Press Stop first." });
+        this.pendingReview = null;
         const end = await this.prompt(msg.sessionId, msg.text, msg.context, msg.model ?? null);
         this.send(end);
+        const finished = ["end_turn", "max_steps", "max_tokens", "stop_sequence"].includes(end.stopReason);
         // A turn that planned a flow hands over to the page-by-page build.
         if (this.flow?.status === "building") {
-          if (["end_turn", "max_steps", "max_tokens", "stop_sequence"].includes(end.stopReason)) await this.runFlow(msg.model ?? null);
+          if (finished) await this.runFlow(msg.model ?? null);
           else await this.pauseFlow();
+        } else if (this.pendingReview) {
+          const ids = this.pendingReview;
+          this.pendingReview = null;
+          await this.reviewLoop(msg.sessionId, ids, msg.text, msg.model ?? null, 2);
+        } else if (finished && this.autoReview() && this.renderedRoots.length) {
+          await this.reviewLoop(this.currentSessionId, [...this.renderedRoots], msg.text, msg.model ?? null, 2);
         }
         return;
       }
       case "continue_flow": {
         this.context = msg.context;
-        if (this.turn || this.flowRunning) return this.send({ type: "error", message: "A turn is already running." });
+        if (this.turn || this.flowRunning || this.reviewRunning) return this.send({ type: "error", message: "A turn is already running." });
         if (!this.flow) return this.send({ type: "error", message: "This session has no flow to continue." });
         for (const p of this.flow.pages) if (p.status !== "done") p.status = "pending";
         this.flow.status = "building";
@@ -199,8 +235,13 @@ export class Connection {
         this.pending.delete(msg.callId);
         return msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error));
       }
+      case "set_auto_review":
+        this.config.autoReview = msg.enabled === true;
+        await saveConfig(this.config);
+        return this.sendWorkspace();
       case "abort":
         if (this.flowRunning) this.flowStop = true;
+        if (this.reviewRunning) this.reviewStop = true;
         this.turn?.abort();
         return this.rejectPending("Aborted by the user", "agent");
       case "list_sessions":
@@ -210,6 +251,10 @@ export class Connection {
         if (!s) return this.send({ type: "error", message: "Session not found" });
         this.send({ type: "session", session: summary(s) });
         this.send({ type: "history", sessionId: s.id, items: s.log });
+        if (!this.reviewRunning) {
+          this.review = null;
+          this.send({ type: "review", review: null });
+        }
         if (!this.flowRunning) {
           this.flow = s.flow ?? null;
           this.flowSessionId = s.id;
@@ -419,6 +464,16 @@ export class Connection {
         return this.modelTurn(sessionId, "/init", INIT_PROMPT, context, [...DEFAULT_LOCAL_TOOLS, "write_project_brief"], model);
       case "/compact":
         return this.compact(sessionId);
+      case "/review": {
+        const ids = context.selection.map((n) => n.id).slice(0, 3);
+        const targets = ids.length ? ids : this.renderedRoots.slice(-1);
+        if (!targets.length) {
+          this.send({ type: "error", message: "Select the frame to review, or design something first." });
+          return endWith("error");
+        }
+        this.pendingReview = targets;
+        return endWith("command");
+      }
       case "/remember": {
         if (!arg) {
           this.send({ type: "error", message: "Usage: /remember <something to keep in mind for this project>" });
@@ -453,6 +508,7 @@ export class Connection {
     requested: ModelRef | null,
     /** Attach the selected layers (normal prompts and skill invocations; not /init). */
     withSelection = displayText === modelText,
+    opts: TurnOptions = {},
   ): Promise<TurnEnd> {
     const ref = requested ?? this.catalog.defaultModel(await this.catalog.list());
     if (!ref) {
@@ -480,11 +536,18 @@ export class Connection {
       this.sendFlow();
     }
 
-    const thread = threadFor(session, ref);
+    this.currentSessionId = session.id;
+    // Ephemeral turns (the reviewer) start a fresh thread: no build conversation, no recap.
+    const own = session.threads[threadKey(ref)];
+    const ownCaughtUp = own?.logIndex === session.log.length;
+    const thread: Thread = opts.ephemeral ? { provider: ref.provider, model: ref.model, messages: [], logIndex: session.log.length } : threadFor(session, ref);
+    if (!opts.ephemeral) this.renderedRoots = [];
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
     const selection = withSelection && context.selection.length ? await this.selectionSnapshot() : undefined;
-    const userText = [threadRecap(session, thread), formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
-    const recorder = new Recorder(session.log, modelLabel(ref));
+    const userText = opts.ephemeral
+      ? formatUserMessage(modelText, context)
+      : [threadRecap(session, thread), formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
+    const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
     session.log.push({ role: "user", text: displayText });
 
     const turn = new AbortController();
@@ -492,8 +555,8 @@ export class Connection {
     let end = endWith("error");
     try {
       const result = isApiProvider(ref.provider)
-        ? await this.apiTurn(ref.provider, thread, userText, localTools, recorder, turn.signal)
-        : await this.cliTurn(thread, userText, localTools, recorder, turn.signal);
+        ? await this.apiTurn(ref.provider, thread, userText, localTools, recorder, turn.signal, opts.canvasTools)
+        : await this.cliTurn(thread, userText, localTools, recorder, turn.signal, opts.canvasTools);
       if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
       else if (result.stopReason === "max_steps") this.send({ type: "error", message: "Stopped after the maximum number of steps." });
       else if (result.stopReason === "max_tokens") this.send({ type: "error", message: "The reply hit the model's output limit." });
@@ -505,6 +568,8 @@ export class Connection {
       this.turn = null;
       this.rejectPending("Turn ended", "agent");
       thread.logIndex = session.log.length;
+      // The designer's thread does not need the reviewer's turn as a recap: the review comes in its next prompt.
+      if (opts.ephemeral && own && ownCaughtUp) own.logIndex = session.log.length;
       session.lastModel = ref;
       if (this.flowSessionId === session.id) {
         if (this.flow) session.flow = this.flow;
@@ -523,6 +588,7 @@ export class Connection {
     localTools: LocalToolName[],
     recorder: Recorder,
     signal: AbortSignal,
+    canvasTools?: ToolName[],
   ): Promise<TurnResult> {
     return API_ADAPTERS[provider]({
       apiKey: (await resolveKey(this.config, provider)) ?? "",
@@ -532,11 +598,12 @@ export class Connection {
       system: await systemParts(this.projectId),
       messages: thread.messages,
       userText,
-      tools: toolSpecs(localTools),
+      tools: toolSpecs(localTools, canvasTools),
       toolContext: {
         callTool: (name, input) => this.callTool(name, input, "agent"),
         local: this.localContext(),
         allowedLocal: localTools,
+        ...(canvasTools ? { allowedCanvas: canvasTools } : {}),
         signal,
         onTool: (name) => recorder.tool(name),
       },
@@ -553,7 +620,14 @@ export class Connection {
    * headless for this one turn. It reaches the canvas through our MCP endpoint
    * with a token that only works for this turn and only routes to this plugin.
    */
-  private async cliTurn(thread: Thread, userText: string, localTools: LocalToolName[], recorder: Recorder, signal: AbortSignal): Promise<TurnResult> {
+  private async cliTurn(
+    thread: Thread,
+    userText: string,
+    localTools: LocalToolName[],
+    recorder: Recorder,
+    signal: AbortSignal,
+    canvasTools?: ToolName[],
+  ): Promise<TurnResult> {
     if (isApiProvider(thread.provider)) throw new Error("not a CLI provider");
     const driver = CLI_DRIVERS[thread.provider];
     const { bin } = await this.catalog.cliState(thread.provider);
@@ -563,7 +637,7 @@ export class Connection {
     const runDir = join(HOME, "run", randomUUID());
     await mkdir(runDir, { recursive: true, mode: 0o700 });
     const token = randomBytes(24).toString("base64url");
-    this.hub.bindTurn(token, { connection: this, localTools, onTool: (name) => recorder.tool(name) });
+    this.hub.bindTurn(token, { connection: this, localTools, ...(canvasTools ? { canvasTools } : {}), onTool: (name) => recorder.tool(name) });
     try {
       const r = await driver.run(bin, {
         cwd,
@@ -624,6 +698,7 @@ export class Connection {
         this.sendFlow();
       },
       rendered: (pageId, frameId) => {
+        this.renderedRoots = this.renderedRoots.filter((id) => id !== frameId);
         const page = this.flow?.pages.find((p) => p.id === pageId);
         if (!page) return;
         page.frameId = frameId;
@@ -651,7 +726,12 @@ export class Connection {
         const index = flow.pages.indexOf(page) + 1;
         const end = await this.modelTurn(sessionId, `Page ${index}/${flow.pages.length} · ${page.name}`, pagePrompt(flow, page), this.context, DEFAULT_LOCAL_TOOLS, model, false);
         this.send(end);
-        const stopped = this.flowStop || end.stopReason === "aborted" || end.stopReason === "error" || end.stopReason === "busy";
+        let stopped = this.flowStop || end.stopReason === "aborted" || end.stopReason === "error" || end.stopReason === "busy";
+        // Review the page (one fix round) before moving on, so later pages copy a reviewed design language.
+        if (!stopped && (page.status as string) === "done" && page.frameId && this.autoReview()) {
+          const review = await this.reviewLoop(sessionId, [page.frameId], `${page.name}: ${page.purpose}`, model, 1);
+          if (review?.status === "stopped" || this.flowStop) stopped = true;
+        }
         // render_html (inside the turn) marks the page done.
         const status: string = page.status;
         if (status !== "done") page.status = stopped ? "pending" : "failed";
@@ -702,9 +782,115 @@ export class Connection {
     await saveSession(session);
   }
 
+  // ---------- design review ----------
+
+  private autoReview(): boolean {
+    // Tests turn the default off (NINEDESIGN_AUTO_REVIEW=off) so scripted turns stay predictable.
+    return this.config.autoReview ?? process.env.NINEDESIGN_AUTO_REVIEW !== "off";
+  }
+
+  /** Hooks for submit_review; only live while a reviewer turn runs. */
+  reviewHooks(): LocalToolContext["review"] {
+    return {
+      submit: (r) => {
+        if (!this.reviewTurnActive) throw new Error("submit_review is only available in design review turns.");
+        this.reviewSubmitted = r;
+      },
+    };
+  }
+
+  private sendReview() {
+    this.send({ type: "review", review: this.review });
+  }
+
+  /** The Figma frames to review: existing nodes, without ones nested in another target. */
+  private async reviewTargets(ids: string[]): Promise<ReviewTarget[]> {
+    const unique = [...new Set(ids)];
+    const info = (await this.callTool("node_info", { ids: unique }, "agent")) as { nodes: (ReviewTarget & { top?: string })[] };
+    const found = info.nodes.filter((n) => n.width >= 40 && n.height >= 40);
+    const ids2 = new Set(found.map((n) => n.id));
+    return found.filter((n) => !n.top || n.top === n.id || !ids2.has(n.top)).slice(-3);
+  }
+
+  /**
+   * Review → fix → re-review, up to `maxFixes` fix rounds. The reviewer runs with
+   * fresh context and read-only canvas tools; the designer fixes in the session thread.
+   */
+  private async reviewLoop(sessionId: string | null, ids: string[], request: string, model: ModelRef | null, maxFixes: number): Promise<Review | null> {
+    let targets: ReviewTarget[];
+    try {
+      targets = await this.reviewTargets(ids);
+    } catch {
+      return null;
+    }
+    if (!targets.length) return null;
+    const rubric = (await loadSkills(this.projectId, { includeDisabled: true })).find((s) => s.name === "design-review")?.body ?? "";
+    const review = newReview(targets, maxFixes + 1);
+    this.review = review;
+    this.reviewRunning = true;
+    this.reviewStop = false;
+    try {
+      for (;;) {
+        review.status = "reviewing";
+        this.sendReview();
+        this.reviewSubmitted = null;
+        this.reviewTurnActive = true;
+        let end: TurnEnd;
+        try {
+          end = await this.modelTurn(sessionId, `Design review · round ${review.round}`, reviewPrompt(review, targets, request, rubric), this.context, REVIEW_LOCAL_TOOLS, model, false, {
+            ephemeral: true,
+            canvasTools: REVIEW_CANVAS_TOOLS,
+            label: "Reviewer",
+          });
+        } finally {
+          this.reviewTurnActive = false;
+        }
+        this.send(end);
+        sessionId = this.currentSessionId;
+        const submitted = this.reviewSubmitted as SubmitReviewInput | null;
+        if (this.reviewStop || !submitted) {
+          review.status = "stopped";
+          if (!this.reviewStop) this.send({ type: "notice", text: "The reviewer did not submit a review." });
+          break;
+        }
+        applySubmission(review, submitted);
+        this.sendReview();
+        if (review.disposition === "ship" || review.round > maxFixes) {
+          review.status = "done";
+          break;
+        }
+        review.status = "fixing";
+        this.sendReview();
+        const fix = await this.modelTurn(sessionId, `Fixing review issues · round ${review.round}`, fixPrompt(review), this.context, DEFAULT_LOCAL_TOOLS, model, false);
+        this.send(fix);
+        if (this.reviewStop || ["aborted", "error", "busy"].includes(fix.stopReason)) {
+          review.status = "stopped";
+          break;
+        }
+        review.round++;
+        // Fixes may have replaced the frames; follow them.
+        targets = targets.map((t, i) => ({ ...t, id: review.nodeIds[i] ?? t.id }));
+      }
+    } finally {
+      this.reviewRunning = false;
+      this.reviewStop = false;
+      this.sendReview();
+    }
+    if (review.history.length) this.send({ type: "notice", text: reviewNotice(review) });
+    return review;
+  }
+
+  /** A render replaced `oldId` with `newId`: follow it in the flow and the running review. */
+  private replacedNode(oldId: string, newId: string) {
+    for (const p of this.flow?.pages ?? []) if (p.frameId === oldId) p.frameId = newId;
+    if (this.review) this.review.nodeIds = this.review.nodeIds.map((id) => (id === oldId ? newId : id));
+    this.renderedRoots = this.renderedRoots.map((id) => (id === oldId ? newId : id));
+  }
+
   private localContext(): LocalToolContext {
     return {
       flow: this.flowHooks(true),
+      review: this.reviewHooks(),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
@@ -766,7 +952,16 @@ export class Connection {
       }
       return result;
     }
-    return this.sendToolCall(name, input, assets, source);
+    const result = await this.sendToolCall(name, input, assets, source);
+    if (name === "render" && source === "agent") {
+      const rootId = (result as Partial<RenderResult> | null)?.rootId;
+      const replaced = (input as { replaceId?: string }).replaceId;
+      if (rootId) {
+        if (replaced && replaced !== rootId) this.replacedNode(replaced, rootId);
+        if (!this.renderedRoots.includes(rootId)) this.renderedRoots.push(rootId);
+      }
+    }
+    return result;
   }
 
   private sendToolCall(name: CanvasToolName, input: unknown, assets: Awaited<ReturnType<typeof resolveAssets>>, source: ToolSource): Promise<unknown> {
@@ -814,6 +1009,7 @@ export class Connection {
       skills: skills.map(({ name, description, source, enabled, origin }) => ({ name, description, source, enabled, ...(origin ? { origin } : {}) })),
       paths: { home: HOME, project: projectDir(this.projectId) },
       designSystem,
+      autoReview: this.autoReview(),
     };
     this.send({ type: "workspace", workspace });
   }

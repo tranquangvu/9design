@@ -4,6 +4,7 @@ import { z } from "zod";
 import { writePrivate } from "./config";
 import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { createFlow, PlanFlowInput } from "./flow";
+import { SubmitReviewInput } from "./review";
 import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
@@ -22,6 +23,8 @@ export interface LocalToolContext {
   signal?: AbortSignal;
   /** Multi-page flows of the connection's current session. */
   flow?: FlowHooks;
+  /** Set during a design review turn: where submit_review delivers the result. */
+  review?: { submit(review: SubmitReviewInput): void };
 }
 
 export interface FlowHooks {
@@ -124,11 +127,13 @@ export const LOCAL_TOOLS = {
         Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
       );
       const warnings = [...converted.warnings, ...(rendered.warnings ?? [])];
+      const checks = converted.checks.flatMap((c) => (rendered.created?.[c.id] ? [{ nodeId: rendered.created[c.id], rule: c.rule, detail: c.detail }] : [])).slice(0, 20);
       return {
         rootId: rendered.rootId,
         layers: converted.nodes.length,
         ...(Object.keys(ids).length ? { ids } : {}),
         ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
+        ...(checks.length ? { lineChecks: checks } : {}),
       };
     },
   }),
@@ -145,6 +150,17 @@ export const LOCAL_TOOLS = {
       return ctx.flow.auto
         ? `Plan saved: ${flow.pages.length} pages.\n${list}\nThe pages are now built one per turn; you will be prompted for each. In this turn, reply with a short overview of the flow (2-3 sentences) and do not draw anything.`
         : `Plan saved: ${flow.pages.length} pages.\n${list}\nNow build every page in this order: for each, call render_html with flowPage set to its id (size, name and placement come from the plan), keep one design language across pages, put data-link="<page id>" on navigating elements, and check each with a screenshot.`;
+    },
+  }),
+
+  submit_review: define({
+    description:
+      "Submit your design review (review turns only): 0-4 scores per criterion, the specificity verdict, prioritized issues with layer ids and concrete fixes, verdicts on the previous round's issues in a re-review, what to keep, a short summary and the disposition. Call once, at the end.",
+    schema: SubmitReviewInput,
+    async run(review, ctx) {
+      if (!ctx.review) throw new Error("submit_review is only available in design review turns.");
+      ctx.review.submit(review);
+      return "Review recorded. Stop here.";
     },
   }),
 

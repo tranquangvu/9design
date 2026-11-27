@@ -30,6 +30,8 @@ export interface RawText extends RawRect {
   runs: RawRun[];
   /** Laid-out line count. */
   lines: number;
+  /** Width of the last line over the widest other line (wrapped text only). */
+  last?: number;
 }
 
 export interface RawEl extends RawRect {
@@ -200,14 +202,18 @@ export const EXTRACT_SCRIPT = `(() => {
 
   // Line boxes can overlap (tight line-height), so a new line is a rect whose bottom drops by
   // more than about half a line; inline pieces of one line share a baseline and differ by far less.
+  // Each line's extent (left/right of its pieces) gives the last line's share for straggler checks.
   const countLines = (rects) => {
     const rs = [...rects].filter((r) => r.width > 0.5 && r.height > 0.5).sort((a, b) => a.top - b.top);
     let lines = 0, bottom = -Infinity, height = 0;
+    const spans = [];
     for (const r of rs) {
-      if (r.bottom - bottom > 0.6 * Math.min(r.height, height || r.height)) { lines++; bottom = r.bottom; height = r.height; }
-      else { bottom = Math.max(bottom, r.bottom); height = Math.max(height, r.height); }
+      if (r.bottom - bottom > 0.6 * Math.min(r.height, height || r.height)) { lines++; bottom = r.bottom; height = r.height; spans.push([r.left, r.right]); }
+      else { bottom = Math.max(bottom, r.bottom); height = Math.max(height, r.height); const s = spans[spans.length - 1]; s[0] = Math.min(s[0], r.left); s[1] = Math.max(s[1], r.right); }
     }
-    return Math.max(1, lines);
+    const widths = spans.map((s) => s[1] - s[0]);
+    const last = widths.length > 1 ? widths[widths.length - 1] / Math.max(1, ...widths.slice(0, -1)) : undefined;
+    return { lines: Math.max(1, lines), last };
   };
 
   const textGroup = (nodes) => {
@@ -218,7 +224,8 @@ export const EXTRACT_SCRIPT = `(() => {
     range.setStartBefore(nodes[0]);
     range.setEndAfter(nodes[nodes.length - 1]);
     const b = range.getBoundingClientRect();
-    return { t: "text", ...rect(b), runs, lines: countLines(range.getClientRects()) };
+    const measured = countLines(range.getClientRects());
+    return { t: "text", ...rect(b), runs, lines: measured.lines, ...(measured.last !== undefined ? { last: Math.round(measured.last * 100) / 100 } : {}) };
   };
 
   // Is width/height set by content? Toggle the inline style to "auto" and see whether the box changes.

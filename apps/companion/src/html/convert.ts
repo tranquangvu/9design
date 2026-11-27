@@ -40,9 +40,17 @@ export interface InstanceInfo {
   field?: RawEl["field"];
 }
 
+/** A layout problem the browser measured (Figma has no line metrics), reported with the DSL id of the layer. */
+export interface ConvertCheck {
+  id: string;
+  rule: "straggler" | "unbalanced-heading";
+  detail: string;
+}
+
 export interface ConvertResult {
   nodes: DslNode[];
   warnings: string[];
+  checks: ConvertCheck[];
   /** HTML id attribute → DSL id (for reporting Figma ids back to the model). */
   ids: Record<string, string>;
 }
@@ -85,6 +93,7 @@ interface TextItem extends Base {
   k: "text";
   runs: RawRun[];
   lines: number;
+  last?: number;
   /** Style source for alignment, line height, case and truncation. */
   holder: RawStyle;
   attrs: Record<string, string>;
@@ -119,6 +128,7 @@ class Converter {
   private nodes: Out[] = [];
   private notes = new Map<string, number>();
   private ids: Record<string, string> = {};
+  private checks: ConvertCheck[] = [];
   private used = new Set<string>();
   private counter = 0;
 
@@ -145,7 +155,18 @@ class Converter {
       height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
     });
     const warnings = [...this.notes].map(([text, n]) => (n > 1 ? `${text} (${n}×)` : text));
-    return { nodes: this.nodes as DslNode[], warnings, ids: this.ids };
+    return { nodes: this.nodes as DslNode[], warnings, ids: this.ids, checks: this.checks };
+  }
+
+  /** A lone word on the last line leaves a hole under a paragraph; a heading's last line should not be a stub. */
+  private checkLines(item: TextItem, id: string, text: string) {
+    if (item.lines < 2 || item.last === undefined || px(item.holder["-webkit-line-clamp"] ?? "") > 0) return;
+    const size = px(item.holder["font-size"]) ?? 16;
+    const lastWords = text.trim().split(/\s+/).length;
+    if (size >= 20 && item.last < 0.4)
+      this.checks.push({ id, rule: "unbalanced-heading", detail: `Heading wraps onto ${item.lines} lines with a short last line (${Math.round(item.last * 100)}% of the line above). Edit the copy or the width so the lines are even.` });
+    else if (size < 20 && item.lines >= 2 && item.last < 0.18 && lastWords > 3)
+      this.checks.push({ id, rule: "straggler", detail: "The last line holds a single word or two. Edit the copy or the width to pull another word down." });
   }
 
   private note(text: string) {
@@ -264,6 +285,7 @@ class Converter {
       k: "text",
       runs: t.runs,
       lines: t.lines,
+      ...(t.last !== undefined ? { last: t.last } : {}),
       holder: parent.s,
       attrs: {},
       wrapW: flexRow ? t.w : Math.max(t.w, parent.w - pad[1] - pad[3]),
@@ -657,6 +679,7 @@ class Converter {
     const out = this.common(item, parent, place, built.text.slice(0, 40) || "Text");
     Object.assign(out, { type: "text", text: built.text }, built.style);
     const h = item.holder;
+    this.checkLines(item, out.id as string, built.text);
     const lineHeight = px(h["line-height"]);
     if (lineHeight) out.lineHeight = r2(lineHeight);
     const align = h["text-align"];

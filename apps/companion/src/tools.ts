@@ -22,6 +22,8 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   get_design_context:
     "List the file's design system: color variables and styles (as $tokens), text styles and components with their properties.",
   get_page_overview: "List the file's pages and their top-level frames (names, ids, sizes). Cheap overview of the whole file.",
+  check_design:
+    "Measure a design on the real Figma layout and list problems a screenshot hides: text cut off or spilling out, low contrast, tiny text, tight leading, long lines, cards of uneven height or misaligned actions in a row, unbalanced columns, text covered by other layers, blurry (upscaled) or broken images, heavy crops, small tap targets on phones, spacing off the scale, flat type hierarchy, and generic AI-template patterns. Each finding has a severity (P1 major, P2 minor, P3 polish), the layer's Figma id and a fix. Also lists the root's sections for section-by-section screenshots.",
 };
 
 export interface ToolSpec {
@@ -43,9 +45,9 @@ const PLUGIN_SPECS: ToolSpec[] = (Object.keys(TOOL_INPUTS) as ToolName[]).map((n
 }));
 
 /** Tool list for a turn. Fixed order so cached prompt prefixes stay stable. */
-export function toolSpecs(local: readonly LocalToolName[]): ToolSpec[] {
+export function toolSpecs(local: readonly LocalToolName[], canvas?: readonly ToolName[]): ToolSpec[] {
   return [
-    ...PLUGIN_SPECS,
+    ...(canvas ? PLUGIN_SPECS.filter((s) => canvas.includes(s.name as ToolName)) : PLUGIN_SPECS),
     ...local.map((name) => ({ name, description: LOCAL_TOOLS[name].description, parameters: jsonSchema(LOCAL_TOOLS[name].schema) })),
   ];
 }
@@ -55,6 +57,8 @@ export interface ToolContext {
   callTool(name: ToolName, input: unknown): Promise<unknown>;
   local: LocalToolContext;
   allowedLocal: readonly LocalToolName[];
+  /** Canvas tools this turn may use (default: all). */
+  allowedCanvas?: readonly ToolName[];
   signal: AbortSignal;
   /** Called for every validated tool call (session log). */
   onTool?: (name: string) => void;
@@ -68,7 +72,8 @@ export type ToolOutcome =
 export async function executeTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (ctx.signal.aborted) return { ok: false, error: "Aborted by the user." };
   const local = (ctx.allowedLocal as readonly string[]).includes(name) ? LOCAL_TOOLS[name as LocalToolName] : undefined;
-  const schema: z.ZodType | undefined = local?.schema ?? TOOL_INPUTS[name as ToolName];
+  const canvasAllowed = !ctx.allowedCanvas || ctx.allowedCanvas.includes(name as ToolName);
+  const schema: z.ZodType | undefined = local?.schema ?? (canvasAllowed ? TOOL_INPUTS[name as ToolName] : undefined);
   if (!schema) return { ok: false, error: `Unknown tool: ${name}` };
 
   const parsed = schema.safeParse(input);
