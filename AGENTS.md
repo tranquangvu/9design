@@ -25,7 +25,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `assets.ts`: icon (Iconify) and image downloads with the SSRF guard.
   - `prompt.ts`: system prompt, `/init` and `/compact` prompts, per-turn context.
   - `sessions.ts`: neutral `log` + one native `Thread` per API model / per CLI, recaps for missed turns, migration of older files.
-  - `skills.ts`, `memory.ts`, `config.ts` (keys per provider, default model), `secrets.ts` (keychain), `service.ts` (launchd).
+  - `skills.ts` (roots, frontmatter incl. block scalars, per-project switches, `skillBriefing`, safe `readSkillFile`), `skillInstall.ts` (GitHub/URL install: finds every SKILL.md, keeps text within a budget, writes `.source.json`), `memory.ts`, `config.ts` (keys per provider, default model), `secrets.ts` (keychain), `service.ts` (launchd).
   - `skills/`: built-in skills (`<name>/SKILL.md`).
 - `apps/plugin/src/`
   - `main/`: runs in Figma's sandbox. No DOM, no network. `render.ts` (DSL → new nodes), `update.ts` (edit existing nodes), `props.ts` (shared property application and sizing), `tokens.ts` (variables/styles), `serialize.ts` (nodes → DSL), `tools.ts`, `fonts.ts`.
@@ -66,6 +66,11 @@ pnpm dev:plugin
 - Component set names, variant names and text property names (`Button`, `Variant=Outline, Size=Sm`, `Label`) are a contract between `components.ts`'s sheet and its resolver, and with instances already in users' files (re-apply swaps by name). Change them together.
 - Token names mirror Tailwind classes (`spacing/4`, `rounded/md`, `text/sm`, `font-weight/medium`, `font/sans`, text styles `text-sm/font-medium`, effect styles `shadow/md`); values come from `packages/shared/src/tailwind.ts` (Tailwind v4 defaults). Renaming a token needs an entry in `applyPayload`'s `renames` so users' bindings survive.
 - Spacing stays on the Tailwind scale (`packages/shared/src/spacing.ts`): the converter snaps with `snapSpacing`, the companion snaps DSL calls (`snapDslSpacing`), the plugin binds `spacing/*` variables.
+
+### Skills
+- Format: Claude Code skills (`<name>/SKILL.md` with `name` + `description` frontmatter, plus reference files). Keep compatibility: users install skills written for Claude Code.
+- **Never execute anything from a skill** (scripts, `hooks:` frontmatter, install scripts). Skills are text for the model; `skillBriefing` tells it to apply their intent on the canvas.
+- Skill text is model instructions the user chose to install; installed files must stay inside the skill folder (`writeSkill`, `readSkillFile` check paths) and only text is stored.
 
 ### Adding a companion-side (local) tool
 Add it to `LOCAL_TOOLS` in `localTools.ts` with a Zod schema. Decide whether it belongs in `DEFAULT_LOCAL_TOOLS` (every turn) or only in specific commands (like `write_project_brief` for `/init`).

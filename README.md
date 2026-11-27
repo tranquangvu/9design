@@ -15,7 +15,8 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 - **Designs in HTML, lands as real Figma layers.** Models design best in HTML and Tailwind, so they do. The companion lays the page out in headless Chrome and converts it to editable auto layout: frames, text with rich styles, gradients, shadows, blur, icons, images, and your own tokens and components ([render_html](docs/html.md)). For exact control the model can also write the [DSL](docs/dsl.md) directly, which maps 1:1 to Figma.
 - **Starts from a design system.** Like shadcn/ui's project builder: pick a style (Vega, Nova, Maia, Lyra, Mira, Luma, Sera, Rhea), base color, an accent or your own brand color (any token can be fine-tuned), fonts, radius, icon library and appearance, with a live preview. 9design writes Light/Dark variables, text styles, effect styles, shadcn-style components and a style guide page into the file, every token named like its Tailwind class (`spacing/4`, `rounded/md`, `text-sm/font-medium`, `shadow/md`), and the agent designs with them ([design system](docs/design-system.md)).
 - **Edits, not just generation.** Select something and ask for changes. The agent reads the selection, edits properties in place (`update`) or rebuilds a subtree (`render` with `replaceId`), screenshots the result and fixes what it sees.
-- **Works like Claude Code, per project.** Each Figma file is a project with its own brief (`PROJECT.md`), memory, skills and sessions under `~/.9design/projects/<id>/`. Commands: `/init`, `/compact`, `/remember`, `/clear`, `/help`.
+- **Works like Claude Code, per project.** Each Figma file is a project with its own brief (`PROJECT.md`), memory, skills and sessions under `~/.9design/projects/<id>/`. Commands: `/init`, `/compact`, `/remember`, `/clear`, `/help`, and `/<skill>`.
+- **Skills, including your own.** Design guides in the Claude Code `SKILL.md` format. Install any from GitHub in the Skills panel (e.g. `github.com/leonxlnx/taste-skill`), switch them on or off per project, and the agent loads a matching one by itself, or type `/<skill name> …` to use one on purpose.
 
 ## Requirements
 
@@ -99,7 +100,7 @@ Then ask Claude Code: *"Use 9design to design an onboarding flow in my open Figm
 | `/compact` | Starts a fresh session with the conversation carried over (without tool data and screenshots), to keep long work cheap |
 | `/clear` | New session |
 
-The **Project** button opens the brief, your personal instructions, both memories (delete with ×) and the available skills.
+The **Project** button opens the brief, your personal instructions and both memories (delete with ×). The **Skills** button lists the skills (built-in, yours, this project's), installs new ones from a GitHub repository, folder or `SKILL.md` link, and switches them on or off for the project.
 
 ## Running the companion in the background
 

@@ -18,12 +18,14 @@
         ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
         ├── MEMORY.md               decisions for this project
         ├── design-system.json      the chosen design system (+ when it was applied, style guide frame id)
+        ├── skills.json             skills switched off for this project
         ├── skills/<name>/SKILL.md  project-only skills
         └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model)
 ```
 
 - All of these are plain files. Edit them by hand, sync them, or put them in git.
 - Memory files are Markdown bullet lists (`- item (YYYY-MM-DD)`), capped at 100 entries each.
+- Installed skills keep a `.source.json` (repository, ref, commit, path, file counts) next to their `SKILL.md`, used by Update.
 - Skills follow the Claude Code shape: a folder with `SKILL.md` carrying frontmatter `name` (lowercase, dashes) and `description`. Precedence: built-in → user → project (same name overrides).
 - A session file holds a neutral `log` and one `thread` per API model (the verbatim native transcript: Anthropic, OpenAI or Gemini format) or per CLI (only its session/thread id; the transcript lives in the CLI's own store, e.g. `~/.claude/projects/…` or `~/.codex/sessions/…`). Older files (v0.3/v0.4) are migrated on load.
 - Sessions are written atomically (temp file + rename) and hold the verbatim transcript, thinking blocks included, so a resumed session continues exactly where it stopped. Screenshots are part of tool results, so image-heavy sessions get large. `/compact` starts a smaller one.
@@ -53,6 +55,7 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 | `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, your compatible endpoint | turns on that provider (and model listing) | prompts, canvas data, screenshots, with your key |
 | your Claude Code / Codex (local) | turns on a CLI provider, or when you drive 9design from a Claude Code terminal | prompts, system prompt and tool results over stdin and `localhost` MCP. The CLI then talks to its vendor with your own login |
 | `api.iconify.design` | renders with icon nodes | icon names only |
+| `api.github.com`, `raw.githubusercontent.com` | only when you install or update a skill | the repository path you entered (unauthenticated, or with `GITHUB_TOKEN` if set) |
 | image hosts (e.g. `picsum.photos`) | renders with image nodes or image fills, and `render_html` layout | an HTTPS GET to the URL |
 | `fonts.googleapis.com`, `fonts.gstatic.com` | `render_html` (headless Chrome loads the fonts the HTML uses) | font family names |
 | `storage.googleapis.com` (Chrome for Testing) | only `9design browser install` | a download of Chrome Headless Shell |

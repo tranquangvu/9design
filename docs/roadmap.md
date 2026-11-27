@@ -78,6 +78,12 @@
 - shadcn tokens mapped to Figma's theme variables, so the UI follows Figma's light/dark mode
 - Icon toolbar with tooltips, Select-based session and model pickers, cards and badges for providers, quick suggestions for selections
 
+## Skills from anywhere ✅
+
+- Install Claude Code-format skills from a GitHub repository, folder or `SKILL.md` link (all projects or one project); every SKILL.md in a repo becomes a skill; text kept within a budget, binaries skipped, nothing executed
+- Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
+- `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback

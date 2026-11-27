@@ -32,7 +32,8 @@ Companion (apps/companion, Node)                     one port: WebSocket (plugin
       cli/            claudeCode (`claude -p`) · codex (`codex exec --json`)
       tools.ts        tool specs + validated execution shared by all adapters
       mcp.ts          MCP endpoint, PluginHub (turn tokens, focused file)
-      localTools.ts   render_html, load_skill, remember, write_project_brief
+      localTools.ts   render_html, load_skill, read_skill_file, remember, write_project_brief
+      skills.ts       skill roots, frontmatter, per-project switches, briefing; skillInstall.ts: GitHub install
       html/           HTML → DSL: Tailwind compile, headless Chrome layout, box tree → auto layout
       design/         design system: theme + kit for render_html, variables/text styles payload, style guide, prompt
       assets.ts       Iconify icons, images (SSRF-guarded)
@@ -62,7 +63,8 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
 | `node_info`, `nodes_exist`, `swap_components` | plugin (internal) | Sizes/names of nodes, existence checks, and moving instances to regenerated component sets |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
-| `load_skill` | companion | Load a skill's full instructions |
+| `load_skill` | companion | Load a skill's full instructions, with how it applies in 9design and its file list |
+| `read_skill_file` | companion | Read a text file of a skill (references, examples) |
 | `remember` | companion | Append to user or project memory |
 | `write_project_brief` | companion | Write `PROJECT.md`. Only offered during `/init` |
 
