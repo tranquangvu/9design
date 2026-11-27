@@ -115,6 +115,10 @@ export interface DesignSystem {
 /** What the companion stores per project and reports to the plugin. */
 export interface DesignSystemState {
   system: DesignSystem;
+  /** Component sets created in the file (Button, Badge, …), with their variant options and text property keys. */
+  components?: { name: string; id: string; properties: Record<string, { type: string; options?: string[]; default?: string | boolean }> }[];
+  /** The component library frame on the Design System page. */
+  componentsId?: string;
   /** When variables, text styles and the style guide were last written to the file. */
   appliedAt?: string;
   styleGuideId?: string;

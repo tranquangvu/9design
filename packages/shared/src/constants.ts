@@ -16,3 +16,5 @@ export type Asset =
   | { kind: "error"; message: string };
 export type AssetMap = Record<string, Asset>;
 export const iconAssetKey = (icon: string) => `icon:${icon}`;
+
+export { TAILWIND_SPACING, snapSpacing } from "./spacing";

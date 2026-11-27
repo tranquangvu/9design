@@ -7,7 +7,7 @@ import type { DesignSystem, DesignSystemState } from "./design";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /**
  * Where a model runs.

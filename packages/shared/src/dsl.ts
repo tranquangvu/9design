@@ -118,6 +118,14 @@ const frameProps = {
   blur: z.number().min(0).optional().describe("Layer blur radius"),
   backdropBlur: z.number().min(0).optional().describe("Background blur radius (frosted glass; needs a translucent fill)"),
   clip: z.boolean().optional(),
+  strokeInLayout: z.boolean().optional().describe("Strokes take layout space, like CSS box-sizing: border-box"),
+  component: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe("Turn this frame into a main component with this name. Frames sharing a name in one render become variants of a component set"),
+  variant: z.string().max(200).optional().describe("Variant properties of the component, e.g. 'Variant=Outline, Size=Sm'"),
 };
 
 const textProps = {
@@ -152,6 +160,7 @@ const textProps = {
     .optional()
     .describe("Rich text: style overrides for character ranges [start, end) of text, e.g. a bold word or a colored link"),
   width: Size.optional().describe("'fill' for paragraphs that should wrap, 'hug' for single-line labels"),
+  property: z.string().min(1).max(40).optional().describe("Inside a component: expose this text as a text property with this name (e.g. 'Label')"),
 };
 
 // ---------- node types ----------
@@ -228,6 +237,9 @@ export const DslNode = z.discriminatedUnion("type", [
 ]);
 export type DslNode = z.infer<typeof DslNode>;
 
+/** Component creation only happens in render. */
+const { component: _component, variant: _variant, ...frameUpdateProps } = frameProps;
+
 /** Properties that can be changed on an existing node with the update tool. */
 export const UpdateProps = z
   .object({
@@ -237,7 +249,7 @@ export const UpdateProps = z
     x: z.number(),
     y: z.number(),
     position: base.position,
-    ...frameProps,
+    ...frameUpdateProps,
     text: textProps.text,
     textStyle: textProps.textStyle,
     fontSize: textProps.fontSize,
@@ -322,7 +334,23 @@ export const ApplyDesignSystemInput = z.object({
 export type ApplyDesignSystemInput = z.infer<typeof ApplyDesignSystemInput>;
 
 /** Canvas tools the companion runs itself (never offered to models). */
-export const INTERNAL_TOOL_INPUTS = { apply_design_system: ApplyDesignSystemInput } as const;
+/** Point every instance of the old component sets at the same-named variants of the new ones, then delete the old sets. */
+export const SwapComponentsInput = z.object({
+  from: z.array(z.string()).max(100),
+  to: z.array(z.string()).max(100),
+  removeIds: z.array(z.string()).max(20).default([]).describe("Other nodes to delete afterwards (the old component library frame)"),
+});
+export type SwapComponentsInput = z.infer<typeof SwapComponentsInput>;
+
+/** Which of these node ids still exist (the user may have deleted generated components). */
+export const NodesExistInput = z.object({ ids: z.array(z.string()).max(200) });
+export type NodesExistInput = z.infer<typeof NodesExistInput>;
+
+export const INTERNAL_TOOL_INPUTS = {
+  apply_design_system: ApplyDesignSystemInput,
+  swap_components: SwapComponentsInput,
+  nodes_exist: NodesExistInput,
+} as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 
 /** Tools executed by the plugin on the canvas. */
@@ -337,6 +365,23 @@ export const TOOL_INPUTS = {
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */
 export type CanvasToolName = ToolName | InternalToolName;
+
+/** A component (set) created by a render call. */
+export interface CreatedComponent {
+  name: string;
+  id: string;
+  /** componentPropertyDefinitions: variant options and text property keys ("Label#12:3"). */
+  properties: Record<string, { type: string; options?: string[]; default?: string | boolean }>;
+}
+
+/** Result of a render tool call. */
+export interface RenderResult {
+  rootId: string;
+  /** DSL id → Figma node id */
+  created: Record<string, string>;
+  warnings: string[];
+  components?: CreatedComponent[];
+}
 
 /** Result of a screenshot tool call; the companion turns it into an image block. */
 export interface ScreenshotResult {
