@@ -92,7 +92,7 @@ export function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [busy, setBusy] = useState(false);
-  const [usage, setUsage] = useState<Usage | null>(null);
+  const [usage, setUsage] = useState<(Usage & { costUsd?: number }) | null>(null);
   const [notice, setNotice] = useState("");
   const [toast, setToast] = useState("");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -215,7 +215,7 @@ export function App() {
       case "turn_end":
         setBusy(false);
         toMain({ type: "turn_boundary", end: true });
-        if (msg.usage.inputTokens || msg.usage.outputTokens) setUsage(msg.usage);
+        if (msg.usage.inputTokens || msg.usage.outputTokens) setUsage({ ...msg.usage, ...(msg.costUsd !== undefined ? { costUsd: msg.costUsd } : {}) });
         break;
       case "workspace":
         setWorkspace(msg.workspace);
@@ -314,7 +314,7 @@ export function App() {
   else if (showModels)
     screen = (
       <Panel title="Models" onClose={() => setShowModels(false)}>
-        <ModelsPanel providers={providers} send={send} error={notice} photos={workspace?.photos} />
+        <ModelsPanel providers={providers} send={send} error={notice} photos={workspace?.photos} workspace={workspace} />
       </Panel>
     );
   else if (showDesign)
@@ -412,6 +412,7 @@ export function App() {
           {usage && (
             <div className="text-right text-[11px] text-muted-foreground">
               {usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens} in ({usage.cacheReadTokens} cached) · {usage.outputTokens} out
+              {usage.costUsd !== undefined && ` · ≈ $${usage.costUsd < 0.01 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(2)}`}
             </div>
           )}
         </div>

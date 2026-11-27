@@ -28,7 +28,19 @@ const CLI_HELP: Record<string, { install: string; login: string; plan: string }>
 
 const Code = ({ children }: { children: string }) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>;
 
-export function ModelsPanel({ providers, send, error, photos }: { providers: ProviderInfo[]; send: (msg: ClientMessage) => void; error: string; photos?: Workspace["photos"] }) {
+export function ModelsPanel({
+  providers,
+  send,
+  error,
+  photos,
+  workspace,
+}: {
+  providers: ProviderInfo[];
+  send: (msg: ClientMessage) => void;
+  error: string;
+  photos?: Workspace["photos"];
+  workspace?: Workspace | null;
+}) {
   const [pending, setPending] = useState("");
   useEffect(() => setPending(""), [providers, error, photos]);
   const cli = providers.filter((p) => p.kind === "cli");
@@ -77,6 +89,7 @@ export function ModelsPanel({ providers, send, error, photos }: { providers: Pro
         </div>
         <p className="text-xs text-muted-foreground">Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from the companion to the provider.</p>
       </Section>
+      {workspace && <SpendingSection workspace={workspace} providers={providers} send={send} />}
       {photos && (
         <Section title="Photos">
           <div className="flex flex-col gap-2">
@@ -98,6 +111,56 @@ export function ModelsPanel({ providers, send, error, photos }: { providers: Pro
         </Section>
       )}
     </>
+  );
+}
+
+function SpendingSection({ workspace, providers, send }: { workspace: Workspace; providers: ProviderInfo[]; send: (msg: ClientMessage) => void }) {
+  const { spend, fastModel } = workspace;
+  const [budget, setBudget] = useState(spend.budgetUsd ? String(spend.budgetUsd) : "");
+  const used = spend.budgetUsd ? Math.min(1, spend.usd / spend.budgetUsd) : 0;
+  return (
+    <Section title="Spending and routing">
+      <div className="flex flex-col gap-3 rounded-lg border p-3">
+        <div className="flex items-baseline justify-between text-sm">
+          <span>API spend this month</span>
+          <span className="font-medium">
+            ${spend.usd.toFixed(2)}
+            {spend.budgetUsd ? <span className="text-muted-foreground"> / ${spend.budgetUsd}</span> : null}
+          </span>
+        </div>
+        {spend.budgetUsd ? (
+          <div className="h-1 overflow-hidden rounded-full bg-muted">
+            <div className={cn("h-full rounded-full", used >= 0.8 ? "bg-destructive" : "bg-primary")} style={{ width: `${used * 100}%` }} />
+          </div>
+        ) : null}
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = Number(budget);
+            send({ type: "set_budget", usd: budget.trim() && v > 0 ? v : null });
+          }}
+        >
+          <Input value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="Monthly budget in $ (empty = none)" inputMode="decimal" />
+          <Button type="submit" variant="outline">
+            Save
+          </Button>
+        </form>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm">Model for reviews and routine jobs</span>
+          <div className="flex items-center gap-2">
+            <ModelPicker providers={providers} value={fastModel} onChange={(m) => send({ type: "set_fast_model", model: m })} disabled={false} />
+            {fastModel && (
+              <Button variant="ghost" size="xs" onClick={() => send({ type: "set_fast_model", model: null })}>
+                Same as chat
+              </Button>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">Reviews, states, responsive versions and translations use it; new designs use the model you pick in the chat.</span>
+        </div>
+        <p className="text-xs text-muted-foreground">Estimated from list prices for Claude models on the API. Claude Code and Codex run on your plan; other providers count tokens only.</p>
+      </div>
+    </Section>
   );
 }
 

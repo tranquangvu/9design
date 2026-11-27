@@ -29,6 +29,10 @@ export interface Config {
   port: number;
   /** Review every new design (fresh-context reviewer, then fixes). Default on. */
   autoReview?: boolean;
+  /** Monthly budget for API spend in US dollars (Claude API models); turns stop when it is reached. */
+  budgetUsd?: number;
+  /** Model for reviews and routine jobs. */
+  fastModel?: ModelRef;
   /** Fallback storage for photo service keys (no keychain). */
   photoKeys?: Partial<Record<PhotoProvider, string>>;
   /** Legacy (v0.4), migrated to defaultModel on load. */

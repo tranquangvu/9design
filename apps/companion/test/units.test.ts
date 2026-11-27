@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
 import { createFlow, pagePrompt } from "../src/flow";
 import { analyzeBrand } from "../src/brand";
+import { turnCost } from "../src/spend";
 import { chartHtml, niceScale } from "../src/chart";
 import { diagramHtml, layers } from "../src/diagram";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
@@ -266,5 +267,16 @@ describe("diagrams and charts", () => {
     const line = chartHtml({ type: "area", labels: ["1", "2", "3"], series: [{ name: "Users", values: [10, 30, 20] }], width: 300, height: 150, legend: false, valuePrefix: "$" });
     expect(line).toContain('fill-opacity="0.15"');
     expect(line).toContain(">$30<");
+  });
+});
+
+describe("spend", () => {
+  it("prices Claude API turns from list prices, and nothing else", () => {
+    const usage = { inputTokens: 100_000, outputTokens: 10_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 20_000 };
+    // Opus 5.5: $4 in, $20 out, $0.20 cache reads, $5 cache writes (per million).
+    expect(turnCost({ provider: "anthropic", model: "claude-opus-5-5" }, usage)).toBeCloseTo(0.4 + 0.2 + 0.2 + 0.1, 6);
+    expect(turnCost({ provider: "anthropic", model: "claude-haiku-5-5" }, usage)).toBeCloseTo(0.01 + 0.005 + 0.01 + 0.0025, 6);
+    expect(turnCost({ provider: "claude-code", model: "claude-opus-5-5" }, usage)).toBeUndefined();
+    expect(turnCost({ provider: "openai", model: "gpt-5.5" }, usage)).toBeUndefined();
   });
 });

@@ -116,6 +116,10 @@ export interface Workspace {
   autoReview: boolean;
   /** Which photo services have a key (keys stay in the companion). */
   photos: Record<PhotoProvider, boolean>;
+  /** This month's estimated API spend (Claude API models) and the monthly budget. */
+  spend: { month: string; usd: number; budgetUsd: number | null };
+  /** Model for reviews and routine jobs (states, responsive versions, translations); null = the chat's model. */
+  fastModel: ModelRef | null;
 }
 
 /** Stock photo services the companion searches for <img data-photo> (with the user's own key). */
@@ -247,6 +251,8 @@ export type ClientMessage =
   /** Build the remaining pages of the current session's flow. */
   | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
   | { type: "set_auto_review"; enabled: boolean }
+  | { type: "set_budget"; usd: number | null }
+  | { type: "set_fast_model"; model: ModelRef | null }
   | { type: "set_photo_key"; provider: PhotoProvider; key: string }
   | { type: "remove_photo_key"; provider: PhotoProvider }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
@@ -269,7 +275,7 @@ export type ServerMessage =
    * source: "agent" = the companion's own agent loop, "mcp" = an external agent (e.g. Claude Code).
    */
   | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap; source: ToolSource }
-  | { type: "turn_end"; stopReason: string; usage: Usage; model?: ModelRef }
+  | { type: "turn_end"; stopReason: string; usage: Usage; model?: ModelRef; /** Estimated US dollars (Claude API models only). */ costUsd?: number }
   | { type: "workspace"; workspace: Workspace }
   /** The current session's flow (plan and per-page progress), or null. */
   | { type: "flow"; flow: Flow | null }

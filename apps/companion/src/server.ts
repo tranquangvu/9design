@@ -40,6 +40,7 @@ import { htmlToDsl } from "./html";
 import { dslToHtml } from "./html/fromDsl";
 import { HOME, readOptional, removePhotoKey, resolveKey, resolvePhotoKeys, saveConfig, storePhotoKey, writePrivate, type Config } from "./config";
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
+import { monthSpend, recordSpend, turnCost } from "./spend";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
@@ -312,6 +313,21 @@ export class Connection {
       case "remove_photo_key":
         if (!["unsplash", "pexels"].includes(msg.provider)) return;
         await removePhotoKey(this.config, msg.provider);
+        return this.sendWorkspace();
+      case "set_budget":
+        this.config.budgetUsd = typeof msg.usd === "number" && msg.usd > 0 ? Math.round(msg.usd * 100) / 100 : undefined;
+        await saveConfig(this.config);
+        return this.sendWorkspace();
+      case "set_fast_model":
+        if (msg.model) {
+          try {
+            this.catalog.checkRef(msg.model);
+          } catch (err) {
+            return this.send({ type: "error", message: errorMessage(err) });
+          }
+        }
+        this.config.fastModel = msg.model ?? undefined;
+        await saveConfig(this.config);
         return this.sendWorkspace();
       case "set_auto_review":
         this.config.autoReview = msg.enabled === true;
@@ -627,7 +643,7 @@ export class Connection {
         const skill = (await loadSkills(this.projectId, { includeDisabled: true })).find((s) => s.name === "ux-writing");
         const frames = context.selection.map((n) => `"${n.name}" (id ${n.id})`).join(", ");
         const text = `Translate ${frames} into ${arg}: for each, duplicate it next to the original, translate every text with get_texts and one update call, then check the layout with check_design and a screenshot and fix what breaks. Follow the localization part of the ux-writing skill.${skill ? `\n\n<skill name="ux-writing">\n${await skillBriefing(skill)}\n</skill>` : ""}`;
-        return this.modelTurn(sessionId, trimmed, text, context, DEFAULT_LOCAL_TOOLS, model, false);
+        return this.modelTurn(sessionId, trimmed, text, context, DEFAULT_LOCAL_TOOLS, this.routine(model), false);
       }
       case "/brand": {
         if (!/^https?:\/\//.test(arg)) {
@@ -729,6 +745,14 @@ export class Connection {
       this.send({ type: "error", message: problem });
       return endWith("error");
     }
+    // The monthly budget covers what 9design can price: Claude models on the API.
+    if (this.config.budgetUsd && turnCost(ref, { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }) !== undefined) {
+      const spent = await monthSpend();
+      if (spent.usd >= this.config.budgetUsd) {
+        this.send({ type: "error", message: `This month's budget of $${this.config.budgetUsd} is used up ($${spent.usd.toFixed(2)} spent). Raise it in Models, or use Claude Code on your plan.` });
+        return endWith("budget");
+      }
+    }
 
     let session = sessionId ? await loadSession(this.projectId, sessionId) : null;
     if (!session) session = createSession(this.projectId, displayText);
@@ -763,7 +787,12 @@ export class Connection {
       if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
       else if (result.stopReason === "max_steps") this.send({ type: "error", message: "Stopped after the maximum number of steps." });
       else if (result.stopReason === "max_tokens") this.send({ type: "error", message: "The reply hit the model's output limit." });
-      end = { ...endWith(result.stopReason, result.usage), model: ref };
+      const cost = turnCost(ref, result.usage);
+      end = { ...endWith(result.stopReason, result.usage), model: ref, ...(cost !== undefined ? { costUsd: Math.round(cost * 10000) / 10000 } : {}) };
+      const before = (await monthSpend()).usd;
+      const spent = await recordSpend(cost, result.usage);
+      const budget = this.config.budgetUsd;
+      if (budget && before < budget * 0.8 && spent.usd >= budget * 0.8) this.send({ type: "notice", text: `80% of this month's $${budget} budget used ($${spent.usd.toFixed(2)}).` });
       log(`${ref.provider}/${ref.model} ${result.stopReason}: in ${result.usage.inputTokens}, cached ${result.usage.cacheReadTokens}, out ${result.usage.outputTokens}`);
     } catch (err) {
       this.send({ type: "error", message: errorMessage(err) });
@@ -931,7 +960,9 @@ export class Connection {
         const kind = flow.kind ?? "flow";
         const prompt = kind === "flow" ? pagePrompt(flow, page) : jobPrompt(flow, page, page.sourceId ? await this.nodeHtml(page.sourceId) : undefined);
         const label = { flow: "Page", responsive: "Version", states: "State", directions: "Direction" }[kind];
-        const end = await this.modelTurn(sessionId, `${label} ${index}/${flow.pages.length} · ${page.name}`, prompt, this.context, DEFAULT_LOCAL_TOOLS, model, false);
+        // States and responsive versions follow an existing design: the routine model is enough.
+        const turnModel = kind === "states" || kind === "responsive" ? this.routine(model) : model;
+        const end = await this.modelTurn(sessionId, `${label} ${index}/${flow.pages.length} · ${page.name}`, prompt, this.context, DEFAULT_LOCAL_TOOLS, turnModel, false);
         this.send(end);
         let stopped = this.flowStop || end.stopReason === "aborted" || end.stopReason === "error" || end.stopReason === "busy";
         // Review the page (one fix round) before moving on, so later pages copy a reviewed design language.
@@ -1045,6 +1076,11 @@ export class Connection {
     return { unsplash: !!keys.unsplash, pexels: !!keys.pexels };
   }
 
+  /** The model for reviews and routine jobs: the user's fast model when set. */
+  private routine(model: ModelRef | null): ModelRef | null {
+    return this.config.fastModel ?? model;
+  }
+
   private autoReview(): boolean {
     // Tests turn the default off (NINEDESIGN_AUTO_REVIEW=off) so scripted turns stay predictable.
     return this.config.autoReview ?? process.env.NINEDESIGN_AUTO_REVIEW !== "off";
@@ -1098,7 +1134,7 @@ export class Connection {
         this.reviewTurnActive = true;
         let end: TurnEnd;
         try {
-          end = await this.modelTurn(sessionId, `Design review · round ${review.round}`, reviewPrompt(review, targets, request, rubric), this.context, REVIEW_LOCAL_TOOLS, model, false, {
+          end = await this.modelTurn(sessionId, `Design review · round ${review.round}`, reviewPrompt(review, targets, request, rubric), this.context, REVIEW_LOCAL_TOOLS, this.routine(model), false, {
             ephemeral: true,
             canvasTools: REVIEW_CANVAS_TOOLS,
             label: "Reviewer",
@@ -1279,6 +1315,8 @@ export class Connection {
       paths: { home: HOME, project: projectDir(this.projectId) },
       designSystem,
       autoReview: this.autoReview(),
+      spend: { ...(await monthSpend()), budgetUsd: this.config.budgetUsd ?? null },
+      fastModel: this.config.fastModel ?? null,
       photos: await this.photoStatus(),
     };
     this.send({ type: "workspace", workspace });
