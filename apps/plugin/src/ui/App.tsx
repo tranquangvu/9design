@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -11,6 +11,7 @@ import {
   type ProviderInfo,
   type ServerMessage,
   type SessionSummary,
+  type SkillSummary,
   type ToolName,
   type Usage,
   type Workspace,
@@ -29,6 +30,7 @@ import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
 import { Panel } from "./Panel";
 import { ProjectPanel } from "./ProjectPanel";
 import { Pairing, WaitingForCompanion } from "./Setup";
+import { SkillsPanel } from "./Skills";
 
 type ChatItem =
   | { kind: "user"; text: string }
@@ -79,6 +81,7 @@ export function App() {
   const [showProject, setShowProject] = useState(false);
   const [showModels, setShowModels] = useState(false);
   const [showDesign, setShowDesign] = useState(false);
+  const [showSkills, setShowSkills] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
   const lastMcpCall = useRef(0);
 
@@ -197,7 +200,7 @@ export function App() {
         setToast(msg.text);
         break;
       case "error":
-        if (needsSetup || showModels || showDesign) setNotice(msg.message);
+        if (needsSetup || showModels || showDesign || showSkills) setNotice(msg.message);
         else push({ kind: "error", text: msg.message });
         break;
     }
@@ -285,6 +288,18 @@ export function App() {
         }}
       />
     );
+  else if (showSkills)
+    screen = (
+      <SkillsPanel
+        workspace={workspace}
+        send={send}
+        error={notice}
+        onClose={() => {
+          setShowSkills(false);
+          setNotice("");
+        }}
+      />
+    );
   else if (showProject)
     screen = <ProjectPanel workspace={workspace} send={send} onClose={() => setShowProject(false)} terminalCommand={mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null} />;
   else
@@ -323,7 +338,10 @@ export function App() {
           <IconButton label="Design system: style, colors, fonts and tokens" onClick={() => setShowDesign(true)}>
             <PaletteIcon />
           </IconButton>
-          <IconButton label="Project: brief, memory and skills" onClick={() => setShowProject(true)}>
+          <IconButton label="Skills: design guides the agent follows; add your own from GitHub" onClick={() => setShowSkills(true)}>
+            <WandSparklesIcon />
+          </IconButton>
+          <IconButton label="Project: brief, instructions and memory" onClick={() => setShowProject(true)}>
             <FolderIcon />
           </IconButton>
         </header>
@@ -358,6 +376,7 @@ export function App() {
         </div>
 
         <Composer
+          skills={workspace?.skills ?? []}
           busy={busy}
           context={context}
           onSend={sendPrompt}
@@ -431,7 +450,21 @@ function describeTool(name: string, input: unknown): string {
   return "";
 }
 
-function Composer({ busy, context, onSend, onStop, picker }: { busy: boolean; context: PromptContext; onSend: (text: string) => void; onStop: () => void; picker: ReactNode }) {
+function Composer({
+  skills,
+  busy,
+  context,
+  onSend,
+  onStop,
+  picker,
+}: {
+  skills: SkillSummary[];
+  busy: boolean;
+  context: PromptContext;
+  onSend: (text: string) => void;
+  onStop: () => void;
+  picker: ReactNode;
+}) {
   const [text, setText] = useState("");
   const submit = () => {
     if (busy || !text.trim()) return;
@@ -439,7 +472,9 @@ function Composer({ busy, context, onSend, onStop, picker }: { busy: boolean; co
     setText("");
   };
   const sel = context.selection;
-  const suggestions = text.startsWith("/") && !text.includes(" ") ? COMMANDS.filter((c) => c.name.startsWith(text.toLowerCase())) : [];
+  // Slash suggestions: commands, then skills (/<name> applies a skill to this prompt).
+  const all = [...COMMANDS, ...skills.map((s) => ({ name: `/${s.name}`, help: `Skill · ${s.description}` }))];
+  const suggestions = text.startsWith("/") && !text.includes(" ") ? all.filter((c) => c.name.startsWith(text.toLowerCase())).slice(0, 8) : [];
   return (
     <footer className="flex shrink-0 flex-col gap-2 border-t p-2">
       {suggestions.length > 0 && (
@@ -448,10 +483,10 @@ function Composer({ busy, context, onSend, onStop, picker }: { busy: boolean; co
             <button
               key={c.name}
               className="flex items-baseline gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
-              onClick={() => setText(c.name === "/remember" ? "/remember " : c.name)}
+              onClick={() => setText(c.name === "/remember" || c.help.startsWith("Skill") ? `${c.name} ` : c.name)}
             >
-              <span className="font-medium">{c.name}</span>
-              <span className="text-xs text-muted-foreground">{c.help}</span>
+              <span className="shrink-0 font-medium">{c.name}</span>
+              <span className="truncate text-xs text-muted-foreground">{c.help}</span>
             </button>
           ))}
         </div>

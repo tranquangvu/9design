@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { XIcon } from "lucide-react";
 import type { ClientMessage, MemoryScope, Workspace } from "@9design/shared";
-import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Textarea } from "./components/ui/textarea";
 import { Panel, Section } from "./Panel";
@@ -37,22 +36,6 @@ export function ProjectPanel({
       />
       <MemoryList title="Project memory" scope="project" items={workspace.memory.project} send={send} />
       <MemoryList title="My memory" scope="user" items={workspace.memory.user} send={send} />
-      <Section title="Skills">
-        <div className="flex flex-col divide-y rounded-lg border">
-          {workspace.skills.map((s) => (
-            <div key={s.name} className="flex flex-col gap-1 p-3">
-              <div className="flex items-center gap-2">
-                <span className="font-medium">{s.name}</span>
-                <Badge variant="secondary">{s.source}</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground">{s.description}</p>
-            </div>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Add your own as <code className="font-mono">skills/&lt;name&gt;/SKILL.md</code> in {workspace.paths.home} (all projects) or {workspace.paths.project} (this project).
-        </p>
-      </Section>
       <Section title="Drive from a Claude Code terminal" description="Optional: register 9design in your Claude Code once, then ask it to design in this file from any terminal. Run:">
         {terminalCommand}
       </Section>
