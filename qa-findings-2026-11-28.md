@@ -125,7 +125,18 @@ Priority: B10 (check_design dead once a design system exists) → B9 → B2 → 
 | B3 | Chat renders fenced code, tables, **bold** and `code` (`ui/markdown.ts`, React elements only) | ✅ `apps/plugin/test/markdown.test.ts` |
 | B6 | Companion removes `run/` once it owns the port | ✅ server e2e test |
 
-Not fixed: B12, U1–U8, the blank band under the Button row in the component sheet (B7 note).
+Second round:
+
+| Item | Fix | Verified |
+|---|---|---|
+| B12 | Selftest falls back to the current page when `createPage` hits the plan's page limit and removes only its own "Selftest…" frames (`selftest_cleanup.nodeIds`) | ✅ in Figma (3-page Starter file): 16 passed, 0 failed, 1 skipped; no Selftest frames left; unit test |
+| U8 | Multi-line notices (the /selftest report) are kept in the chat; one-line notices stay toasts | ✅ in Figma |
+| U7 | Sending a new prompt marks the previous review card "Earlier review" and folds it | build only |
+| U4 | Without a photo key the reviewer is told photos are placeholders: judge size/crop/placement, not subject | ✅ `review.test.ts` |
+| U3 | After render/update/duplicate the viewport scrolls to the touched top-level frame (at most every 2.5s; stops for the turn once the user moves the view; never switches pages) | build only |
+| U2 | The Plugin API cannot set the prototype device; after the first device screen per project the companion shows "Prototype → Device → iPhone 16" | build only |
+
+Not done: U1 (live preview while the model writes), U5 (page per job, needs a product decision), U6 (text-only `/responsive sync`), the blank band under the Button row in the component sheet.
 
 ## Notes
 - "New Design file" from the Recents page created the file in "Team project", not Drafts (Figma's default team). Not a 9design bug.

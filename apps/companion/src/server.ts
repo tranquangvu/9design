@@ -1359,6 +1359,7 @@ export class Connection {
     }
     if (!targets.length) return null;
     const rubric = (await loadSkills(this.projectId, { includeDisabled: true })).find((s) => s.name === "design-review")?.body ?? "";
+    const placeholderPhotos = !Object.keys(await this.photoKeys()).length;
     const review = newReview(targets, maxFixes + 1);
     this.review = review;
     this.reviewRunning = true;
@@ -1371,7 +1372,7 @@ export class Connection {
         this.reviewTurnActive = true;
         let end: TurnEnd;
         try {
-          end = await this.modelTurn(sessionId, `Design review · round ${review.round}`, reviewPrompt(review, targets, request, rubric), this.context, REVIEW_LOCAL_TOOLS, this.routine(model), false, {
+          end = await this.modelTurn(sessionId, `Design review · round ${review.round}`, reviewPrompt(review, targets, request, rubric, { placeholderPhotos }), this.context, REVIEW_LOCAL_TOOLS, this.routine(model), false, {
             ephemeral: true,
             canvasTools: REVIEW_CANVAS_TOOLS,
             label: "Reviewer",

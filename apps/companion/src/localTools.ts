@@ -20,8 +20,10 @@ import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
 import { loadSkills, readSkillFile, skillBriefing } from "./skills";
 
-/** Tools that run inside the companion (filesystem), not on the Figma canvas. */
+/** Projects that were told how to set the prototype device (once per companion run). */
+const deviceTipShown = new Set<string>();
 
+/** Tools that run inside the companion (filesystem), not on the Figma canvas. */
 export interface LocalToolContext {
   projectId: string;
   /** Show a short notice in the plugin. */
@@ -203,6 +205,11 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(pageName ? { page: pageName } : {}),
   })) as RenderResult;
   if (page) ctx.flow?.rendered(page.id, rendered.rootId);
+  // Plugins cannot set the prototype device, so Present shows a bare frame until the user picks one.
+  if (device && !deviceTipShown.has(ctx.projectId)) {
+    deviceTipShown.add(ctx.projectId);
+    ctx.notify(`To present it on a phone: Prototype → Device → ${device.label}.`);
+  }
   reportUse(found.photos, keys);
   const ids = Object.fromEntries(
     Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),

@@ -85,7 +85,7 @@ const issueLine = (i: ReviewIssue, n: number) =>
   `${n}. [${i.severity}${i.criterion ? ` · ${i.criterion}` : ""}] ${i.problem}${i.nodeId ? ` (layer ${i.nodeId})` : ""} → ${i.fix}`;
 
 /** The reviewer's prompt: what to review, the rubric, and in later rounds the issues to give verdicts on. */
-export function reviewPrompt(review: Review, targets: ReviewTarget[], request: string, rubric: string): string {
+export function reviewPrompt(review: Review, targets: ReviewTarget[], request: string, rubric: string, opts: { placeholderPhotos?: boolean } = {}): string {
   const what = targets.map((t) => `- "${t.name}" (id ${t.id}, ${t.width}×${t.height}px)`).join("\n");
   const previous = openIssues(review);
   const verdict = review.round > 1 && previous.length;
@@ -94,7 +94,7 @@ ${what}
 
 The user asked for: "${request.slice(0, 600)}"
 Check that the design covers what they asked for.
-
+${opts.placeholderPhotos ? "\nThe photos are random placeholders (no photo service is set up), so their subjects cannot match the content. Judge photo slots by size, crop, placement and contrast with text, not by what they show, and do not file issues about a photo's subject.\n" : ""}
 ${verdict ? `This is a verdict pass (round ${review.round}). The designer changed the canvas to fix these issues from the last round:
 ${previous.map((i, k) => issueLine(i, k + 1)).join("\n")}
 Give a verdict for each by its number in \`verdicts\`, judged only by fresh screenshots and check_design. Report only regressions the fixes introduced as new issues (at most 3).

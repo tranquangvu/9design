@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleDotIcon, Loader2Icon, ScanEyeIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import type { Review, ReviewIssue } from "@9design/shared";
 import { Badge } from "./components/ui/badge";
@@ -13,8 +13,12 @@ const SEVERITY_CLASS: Record<ReviewIssue["severity"], string> = {
 };
 
 /** The running or last design review: score per round, issues with their status, click an issue to select its layer. */
-export function ReviewCard({ review, onShow, onDismiss }: { review: Review; onShow: (nodeId: string) => void; onDismiss: () => void }) {
+export function ReviewCard({ review, stale, onShow, onDismiss }: { review: Review; stale?: boolean; onShow: (nodeId: string) => void; onDismiss: () => void }) {
   const [open, setOpen] = useState(true);
+  // A later turn may have changed the canvas: the card no longer describes it, so fold it away.
+  useEffect(() => {
+    if (stale) setOpen(false);
+  }, [stale]);
   const running = review.status === "reviewing" || review.status === "fixing";
   const last = review.history[review.history.length - 1];
   const first = review.history[0];
@@ -24,7 +28,7 @@ export function ReviewCard({ review, onShow, onDismiss }: { review: Review; onSh
       <div className="flex items-center gap-2">
         <ScanEyeIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {running ? (review.status === "reviewing" ? `Reviewing · round ${review.round}` : `Fixing · round ${review.round}`) : "Design review"}
+          {running ? (review.status === "reviewing" ? `Reviewing · round ${review.round}` : `Fixing · round ${review.round}`) : stale ? "Earlier review" : "Design review"}
         </span>
         {last && (
           <Badge variant={review.disposition === "ship" ? "success" : "secondary"}>

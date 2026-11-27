@@ -66,6 +66,49 @@ function watchPage() {
 }
 watchPage();
 
+// ---------- the viewport follows the work ----------
+// After a tool draws or edits, bring its frame into view, unless the user has moved the view
+// during this turn (then they are looking at something else) or it is on another page.
+const FOLLOW_EVERY_MS = 2500;
+let follow = true;
+let lastFollow = 0;
+let leftView: { x: number; y: number; zoom: number } | null = null;
+const viewNow = () => ({ x: figma.viewport.center.x, y: figma.viewport.center.y, zoom: figma.viewport.zoom });
+const sameView = (a: { x: number; y: number; zoom: number }, b: { x: number; y: number; zoom: number }) =>
+  Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.zoom - b.zoom) < 0.001;
+
+function touchedIds(name: string, input: unknown, result: unknown): string[] {
+  const r = (result ?? {}) as { rootId?: string; id?: string };
+  if (name === "render" && r.rootId) return [r.rootId];
+  if (name === "duplicate" && r.id) return [r.id];
+  if (name === "update") return (((input ?? {}) as { changes?: { id: string }[] }).changes ?? []).map((c) => c.id);
+  return [];
+}
+
+async function followWork(ids: string[]) {
+  if (!follow || !ids.length || Date.now() - lastFollow < FOLLOW_EVERY_MS) return;
+  if (leftView && !sameView(leftView, viewNow())) {
+    follow = false; // the user moved the view
+    return;
+  }
+  const tops = new Set<SceneNode>();
+  for (const id of ids.slice(0, 20)) {
+    let n = (await figma.getNodeByIdAsync(id)) as BaseNode | null;
+    if (!n || n.type === "DOCUMENT" || n.type === "PAGE" || ("removed" in n && n.removed)) continue;
+    while (n.parent && n.parent.type !== "PAGE" && n.parent.type !== "SECTION") n = n.parent;
+    if (n.parent?.id === figma.currentPage.id || n.parent?.type === "SECTION") tops.add(n as SceneNode);
+  }
+  const shown = [...tops].filter((t) => {
+    let p: BaseNode | null = t;
+    while (p && p.type !== "PAGE") p = p.parent;
+    return p?.id === figma.currentPage.id;
+  });
+  if (!shown.length) return;
+  figma.viewport.scrollAndZoomIntoView(shown);
+  lastFollow = Date.now();
+  leftView = viewNow();
+}
+
 figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
     case "ready": {
@@ -79,7 +122,12 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     case "turn_boundary":
       figma.commitUndo();
       if (msg.end) setUndo(turnChanged);
-      else setUndo(false);
+      else {
+        setUndo(false);
+        follow = true;
+        leftView = null;
+        lastFollow = 0;
+      }
       turnChanged = false;
       break;
     case "undo_turn":
@@ -108,6 +156,7 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       try {
         const result = await runTool(msg.name, msg.input, msg.assets ?? {});
         post({ type: "tool_done", callId: msg.callId, ok: true, result });
+        await followWork(touchedIds(msg.name, msg.input, result)).catch(() => undefined);
       } catch (err) {
         post({ type: "tool_done", callId: msg.callId, ok: false, error: err instanceof Error ? err.message : String(err) });
       } finally {

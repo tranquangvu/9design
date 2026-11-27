@@ -338,6 +338,32 @@ describe("selftest", () => {
     expect(failing.every((f) => f.startsWith("render_html") || f.startsWith("prototype"))).toBe(true);
     expect(selftestReport(results)).toMatch(/^Self-test: \d+ passed/);
   });
+
+  it("draws on the current page when the file is at its plan's page limit", async () => {
+    const renders: any[] = [];
+    let cleanup: any;
+    let n = 0;
+    const call = async (name: string, input: any): Promise<any> => {
+      if (name === "render") {
+        if (input.page) throw new Error("in createPage: The Starter plan only comes with 3 pages. Upgrade to Professional for unlimited pages");
+        renders.push(input);
+        return { rootId: `1:${++n}`, created: {}, warnings: [], components: input.nodes.some((x: any) => x.component) ? [{ name: "Selftest Chip", id: "9:9" }] : [] };
+      }
+      if (name === "selftest_cleanup") cleanup = input;
+      if (name === "inspect_node") return { size: [390, 300], layoutMode: "VERTICAL", parent: { type: "PAGE", name: "Page 1" }, annotations: 1, reactions: [] };
+      if (name === "get_selection") return { nodes: [{ id: "t1", type: "text", text: "Self-test ✓" }, { id: "im", type: "image" }] };
+      if (name === "check_design") return { findings: [{ rule: "low-contrast" }, { rule: "text-overflow" }] };
+      if (name === "duplicate") return { id: "2:1" };
+      return {};
+    };
+    const ctx = { projectId: "selftest-limit", notify() {}, workspaceChanged() {}, callTool: call } as any;
+    const results = await runSelfTest(call as any, ctx, "Page 1", false);
+    expect(results[0]).toMatchObject({ status: "pass", detail: expect.stringContaining("page limit") });
+    expect(renders.length).toBeGreaterThan(3);
+    expect(renders.every((r) => !("page" in r))).toBe(true);
+    // Cleanup (when nothing failed) removes only what the self-test made, never a page.
+    if (cleanup) expect(cleanup.nodeIds).toEqual(expect.arrayContaining(["1:1", "2:1"]));
+  });
 });
 
 describe("designer edits", () => {

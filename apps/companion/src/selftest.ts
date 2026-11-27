@@ -33,25 +33,35 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   const expect = (ok: unknown, message: string) => {
     if (!ok) throw new Error(message);
   };
-  const page = SELFTEST_PAGE;
+  // A scratch page when the file allows one; Figma's Starter plan caps a file at 3 pages, and then
+  // the frames go on the current page and only they are removed afterwards.
+  let page: string | undefined = SELFTEST_PAGE;
+  const at = () => (page ? { page } : {});
+  const created: string[] = [];
+  const made = <T extends string>(id: T): T => (id && created.push(id), id);
   let a = "", b = "", broken = "", setId = "";
 
   await check("render (DSL): auto layout, text, icon, page", async () => {
-    const r = (await call("render", {
-      page,
-      nodes: [
-        { id: "a", type: "frame", name: "Selftest A", width: 390, height: 300, layout: "vertical", padding: 24, gap: 12, fill: "#FFFFFF" },
-        { id: "t", parent: "a", type: "text", name: "Title", text: "Self-test", fontSize: 24, fontWeight: 700, color: "#111111" },
-        { id: "i", parent: "a", type: "icon", name: "Icon", icon: "lucide:check", width: 24, height: 24, color: "#16A34A" },
-        { id: "btn", parent: "a", type: "frame", name: "Button", layout: "horizontal", padding: [10, 16, 10, 16], fill: "#111111", radius: 8 },
-        { id: "bt", parent: "btn", type: "text", text: "Continue", fontSize: 14, color: "#FFFFFF" },
-      ],
-    })) as Any;
-    a = r.rootId;
+    const nodes = [
+      { id: "a", type: "frame", name: "Selftest A", width: 390, height: 300, layout: "vertical", padding: 24, gap: 12, fill: "#FFFFFF" },
+      { id: "t", parent: "a", type: "text", name: "Title", text: "Self-test", fontSize: 24, fontWeight: 700, color: "#111111" },
+      { id: "i", parent: "a", type: "icon", name: "Icon", icon: "lucide:check", width: 24, height: 24, color: "#16A34A" },
+      { id: "btn", parent: "a", type: "frame", name: "Button", layout: "horizontal", padding: [10, 16, 10, 16], fill: "#111111", radius: 8 },
+      { id: "bt", parent: "btn", type: "text", text: "Continue", fontSize: 14, color: "#FFFFFF" },
+    ];
+    let r: Any;
+    try {
+      r = (await call("render", { ...at(), nodes })) as Any;
+    } catch (err) {
+      if (!/only comes with \d+ pages|upgrade/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      page = undefined;
+      r = (await call("render", { nodes })) as Any;
+    }
+    a = made(r.rootId);
     const info = (await call("inspect_node", { id: a })) as Any;
     expect(info.layoutMode === "VERTICAL", `layoutMode is ${info.layoutMode}`);
     expect(info.parent?.type === "PAGE", "not on a page");
-    return `frame ${info.size.join("×")} on "${info.parent.name}"`;
+    return `frame ${info.size.join("×")} on "${info.parent.name}"${page ? "" : " (no scratch page: the file is at its page limit)"}`;
   });
 
   await check("render_html: Tailwind layout and kit markup", async () => {
@@ -60,12 +70,12 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
         html: `<div class="flex w-[390px] flex-col gap-4 bg-white p-6"><h1 class="text-2xl font-bold">Second screen</h1><p class="text-sm text-neutral-500">Built from HTML.</p><button class="ds-btn">Back</button></div>`,
         width: 390,
         name: "Selftest B",
-        page,
+        ...at(),
         ...(a ? { besideId: a } : {}),
       } as never,
       ctx,
     )) as Any;
-    b = r.rootId;
+    b = made(r.rootId);
     expect(r.layers >= 4, `only ${r.layers} layers`);
     return `${r.layers} layers${r.warnings?.length ? `, warnings: ${r.warnings.slice(0, 2).join("; ")}` : ""}`;
   });
@@ -88,7 +98,7 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
 
   await check("check_design finds planted problems", async () => {
     const r = (await call("render", {
-      page,
+      ...at(),
       beside: { id: a || b, side: "below" },
       nodes: [
         { id: "x", type: "frame", name: "Selftest broken", width: 300, height: 120, layout: "none", fill: "#FFFFFF", clip: true },
@@ -96,7 +106,7 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
         { id: "of", parent: "x", type: "text", name: "Overflow", text: "This line is far too long for its clipped frame and runs out", fontSize: 14, color: "#111111", x: 16, y: 60, width: 600 },
       ],
     })) as Any;
-    broken = r.rootId;
+    broken = made(r.rootId);
     const c = (await call("check_design", { nodeId: broken })) as Any;
     const rules = new Set(c.findings.map((f: Any) => f.rule));
     expect(rules.has("low-contrast"), `low-contrast not found (got ${[...rules].join(", ") || "nothing"})`);
@@ -107,6 +117,7 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   await check("duplicate (+ Dark mode when there is a design system)", async () => {
     const d = (await call("duplicate", { nodeId: a, name: "Selftest A copy", ...(hasDesignSystem ? { mode: "Dark" } : {}), side: "right" })) as Any;
     expect(d.id && d.id !== a, "no copy");
+    made(d.id);
     return `copy ${d.id}${hasDesignSystem ? " in Dark" : ""}${d.warnings?.length ? ` (${d.warnings.join("; ")})` : ""}`;
   });
 
@@ -144,7 +155,7 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
 
   await check("components: variants + interactive states (wire_states)", async () => {
     const r = (await call("render", {
-      page,
+      ...at(),
       beside: { id: b || a, side: "right" },
       nodes: [
         { id: "s", type: "frame", name: "Selftest components", layout: "horizontal", gap: 16, padding: 24, fill: "#FFFFFF" },
@@ -154,6 +165,7 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
         { id: "ht", parent: "h", type: "text", text: "Chip", fontSize: 13, color: "#111111" },
       ],
     })) as Any;
+    made(r.rootId);
     setId = r.components?.find((c: Any) => c.name === "Selftest Chip")?.id ?? "";
     expect(setId, `no component set (components: ${JSON.stringify(r.components ?? [])})`);
     const w = (await call("wire_states", { setIds: [setId] })) as Any;
@@ -165,13 +177,14 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   await check("check_design on a frame with instances", async () => {
     expect(setId, "needs the component set");
     const r = (await call("render", {
-      page,
+      ...at(),
       beside: { id: setId, side: "below" },
       nodes: [
         { id: "w", type: "frame", name: "Selftest instances", width: 390, layout: "vertical", padding: 24, gap: 12, fill: "#FFFFFF" },
         { id: "ci", parent: "w", type: "instance", componentId: setId },
       ],
     })) as Any;
+    made(r.rootId);
     const c = (await call("check_design", { nodeId: r.rootId })) as Any;
     expect(Array.isArray(c.findings), "no findings list");
     return `${c.findings.length} findings`;
@@ -197,13 +210,14 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
 
   await check("layer image (figma://node) and flow links", async () => {
     const r = (await call("render", {
-      page,
+      ...at(),
       beside: { id: broken || a, side: "right" },
       nodes: [
         { id: "f", type: "frame", name: "Selftest image of A", layout: "vertical", padding: 16, fill: "#FFFFFF" },
         { id: "im", parent: "f", type: "image", url: `figma://node/${a}`, width: 195, height: 150, fit: "fit" },
       ],
     })) as Any;
+    made(r.rootId);
     const img = (await call("get_selection", { ids: [r.rootId] })) as Any;
     expect(img.nodes.some((n: Any) => n.type === "image" || (Array.isArray(n.fill) && n.fill.some((f: Any) => f.type === "image"))), "no image fill");
     const l = (await call("link_flow", { name: "Self-test flow", pages: [{ id: "a", frameId: a }, { id: "b", frameId: b }], startFrameId: a })) as Any;
@@ -222,12 +236,12 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   const failed = results.some((r) => r.status === "fail");
   if (!failed) {
     await check("cleanup", async () => {
-      await call("selftest_cleanup", { pageName: page, returnToPage });
-      return "scratch page removed";
+      await call("selftest_cleanup", { pageName: SELFTEST_PAGE, returnToPage, ...(page ? {} : { nodeIds: created }) });
+      return page ? "scratch page removed" : `${created.length} self-test frames removed from this page`;
     });
   } else {
-    await call("selftest_cleanup", { pageName: "9design · Self-test (keep)", returnToPage }).catch(() => undefined);
-    results.push({ name: "cleanup", status: "skip", detail: `kept the "${page}" page to inspect the failures` });
+    if (page) await call("selftest_cleanup", { pageName: "9design · Self-test (keep)", returnToPage }).catch(() => undefined);
+    results.push({ name: "cleanup", status: "skip", detail: page ? `kept the "${page}" page to inspect the failures` : "kept the Selftest frames on this page to inspect the failures" });
   }
   return results;
 }

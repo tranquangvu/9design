@@ -24,3 +24,11 @@ describe("review numbering", () => {
     expect(review.issues.find((i) => i.problem === "second")?.status).toBe("open");
   });
 });
+
+describe("review prompt", () => {
+  it("tells the reviewer when photos are placeholders", () => {
+    const review = newReview([target], 3);
+    expect(reviewPrompt(review, [target], "a landing page", "rubric", { placeholderPhotos: true })).toMatch(/random placeholders/);
+    expect(reviewPrompt(review, [target], "a landing page", "rubric")).not.toMatch(/placeholders/);
+  });
+});

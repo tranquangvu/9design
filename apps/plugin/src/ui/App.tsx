@@ -109,6 +109,8 @@ export function App() {
   const [mcpUrl, setMcpUrl] = useState("");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  /** The review card belongs to an earlier turn than the one now running or last run. */
+  const [reviewStale, setReviewStale] = useState(false);
   const [undoAvailable, setUndoAvailable] = useState(false);
   const [update, setUpdate] = useState("");
   const lastMcpCall = useRef(0);
@@ -230,6 +232,7 @@ export function App() {
         break;
       case "review":
         setReview(msg.review);
+        setReviewStale(false);
         break;
       case "flow": {
         // Announce each page as its build starts.
@@ -240,7 +243,9 @@ export function App() {
         break;
       }
       case "notice":
-        setToast(msg.text);
+        // Reports (several lines, e.g. /selftest) stay in the chat; a 4s toast is too short to read them.
+        if (msg.text.includes("\n")) push({ kind: "info", text: msg.text });
+        else setToast(msg.text);
         break;
       case "error":
         if (needsSetup || showModels || showDesign || showSkills) setNotice(msg.message);
@@ -306,6 +311,7 @@ export function App() {
     push({ kind: "user", text: attachments.length ? `${text}\n📎 ${attachments.length} image${attachments.length > 1 ? "s" : ""}` : text });
     setBusy(true);
     setUsage(null);
+    setReviewStale(!!review);
     send({ type: "prompt", sessionId: session?.id ?? null, text, context, model, ...(attachments.length ? { attachments } : {}) });
   }
 
@@ -462,7 +468,7 @@ export function App() {
           </div>
         )}
         {review && (
-          <ReviewCard review={review} onShow={(id) => toMain({ type: "show_node", id })} onDismiss={() => setReview(null)} />
+          <ReviewCard review={review} stale={reviewStale} onShow={(id) => toMain({ type: "show_node", id })} onDismiss={() => setReview(null)} />
         )}
         <Composer
           skills={workspace?.skills ?? []}

@@ -56,7 +56,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `tool_call` | `callId`, `name`, `input` (validated), `assets?` (downloaded icons/images), `source` (`agent` \| `mcp`) |
 | `turn_end` | `stopReason`, `usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`, `model?` |
 | `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths }` |
-| `notice` | `text`: short user-visible notification (memory saved, brief written) |
+| `notice` | `text`: user-visible notification (memory saved, brief written). One line: a toast; several lines (a report such as `/selftest`): kept in the chat |
 | `error` | `message` |
 
 `ProviderInfo` = `{ id, label, kind: "api" | "cli", ready, status, models: {id, label, note?}[], defaultModel, customModels, baseUrl?, cli?: { installed, version?, loggedIn, authMethod?, plan?, error? } }`. CLI status never includes account details.

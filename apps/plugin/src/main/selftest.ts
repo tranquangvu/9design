@@ -22,11 +22,20 @@ export async function inspectNode(id: string) {
   return out;
 }
 
-export async function selftestCleanup({ pageName, returnToPage }: { pageName: string; returnToPage?: string }) {
+export async function selftestCleanup({ pageName, returnToPage, nodeIds }: { pageName: string; returnToPage?: string; nodeIds?: string[] }) {
   if (!pageName.startsWith("9design · Self-test")) throw new Error("Only self-test pages can be removed.");
+  // Without a scratch page (plan page limit) the self-test drew on the current page: remove only its own frames.
+  let nodes = 0;
+  for (const id of nodeIds ?? []) {
+    const node = await figma.getNodeByIdAsync(id);
+    if (node && node.type !== "PAGE" && node.type !== "DOCUMENT" && node.name.startsWith("Selftest") && !node.removed) {
+      node.remove();
+      nodes++;
+    }
+  }
   const back = returnToPage ? figma.root.children.find((p) => p.name === returnToPage) : null;
   if (back) await figma.setCurrentPageAsync(back);
   const page = figma.root.children.find((p) => p.name === pageName);
   if (page && page !== figma.currentPage) page.remove();
-  return { removed: !!page };
+  return { removed: !!page, nodes };
 }

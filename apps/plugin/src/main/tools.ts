@@ -99,7 +99,7 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
     case "inspect_node":
       return inspectNode((input as { id: string }).id);
     case "selftest_cleanup":
-      return selftestCleanup(input as { pageName: string; returnToPage?: string });
+      return selftestCleanup(input as { pageName: string; returnToPage?: string; nodeIds?: string[] });
     case "node_info": {
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return {

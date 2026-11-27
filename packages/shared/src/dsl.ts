@@ -591,7 +591,7 @@ export const INTERNAL_TOOL_INPUTS = {
   /** Self-test: what Figma stored on a node (reactions, annotations, bound variables, fills). */
   inspect_node: z.object({ id: z.string() }),
   /** Self-test: go back to the page the user was on and remove the scratch page (only pages named "9design · Self-test…"). */
-  selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional() }),
+  selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional(), nodeIds: z.array(z.string()).max(50).optional() }),
   /** The team kit stored in the file (shared plugin data on the document). */
   kit_read: z.object({}),
   /** Usability tests: the interactive elements of frames and where they lead. */
