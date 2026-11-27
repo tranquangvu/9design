@@ -72,7 +72,7 @@ import {
 } from "./sessions";
 import { handleMcpRequest, PluginHub } from "./mcp";
 import { installSkills, removeSkill } from "./skillInstall";
-import { loadSkills, setSkillEnabled, skillBriefing } from "./skills";
+import { autoSkillBlock, loadSkills, setSkillEnabled, skillBriefing } from "./skills";
 import { toolSpecs } from "./tools";
 
 const AUTH_TIMEOUT_MS = 10_000;
@@ -904,9 +904,11 @@ export class Connection {
     const edits = opts.ephemeral || !tracking ? "" : await this.designerEdits(session);
     // Selected versions of a responsive design: their shared source, so edits reach every width.
     const responsive = selection ? await this.responsiveNotes(context.selection.map((n) => n.id)) : "";
+    // Website pages that sell get the landing-page skill whether or not the model would load it.
+    const skill = opts.ephemeral ? "" : await autoSkillBlock(this.projectId, displayText);
     const userText = opts.ephemeral
       ? formatUserMessage(modelText, context)
-      : [threadRecap(session, thread), edits, responsive, formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
+      : [threadRecap(session, thread), edits, responsive, skill, formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
     const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
     session.log.push({ role: "user", text: displayText });
 

@@ -192,3 +192,27 @@ How to apply it in 9design: you design on a Figma canvas with render_html (HTML 
 
 ${skill.body}${list}`;
 }
+
+// ---------- skills applied by the kind of request ----------
+
+/** Website pages that sell or present something; app screens are left to mobile-app and friends. */
+const MARKETING_PAGE =
+  /\b(landing|home ?page|marketing (page|site)|web ?site|product page|pricing page|about (us )?page|company (site|page)|launch page|waitlist|coming soon|storefront|one-pager|microsite)\b|trang chủ|trang giới thiệu|trang marketing|trang bán hàng|trang sản phẩm|trang bảng giá/i;
+const APP_SCREEN = /\b(iphone|android|ios app|mobile app|app screen|tablet app|watch app)\b/i;
+
+/** The built-in skill a request needs whether or not the model thinks of loading it. */
+export function autoSkillFor(request: string): string | undefined {
+  if (!MARKETING_PAGE.test(request)) return undefined;
+  // "the home screen of an iPhone app" is an app; "a landing page for my iPhone app" is a website.
+  if (APP_SCREEN.test(request) && !/\b(landing|web ?site|marketing)\b|trang chủ|website/i.test(request)) return undefined;
+  return "landing-page";
+}
+
+/** The skill as a block for the turn's message (already loaded: no load_skill round trip). */
+export async function autoSkillBlock(projectId: string, request: string): Promise<string> {
+  const name = autoSkillFor(request);
+  if (!name) return "";
+  const skill = (await loadSkills(projectId)).find((s) => s.name === name);
+  if (!skill?.enabled) return "";
+  return `<skill name="${name}" applied="automatically: the request is a website page that sells or presents something">\n${await skillBriefing(skill)}\n</skill>`;
+}

@@ -645,6 +645,21 @@ describe("learning from the designer's edits", () => {
   });
 });
 
+describe("skills applied by the kind of request", () => {
+  it("attaches landing-page to a website prompt and not to an app screen", async () => {
+    const p = new FakePlugin("null", () => ({ ok: true }));
+    await p.pair("proj-autoskill");
+    api.script({ blocks: [{ type: "text", text: "Planned." }] }, { blocks: [{ type: "text", text: "Planned." }] });
+    p.prompt("A landing page for a bakery on Mill Street");
+    await p.next("turn_end");
+    expect(JSON.stringify(api.requests.at(-1)!.messages.at(-1))).toContain('<skill name=\\"landing-page\\"');
+    p.prompt("The home screen of a habit tracker iPhone app");
+    await p.next("turn_end");
+    expect(JSON.stringify(api.requests.at(-1)!.messages.at(-1))).not.toContain("<skill name=");
+    p.close();
+  });
+});
+
 describe("/responsive sync of copy edits", () => {
   it("carries text-only hand edits to the other versions without a model turn", async () => {
     process.env.NINEDESIGN_EDIT_TRACKING = "on";
