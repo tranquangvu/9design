@@ -1,4 +1,5 @@
-import { ACCENT_COLORS, BASE_COLORS, THEME_TOKENS, type ThemeColors } from "./themes";
+import { contrast, hexToOklch, isHex, isHex6, oklchToHex, type Oklch } from "./oklch";
+import { ACCENT_COLORS, BASE_COLORS, THEME_TOKENS, type ThemeColors, type ThemeToken } from "./themes";
 
 /**
  * Design-system choices a project starts from, modelled on shadcn/ui's
@@ -97,8 +98,12 @@ export interface DesignSystem {
   version: 1;
   style: StyleId;
   baseColor: BaseColorId;
-  /** Accent theme; null keeps the base color's own (neutral) primary. */
+  /** Accent theme; null keeps the base color's own (neutral) primary. Ignored when brandColor is set. */
   accent: AccentId | null;
+  /** Custom brand color (#RRGGBB): primary, charts, ring and sidebar are generated from it. */
+  brandColor?: string | null;
+  /** Hand-picked token values, applied last (per appearance). */
+  overrides?: { light?: Partial<ThemeColors>; dark?: Partial<ThemeColors> };
   font: string;
   /** null = same as font */
   headingFont: string | null;
@@ -120,6 +125,8 @@ export const DEFAULT_DESIGN_SYSTEM: DesignSystem = {
   style: "vega",
   baseColor: "neutral",
   accent: null,
+  brandColor: null,
+  overrides: {},
   font: "Inter",
   headingFont: null,
   radius: 0.625,
@@ -127,14 +134,82 @@ export const DEFAULT_DESIGN_SYSTEM: DesignSystem = {
   mode: "light",
 };
 
-/** Theme colors for both appearances: the base color's tokens with the accent's overrides. */
-export function resolveColors(ds: Pick<DesignSystem, "baseColor" | "accent">): { light: ThemeColors; dark: ThemeColors } {
+/**
+ * Theme colors for both appearances: the base color's tokens, then the brand
+ * color's (or accent theme's) tokens, then the user's hand-picked overrides.
+ */
+export function resolveColors(
+  ds: Pick<DesignSystem, "baseColor" | "accent" | "brandColor" | "overrides">,
+): { light: ThemeColors; dark: ThemeColors } {
   const base = BASE_COLORS[ds.baseColor] ?? BASE_COLORS.neutral;
-  const accent = ds.accent ? ACCENT_COLORS[ds.accent] : undefined;
+  const accent = ds.brandColor ? brandColors(ds.brandColor, base) : ds.accent ? ACCENT_COLORS[ds.accent] : undefined;
   return {
-    light: { ...base.light, ...(accent?.light ?? {}) },
-    dark: { ...base.dark, ...(accent?.dark ?? {}) },
+    light: { ...base.light, ...(accent?.light ?? {}), ...(ds.overrides?.light ?? {}) },
+    dark: { ...base.dark, ...(accent?.dark ?? {}), ...(ds.overrides?.dark ?? {}) },
   };
+}
+
+/**
+ * Accent tokens from one brand color, the way shadcn's accent themes are built:
+ * primary is the color itself (lightened in dark mode until it stands out from
+ * the background), its foreground is a tinted white or near-black (whichever
+ * contrasts more), charts are five shades of the same hue, ring and sidebar
+ * follow the primary.
+ */
+export function brandColors(hex: string, base: { light: ThemeColors; dark: ThemeColors }): { light: Partial<ThemeColors>; dark: Partial<ThemeColors> } {
+  const o = hexToOklch(hex);
+  if (!o) return { light: {}, dark: {} };
+  const tint = Math.min(o.c * 0.08, 0.02);
+  const white = oklchToHex({ l: 0.985, c: tint, h: o.h });
+  const black = oklchToHex({ l: 0.21, c: Math.min(o.c * 0.15, 0.04), h: o.h });
+  const on = (bg: string) => (contrast(bg, white) >= contrast(bg, black) ? white : black);
+
+  const light = hex.toUpperCase();
+  const darkColor: Oklch = { ...o };
+  while (contrast(oklchToHex(darkColor), base.dark.background) < 3 && darkColor.l < 0.95) darkColor.l += 0.02;
+  const dark = oklchToHex(darkColor);
+
+  const shades = [0.81, 0.7, 0.62, 0.54, 0.46].map((l, i) => oklchToHex({ l, c: o.c * [0.55, 0.85, 1, 0.95, 0.85][i]!, h: o.h }));
+  const charts = Object.fromEntries(shades.map((c, i) => [`chart-${i + 1}`, c])) as Partial<ThemeColors>;
+  return {
+    light: {
+      primary: light,
+      "primary-foreground": on(light),
+      ring: oklchToHex({ l: Math.min(0.85, o.l + 0.15), c: o.c * 0.6, h: o.h }),
+      ...charts,
+      "sidebar-primary": light,
+      "sidebar-primary-foreground": on(light),
+      "sidebar-ring": oklchToHex({ l: Math.min(0.85, o.l + 0.15), c: o.c * 0.6, h: o.h }),
+    },
+    dark: {
+      primary: dark,
+      "primary-foreground": on(dark),
+      ring: oklchToHex({ l: Math.max(0.4, darkColor.l - 0.15), c: o.c * 0.6, h: o.h }),
+      ...charts,
+      "sidebar-primary": dark,
+      "sidebar-primary-foreground": on(dark),
+      "sidebar-ring": oklchToHex({ l: Math.max(0.4, darkColor.l - 0.15), c: o.c * 0.6, h: o.h }),
+    },
+  };
+}
+
+/** Text/background pairs that must stay readable (WCAG AA: 4.5 for text, 3 for large text and UI). */
+const CONTRAST_PAIRS: [ThemeToken, ThemeToken, number][] = [
+  ["foreground", "background", 4.5],
+  ["primary-foreground", "primary", 4.5],
+  ["secondary-foreground", "secondary", 4.5],
+  ["muted-foreground", "background", 4.5],
+  ["card-foreground", "card", 4.5],
+  ["accent-foreground", "accent", 4.5],
+  ["destructive", "background", 3],
+];
+
+/** Low-contrast pairs in a set of theme colors, e.g. "primary-foreground on primary: 2.1:1 (needs 4.5)". */
+export function contrastIssues(colors: ThemeColors): string[] {
+  return CONTRAST_PAIRS.flatMap(([fg, bg, min]) => {
+    const ratio = contrast(colors[fg].slice(0, 7), colors[bg].slice(0, 7));
+    return ratio + 1e-9 < min ? [`${fg} on ${bg}: ${ratio.toFixed(2)}:1 (needs ${min})`] : [];
+  });
 }
 
 export const iconPrefix = (ds: Pick<DesignSystem, "icons">) => ICON_LIBRARIES.find((i) => i.id === ds.icons)?.prefix ?? "lucide";
@@ -157,11 +232,27 @@ export function parseDesignSystem(value: unknown): DesignSystem | null {
     ICON_LIBRARIES.some((i) => i.id === v.icons) &&
     (v.mode === "light" || v.mode === "dark");
   if (!ok) return null;
+  if (v.brandColor !== undefined && v.brandColor !== null && !isHex6(v.brandColor)) return null;
+  const overrides: { light?: Partial<ThemeColors>; dark?: Partial<ThemeColors> } = {};
+  if (v.overrides !== undefined) {
+    if (!v.overrides || typeof v.overrides !== "object") return null;
+    for (const mode of ["light", "dark"] as const) {
+      const entries = (v.overrides as Record<string, unknown>)[mode];
+      if (entries === undefined) continue;
+      if (!entries || typeof entries !== "object") return null;
+      for (const [token, value] of Object.entries(entries)) {
+        if (!(THEME_TOKENS as readonly string[]).includes(token) || !isHex(value)) return null;
+      }
+      if (Object.keys(entries).length) overrides[mode] = entries as Partial<ThemeColors>;
+    }
+  }
   return {
     version: 1,
     style: v.style as StyleId,
     baseColor: v.baseColor as BaseColorId,
-    accent: v.accent as AccentId | null,
+    accent: v.brandColor ? null : (v.accent as AccentId | null),
+    brandColor: (v.brandColor as string | null | undefined)?.toUpperCase() ?? null,
+    overrides,
     font: v.font as string,
     headingFont: v.headingFont as string | null,
     radius: v.radius as number,
