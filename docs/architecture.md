@@ -31,15 +31,16 @@ Companion (apps/companion, Node)                     one port: WebSocket (plugin
       cli/            claudeCode (`claude -p`) · codex (`codex exec --json`)
       tools.ts        tool specs + validated execution shared by all adapters
       mcp.ts          MCP endpoint, PluginHub (turn tokens, focused file)
-      localTools.ts   load_skill, remember, write_project_brief
+      localTools.ts   render_html, load_skill, remember, write_project_brief
+      html/           HTML → DSL: Tailwind compile, headless Chrome layout, box tree → auto layout
       assets.ts       Iconify icons, images (SSRF-guarded)
       prompt.ts       system prompt, /init and /compact prompts
       skills.ts memory.ts sessions.ts config.ts secrets.ts service.ts
-         │ HTTPS                       │ spawn (CLI providers)
-         ▼                             ▼
-Anthropic · OpenAI · Gemini ·   the user's Claude Code / Codex ──► vendor (user's own login)
-compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn token
-· image hosts
+         │ HTTPS                       │ spawn (CLI providers)              │ pipe (render_html)
+         ▼                             ▼                                    ▼
+Anthropic · OpenAI · Gemini ·   the user's Claude Code / Codex ──► vendor   headless Chrome (the user's own,
+compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn token   temp profile, no scripts,
+· image hosts · Google Fonts                                                 network answered by the companion)
 ```
 
 **Why the UI owns the socket.** Only the iframe has network access, and only the main thread can touch the document. So the UI is a relay: it receives `tool_call`, validates the input with the shared Zod schema, forwards it with any downloaded assets to the main thread, and sends the result back.
@@ -56,6 +57,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `screenshot` | plugin | PNG of a node (≤ 1568 px long edge) for visual self-review |
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
+| `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
 | `load_skill` | companion | Load a skill's full instructions |
 | `remember` | companion | Append to user or project memory |
 | `write_project_brief` | companion | Write `PROJECT.md`. Only offered during `/init` |
@@ -179,7 +181,8 @@ The companion holds an API key, listens on localhost and fetches URLs chosen by 
 4. **Key handling:** the key is verified with a cheap API call, stored in the OS keychain (fallback: `config.json`, mode `0600`), never logged and never sent to the plugin.
 5. **SSRF guard for images:** https only. Hostnames must resolve to public addresses (no loopback, private, link-local, CGNAT or multicast ranges). Redirects are followed manually and re-checked on every hop. Type limited to PNG/JPEG/GIF, size to 8 MB, 10 s timeout. DNS rebinding between check and fetch is not prevented, which is acceptable for a single-user local tool.
 6. **Path safety:** project, session and skill names are validated before they touch the filesystem.
-7. **Prompt injection:** `<context>`, tool results (layer names, canvas text), memory and skills are described to the model as data. Memory writes are shown to the user as a notice and can be deleted from the Project panel.
+7. **Model-written HTML:** rendered in headless Chrome with a temporary profile, a CSP that blocks all scripts, and request interception that answers only the document, Google Fonts and images (through the SSRF guard). Nothing else leaves the page ([html.md](html.md#security)).
+8. **Prompt injection:** `<context>`, tool results (layer names, canvas text), memory and skills are described to the model as data. Memory writes are shown to the user as a notice and can be deleted from the Project panel.
 
 ## Known trade-offs
 
@@ -189,3 +192,4 @@ The companion holds an API key, listens on localhost and fetches URLs chosen by 
 - Tool calling quality on OpenAI-compatible endpoints depends on the model and the server.
 - `networkAccess.allowedDomains` lists `localhost:7777`. Figma's docs suggest this is allowed with a `reasoning`, but Community review has not been tried yet.
 - No progressive rendering yet: a render appears when its tool input is complete.
+- `render_html` needs a Chrome-family browser (or `9design browser install`). Its conversion is approximate where CSS and auto layout differ: uneven gaps become spacers, wrapped flows become rows, transforms and pseudo-elements are dropped, and Figma may wrap a line differently from Chrome.

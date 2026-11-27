@@ -12,7 +12,7 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 
 - **Any model, per prompt.** Pick the model under the input for every message: Claude (Anthropic API), GPT (OpenAI API), Gemini (Gemini API), anything behind an OpenAI-compatible endpoint (OpenRouter, DeepSeek, Groq, Ollama, LM Studio, …), or your own plan through Claude Code or Codex. Switching models keeps the conversation.
 - **Bring your own key or plan.** Keys stay in your OS keychain. CLIs use your own login, which 9design never touches. There is no 9design server.
-- **Real Figma layers.** The model writes a compact [DSL](docs/dsl.md) that maps 1:1 to Figma auto layout. It binds colors to your variables and styles, uses your text styles, and inserts your components.
+- **Designs in HTML, lands as real Figma layers.** Models design best in HTML and Tailwind, so they do. The companion lays the page out in headless Chrome and converts it to editable auto layout: frames, text with rich styles, gradients, shadows, blur, icons, images, and your own tokens and components ([render_html](docs/html.md)). For exact control the model can also write the [DSL](docs/dsl.md) directly, which maps 1:1 to Figma.
 - **Edits, not just generation.** Select something and ask for changes. The agent reads the selection, edits properties in place (`update`) or rebuilds a subtree (`render` with `replaceId`), screenshots the result and fixes what it sees.
 - **Works like Claude Code, per project.** Each Figma file is a project with its own brief (`PROJECT.md`), memory, skills and sessions under `~/.9design/projects/<id>/`. Commands: `/init`, `/compact`, `/remember`, `/clear`, `/help`.
 
@@ -20,7 +20,8 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 
 - Node.js 22+ and pnpm 10+
 - Figma desktop app (needed to load a development plugin; the plugin then also works in Figma on the web)
-- An Anthropic API key
+- A model: an API key (Anthropic, OpenAI, Gemini or an OpenAI-compatible endpoint), or Claude Code / Codex signed in to your plan
+- Google Chrome, Chromium, Microsoft Edge or Brave for `render_html` (or run `9design browser install` once)
 
 ## Quick start
 
@@ -108,6 +109,8 @@ node apps/companion/dist/9design.mjs token              # print the pairing toke
 node apps/companion/dist/9design.mjs models             # providers, sign-in status and models
 node apps/companion/dist/9design.mjs model openai gpt-5 # set the default model (or: model claude-code opus)
 node apps/companion/dist/9design.mjs claude-code        # print the command that registers 9design in a Claude Code terminal
+node apps/companion/dist/9design.mjs browser            # which browser render_html uses (browser install: download one)
+node apps/companion/dist/9design.mjs convert page.html  # print the DSL render_html would draw for an HTML file
 ```
 
 ## Repository layout
@@ -115,9 +118,9 @@ node apps/companion/dist/9design.mjs claude-code        # print the command that
 | Path | What it is |
 | --- | --- |
 | `apps/plugin` | Figma plugin. `src/main` runs in Figma's sandbox (renderer, updater, serializer, canvas tools). `src/ui` is the iframe UI (Preact, WebSocket client). |
-| `apps/companion` | Local Node server and CLI. Provider adapters (Anthropic, OpenAI/compatible, Gemini), headless CLI runners (Claude Code, Codex), MCP endpoint, local tools, asset downloads, sessions, memory, skills. `skills/` holds the built-in skills. |
+| `apps/companion` | Local Node server and CLI. Provider adapters (Anthropic, OpenAI/compatible, Gemini), headless CLI runners (Claude Code, Codex), MCP endpoint, HTML → DSL conversion (`src/html`), local tools, asset downloads, sessions, memory, skills. `skills/` holds the built-in skills. |
 | `packages/shared` | DSL schemas (Zod), Zod-free constants for the sandbox, and the WebSocket protocol. |
-| `docs/` | Architecture, DSL, protocol, data layout, roadmap. |
+| `docs/` | Architecture, DSL, HTML conversion, protocol, data layout, roadmap. |
 
 ## Configuration
 
@@ -141,7 +144,7 @@ Files the agent reads (all optional, plain Markdown, editable by hand or from th
 - `~/.9design/skills/<name>/SKILL.md`: your own skills.
 - `~/.9design/projects/<id>/PROJECT.md`, `MEMORY.md`, `skills/`: the same, for one Figma file.
 
-Environment overrides: `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, and `NINEDESIGN_KEYCHAIN=off` (always use the config file).
+Environment overrides: `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, `NINEDESIGN_KEYCHAIN=off` (always use the config file), `NINEDESIGN_CHROME_BIN` (browser for `render_html`) and `NINEDESIGN_HTML_FONTS=off` (skip Google Fonts while measuring).
 
 ## Scripts
 
@@ -149,14 +152,15 @@ Environment overrides: `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, and `NIN
 pnpm dev:companion   # companion with auto-restart (tsx watch)
 pnpm dev:plugin      # plugin build in watch mode → apps/plugin/dist
 pnpm build           # production builds: plugin + bundled companion CLI
-pnpm test            # unit + end-to-end tests (mock Anthropic API, no network)
+pnpm test            # unit + end-to-end tests (mock model APIs, no network; render_html tests use a local Chrome if present)
 pnpm typecheck       # typecheck every package
 ```
 
 ## Documentation
 
 - [Architecture](docs/architecture.md): components, agent loop, tools, context and caching, security model
-- [DSL reference](docs/dsl.md): node types, tokens, sizing rules, the update tool
+- [DSL reference](docs/dsl.md): node types, paints, tokens, sizing rules, the update tool
+- [HTML → Figma](docs/html.md): how `render_html` converts HTML + Tailwind, and how the page is locked down
 - [Protocol](docs/protocol.md): WebSocket messages between plugin and companion
 - [Data layout](docs/data.md): what is stored where, and why
 - [Roadmap](docs/roadmap.md): what's done and what's next

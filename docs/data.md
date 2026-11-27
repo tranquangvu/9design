@@ -12,6 +12,7 @@
 ├── skills/<name>/SKILL.md          your skills, available in every project
 ├── companion.log                   when installed as a login item
 ├── run/<uuid>/                     per-turn files for CLI providers (0600, deleted after each turn)
+├── browsers/                       Chrome Headless Shell, only after `9design browser install`
 └── projects/
     └── <projectId>/
         ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
@@ -50,6 +51,8 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 | `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`, your compatible endpoint | turns on that provider (and model listing) | prompts, canvas data, screenshots, with your key |
 | your Claude Code / Codex (local) | turns on a CLI provider, or when you drive 9design from a Claude Code terminal | prompts, system prompt and tool results over stdin and `localhost` MCP. The CLI then talks to its vendor with your own login |
 | `api.iconify.design` | renders with icon nodes | icon names only |
-| image hosts (e.g. `picsum.photos`) | renders with image nodes | an HTTPS GET to the URL |
+| image hosts (e.g. `picsum.photos`) | renders with image nodes or image fills, and `render_html` layout | an HTTPS GET to the URL |
+| `fonts.googleapis.com`, `fonts.gstatic.com` | `render_html` (headless Chrome loads the fonts the HTML uses) | font family names |
+| `storage.googleapis.com` (Chrome for Testing) | only `9design browser install` | a download of Chrome Headless Shell |
 
 9design runs no server and collects no telemetry.

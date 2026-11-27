@@ -1,0 +1,108 @@
+# HTML → Figma (`render_html`)
+
+Models write HTML and Tailwind far better than any custom format: it is what they have seen most. `render_html` lets them design in HTML and still produces **editable Figma layers**: auto-layout frames, real text, bound tokens and component instances. Nothing new runs in the plugin, because the companion turns the HTML into ordinary [DSL](dsl.md) nodes and sends a normal `render` call.
+
+```
+model ── render_html {html, width} ──► companion
+                                         1. Tailwind v4 compiles the classes the HTML uses
+                                         2. headless Chrome lays the page out (scripts blocked, network locked down)
+                                         3. extract: boxes, computed styles, text runs, line counts
+                                         4. convert: boxes → auto-layout DSL
+                                         5. validate with RenderInput
+                                       ── render {nodes, replaceId?} ──► plugin (unchanged renderer)
+model ◄── {rootId, layers, ids, warnings}
+```
+
+Code: [`apps/companion/src/html/`](../apps/companion/src/html): `tailwind.ts`, `browser.ts`, `extract.ts` (page-side scripts), `convert.ts`, `css.ts`, `color.ts`, `index.ts`.
+
+## Tool input
+
+| Field | Meaning |
+| --- | --- |
+| `html` | A fragment or a full document. Tailwind classes, `<style>`, `<style type="text/tailwindcss">` (for `@theme`, `@apply`) |
+| `width` | Frame width (default 1440; 390 mobile, 768 tablet). Also the viewport width |
+| `height` | Fixed frame height. Without it the frame hugs its content (viewport height 900, or 844 below 600 px wide, for `h-screen`) |
+| `name` | Root layer name (else the root's `data-name`, else "Design") |
+| `replaceId` | Replace an existing node, like `render` |
+
+Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribute to the Figma id of its layer, so the model can follow up with `update`.
+
+## Conventions the model is taught
+
+- **Icons:** `<iconify-icon icon="lucide:check" class="size-5 text-indigo-600">`. Size comes from its box, color from `color`. These become `icon` nodes.
+- **Images:** `<img src="https://…" class="h-64 w-full object-cover rounded-2xl">` becomes an `image` node, or a frame with an image fill when it has a border or shadow. CSS `background-image: url(https://…)` becomes an image fill.
+- **Fonts:** any Google Font by name. Defaults are Inter, Source Serif 4 and JetBrains Mono, which are all available in Figma.
+- **Layer names:** `data-name="Hero"`. Without it, semantic tags give names (Header, Navigation, Section, Button, Link, List, …).
+- **Design system:**
+  - `data-fill`, `data-color` and `data-stroke` take a `$token`, which binds to the file's variables and styles.
+  - `<figma-instance component="<id>" props='{"Variant":"Primary"}'>` places a component instance.
+
+## Layout conversion
+
+| CSS | Figma |
+| --- | --- |
+| `display: flex` | auto layout; direction from `flex-direction` |
+| `justify-content` | `mainAlign` (between/around/evenly → space-between, with outer space kept as padding) |
+| `align-items` / per-child position | `crossAlign`. A child aligned differently from its siblings gets a transparent "Align" wrapper |
+| `flex-grow` | `fill` on the main axis |
+| `flex-wrap`, `grid`, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |
+| block flow | inferred from geometry: stacked → vertical, side by side → horizontal |
+| `gap`, margins, `space-y-*` | measured from the laid-out boxes. The smallest gap becomes `gap`. Larger gaps are absorbed into a plain neighbour's padding, or become a "Spacer" |
+| padding + border width | `padding`. Figma strokes take no layout space |
+| `position: absolute/fixed` | `position: "absolute"` with x/y relative to the parent. A negative `z-index` puts it behind the flow |
+| width/height `auto` | `hug`. The extractor toggles the inline size to `auto` and checks whether the box changes. A box spanning its parent is `fill` |
+| width-capped box (`max-w-*`) with stretching children | fixed width, so its children can `fill` |
+| wrapper with no styling, padding or size of its own | removed |
+| element holding only inline text | a single text node |
+
+## Styles
+
+| CSS | DSL |
+| --- | --- |
+| `background-color`, `background-image` (linear/radial gradients, `url()`) | `fill` list, bottom to top |
+| `background-clip: text` | gradient text color, on the run it applies to |
+| `border-*` | `stroke` with per-side widths, `dashed`/`dotted` → `dash` |
+| `border-*-radius` | `radius` (per corner, clamped to half the short side; `rounded-full` works) |
+| `box-shadow` (Tailwind shadows and rings) | `shadow` list, `inset` → inner shadow |
+| `filter: blur()`, `backdrop-filter: blur()` | `blur`, `backdropBlur` |
+| `opacity`, `overflow: hidden` | `opacity`, `clip` |
+| font family/size/weight/style, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration` | text properties |
+| inline `<strong>`, `<em>`, `<a>`, `<span>` styling | `spans` |
+| `line-clamp-*`, `truncate` | `maxLines` |
+| `<input>`, `<textarea>`, `<select>`, checkboxes | frames with the value or placeholder text |
+
+Colors are converted from whatever space Chrome reports. Tailwind v4 uses `oklch`, and `color-mix()` resolves to `oklab`. Out-of-gamut colors are clipped to sRGB.
+
+Not converted (reported as warnings): `::before`/`::after` content, transforms, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
+
+## Text measurement
+
+Text is laid out with the real fonts before measuring. The companion loads each family used from Google Fonts (variable weights with italics, then weights only, then the plain family), with a 5 s limit. Single-line text becomes `hug` and wrapped text gets the width it wrapped at. Range rects are glyph boxes, so text positions are corrected to line boxes using `line-height`. Figma's text metrics differ slightly from Chrome's, so a line can occasionally wrap differently; the model's screenshot review catches that.
+
+## Security
+
+The HTML is model output, so it is treated as hostile:
+
+- **No scripts:** the document is served with `Content-Security-Policy: script-src 'none'; default-src 'none'; …`. Inline handlers and `<script>` never run. The page-side extraction scripts run through the DevTools protocol, which CSP does not apply to.
+- **No network:** request interception answers only the document itself. Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) is allowed for stylesheets and fonts. Images are fetched by the companion through `fetchImage` (https, public addresses, re-checked on redirects, PNG/JPEG/GIF, ≤ 8 MB). Everything else is aborted, including navigations, iframes and requests to `localhost` or the LAN. A test checks that a local server receives no requests.
+- **Separate profile:** the browser runs with a temporary profile (never the user's), and the page origin is `https://render.9design.invalid/`.
+- **Validation:** the converter's output goes through `RenderInput` like any model-written DSL, and the plugin validates it again.
+
+## Browser
+
+`render_html` uses, in order:
+
+1. `NINEDESIGN_CHROME_BIN`
+2. Chrome Headless Shell installed with `9design browser install` (~100 MB into `~/.9design/browsers`)
+3. the user's Google Chrome, Chromium, Microsoft Edge or Brave
+
+One browser process is shared, started on first use, and closed after 3 idle minutes. Without a browser the tool returns an error that tells the model to use `render` instead.
+
+## Debugging
+
+```bash
+9design browser                      # which browser is used
+9design convert page.html 1440       # print the DSL render_html would draw
+```
+
+`NINEDESIGN_HTML_FONTS=off` skips web fonts (tests, offline).

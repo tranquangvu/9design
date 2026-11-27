@@ -1,6 +1,6 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **5**. The same port also serves the [MCP endpoint](#mcp-endpoint).
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **6**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
@@ -93,7 +93,7 @@ The UI validates `input` again with the shared Zod schema before forwarding it. 
 | `Host` is `localhost:<port>` or `127.0.0.1:<port>` | 403 |
 | method `POST` | 405 |
 
-Tools: `render`, `update`, `get_selection`, `screenshot`, `get_design_context`, `get_page_overview` (pairing token: executed in the most recently focused plugin with `source: "mcp"`; turn token: in that turn's plugin with `source: "agent"`), `get_project_context` (file/page/selection, brief, instructions, memory, skills index), `load_skill`, `remember`, `write_project_brief`. Screenshots are returned as MCP image content. The server's `instructions` carry the 9design workflow and DSL guide.
+Tools: `render`, `update`, `get_selection`, `screenshot`, `get_design_context`, `get_page_overview` (pairing token: executed in the most recently focused plugin with `source: "mcp"`; turn token: in that turn's plugin with `source: "agent"`), `get_project_context` (file/page/selection, brief, instructions, memory, skills index), `render_html` (HTML → DSL in the companion, then a `render` call in the plugin), `load_skill`, `remember`, `write_project_brief`. Screenshots are returned as MCP image content. The server's `instructions` carry the 9design workflow and DSL guide.
 
 ## UI ⇄ main thread (inside the plugin)
 
@@ -101,6 +101,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
+- **v6**: DSL paints (gradients, image fills, fill lists), shadow lists and inner shadows, layer and background blur, per-corner radius, per-side and dashed strokes, negative gaps, `position: "absolute"`, text `italic`/`decoration`/`textCase`/`maxLines`/`spans`, gradient text. Older plugins would reject these inputs. The `render_html` tool runs in the companion and reaches the plugin as `render`.
 - **v5**: per-prompt models across providers (`prompt.model`, `providers`, `set_default_model`, `refresh_providers`, `remove_api_key`, `set_api_key.provider/baseUrl`, `history` model labels, `turn_end.model`). Replaces the v4 engine messages.
 - **v4**: engines (`set_engine`, `check_claude_code`, `engine`, `hello_ok.engine/claudeCode`, `SessionSummary.engine`), per-turn MCP tokens.
 - **v3**: `focus` message, `tool_call.source`, `hello_ok.mcpUrl`, MCP endpoint on the same port.

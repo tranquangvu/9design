@@ -46,6 +46,14 @@
 - Sessions with one native thread per model and recaps across models. Model-free `/compact`
 - Gemini CLI deliberately left out (its terms forbid third-party use of its Google login)
 
+## HTML → Figma ✅
+
+- `render_html`: the model writes HTML + Tailwind v4, the companion lays it out in headless Chrome (the user's own Chrome/Edge/Brave, or `9design browser install`) and converts it to editable auto-layout DSL
+- Flex, grid and block flow → auto layout; measured gaps, padding and hug/fill sizing; rich text spans; gradient text; Google Fonts loaded before measuring
+- Locked-down page: CSP without scripts, request interception (document, Google Fonts, SSRF-guarded images only)
+- Richer DSL for every model: gradients and image fills, fill lists, shadow lists and inner shadows, layer/background blur, per-corner radius, per-side and dashed strokes, negative gaps, absolute children, italic, decoration, text case, max lines, spans
+- `9design convert` and `9design browser` for debugging
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
@@ -57,6 +65,9 @@
 
 ## Next
 
+- **Design evals:** a fixed prompt set rendered through the plugin, screenshots scored against a rubric, to measure prompt, skill and converter changes
+- **Reference images in chat:** paste a screenshot or pick a frame as visual reference (Claude Code stream-json accepts image blocks)
+- **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
 - **Progressive rendering:** draw nodes while the render input streams (parse `input_json_delta` incrementally on the companion and send partial node batches)
 - **Renderer tests:** a mocked `figma` global to unit-test `render`/`update`/`serialize`
 - **Token-aware spacing:** bind number variables (spacing, radius) to auto-layout fields

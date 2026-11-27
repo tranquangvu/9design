@@ -1,6 +1,6 @@
 # DSL reference
 
-The model draws by calling `render` with a **flat list of nodes**, and edits existing layers with `update`. Source of truth: [`packages/shared/src/dsl.ts`](../packages/shared/src/dsl.ts).
+The model draws by calling `render` with a **flat list of nodes**, and edits existing layers with `update`. `render_html` produces the same nodes from HTML (see [html.md](html.md)). Source of truth: [`packages/shared/src/dsl.ts`](../packages/shared/src/dsl.ts).
 
 Why flat (`id` + `parent`) instead of nested?
 
@@ -22,7 +22,19 @@ A color is either hex (`#RGB`, `#RRGGBB`, `#RRGGBBAA`) or a **token**: `$` + the
 - Variables are bound to the paint (`setBoundVariableForPaint`), so modes and theming keep working.
 - Styles are applied with `setFillStyleIdAsync` / `setStrokeStyleIdAsync`.
 - Unknown tokens leave the paint empty and add a warning.
-- Shadow and icon/svg colors must be hex.
+- Shadow, gradient stop and icon/svg colors must be hex.
+
+## Paints
+
+`fill` (frames, shapes) takes one paint or a list painted **bottom to top**:
+
+| Paint | Shape | Figma mapping |
+| --- | --- | --- |
+| color | hex or `$token` | solid paint (bound to the variable/style) |
+| gradient | `{ type: "linear" \| "radial", angle?, stops: [{ color, position }] }` | `GRADIENT_LINEAR` / `GRADIENT_RADIAL` |
+| image | `{ type: "image", url, fit? }` | image fill (downloaded by the companion) |
+
+`angle` uses CSS degrees (0 = to top, 90 = to right, 180 = to bottom, the default). It is applied in the node's unit square, so 135° runs corner to corner whatever the aspect ratio (like CSS `to bottom right`). Positions are 0–1. Text `color` takes a color or a gradient.
 
 `get_selection` reports bound colors back as `$name`, so a read → edit → render round trip keeps the bindings.
 
@@ -35,16 +47,18 @@ An auto-layout container by default.
 | Field | Type | Default | Figma mapping |
 | --- | --- | --- | --- |
 | `layout` | `vertical` \| `horizontal` \| `none` | `vertical` | `layoutMode` |
-| `gap` | number | 0 | `itemSpacing` |
+| `gap` | number (negative overlaps children) | 0 | `itemSpacing` |
 | `padding` | number \| `[t, r, b, l]` | 0 | `padding*` |
 | `mainAlign` | `start` \| `center` \| `end` \| `space-between` | — | `primaryAxisAlignItems` |
 | `crossAlign` | `start` \| `center` \| `end` | — | `counterAxisAlignItems` |
 | `wrap` | boolean | false | `layoutWrap` (horizontal only) |
 | `width`, `height` | size | `hug` (auto layout) | `layoutSizing*` / `resize` |
-| `fill` | color | transparent | fill |
-| `radius` | number | — | `cornerRadius` |
-| `stroke` | `{ color, width }` | — | inside stroke |
-| `shadow` | `{ color, x, y, blur, spread? }` | — | drop shadow |
+| `fill` | paint \| paint[] | transparent | fills (see Paints) |
+| `radius` | number \| `[tl, tr, br, bl]` | — | `cornerRadius` / `*Radius` |
+| `stroke` | `{ color, width, align?, dash? }` | — | strokes; `width` may be `[t, r, b, l]` (`stroke*Weight`), `align` inside (default) / center / outside, `dash` → `dashPattern` |
+| `shadow` | shadow \| shadow[] | — | `{ color, x, y, blur, spread?, inset? }`, top first like CSS → drop / inner shadows |
+| `blur` | number | — | layer blur |
+| `backdropBlur` | number | — | background blur (needs a translucent fill) |
 | `clip` | boolean | false | `clipsContent` |
 
 ### `text`
@@ -56,12 +70,19 @@ An auto-layout container by default.
 | `fontSize` | number | 16 |
 | `fontWeight` | 100–900 | 400 |
 | `fontFamily` | string | `Inter` |
-| `color` | color | `#111111` |
+| `color` | color \| gradient | `#111111` |
+| `italic` | boolean | false |
+| `decoration` | `none` \| `underline` \| `strikethrough` | none |
+| `textCase` | `none` \| `upper` \| `lower` \| `title` | none |
 | `align` | `left` \| `center` \| `right` | left |
 | `lineHeight`, `letterSpacing` | number (px) | — |
+| `maxLines` | integer | — (truncates with an ellipsis) |
+| `spans` | `[{ start, end, fontWeight?, fontFamily?, fontSize?, italic?, color?, decoration?, letterSpacing? }]` | — |
 | `width` | size | `hug` |
 
-Fonts are matched to the closest installed upright style of the family. Missing families fall back to Inter with a warning.
+Fonts are matched to the closest installed style of the family (italic or upright). Missing families fall back to Inter with a warning.
+
+`spans` style character ranges `[start, end)` of `text` (UTF-16 offsets, as Figma counts them): a bold word, a colored link, a gradient word. `get_selection` reports mixed text as the longest run's style plus spans for the rest.
 
 ### `icon`
 
@@ -77,7 +98,7 @@ Fonts are matched to the closest installed upright style of the family. Missing 
 
 ### `rect`, `ellipse`
 
-`width` and `height` (required), `fill`, `radius` (rect only), `stroke`.
+`width` and `height` (required), `fill` (paints), `radius` (rect only, number or per corner), `stroke`.
 
 ### `svg`
 
@@ -85,7 +106,7 @@ Fonts are matched to the closest installed upright style of the family. Missing 
 
 ### Common fields
 
-`name` (layer name, defaults to `id`), `opacity` (0–1), and `x`/`y` (only for children of `layout: "none"` frames).
+`name` (layer name, defaults to `id`), `opacity` (0–1), `x`/`y` (children of `layout: "none"` frames, or absolute children), and `position`: `"absolute"` takes a child of an auto-layout frame out of the flow (`layoutPositioning = ABSOLUTE`) and places it at `x`/`y` relative to the parent: badges, overlays, floating buttons.
 
 ## Sizing
 
