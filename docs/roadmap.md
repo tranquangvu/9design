@@ -89,6 +89,7 @@
 - Responsive web from one HTML at every breakpoint (`breakpoints`, also per flow)
 - Device screens (iPhone, Android, iPad) with system bars, safe areas, fixed bars and prototype scrolling
 - `mobile-app` (HIG, Material 3) and `responsive-web` skills; safe-area check
+- Responsive groups redrawn in place, `/responsive sync`; platform navigation (push, slide, tabs, back, sheets, modals); iOS and Material 3 kits and components
 
 ## Trust, verification, learning, team, distribution ✅
 

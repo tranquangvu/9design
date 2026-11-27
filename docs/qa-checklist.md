@@ -16,6 +16,9 @@ Tick each item and note the Figma version. On a failure, paste the plugin's chat
 - [ ] A phone screen (390): nothing touches the screen edges, tab bar inside the frame.
 - [ ] An iPhone app screen (`device`): status bar and home indicator on top, content below the safe area. In Present on an iPhone 16 device, a long feed scrolls while the status bar and tab bar stay put (the layers panel shows them in the "Fixed" section).
 - [ ] A horizontal carousel (`overflow-x-auto`) drags sideways in Present.
+- [ ] An iPhone flow: in Present, rows push the next screen from the right, back buttons go back, tab bar items switch without animation, a "sheet" page slides up over its screen.
+- [ ] Design system with App platforms iOS + Android: the component sheet has iOS Button/Switch/List row and M3 Button/Chip/Switch/FAB; an app screen with `ios-btn` / `md-chip` markup gets instances of them.
+- [ ] Edit a responsive version (e.g. the Mobile hero title) by hand, then `/responsive sync`: the other widths get the change and stay in place.
 - [ ] A responsive landing page (`breakpoints`): Desktop, Tablet and Mobile frames side by side, the same content, the mobile one stacked with a menu button.
 - [ ] Select a card, "make it more compact": it is replaced in place and keeps its position in the parent's auto layout.
 - [ ] Kit markup becomes instances of the design system's components (check the layer panel), with the right variant.
@@ -39,6 +42,7 @@ Tick each item and note the Figma version. On a failure, paste the plugin's chat
 - [ ] /snapshot: the version appears in the file's version history.
 
 ## Jobs
+- [ ] Ask to change a selected responsive version ("bigger hero"): all widths are redrawn in place, none added.
 - [ ] /responsive on a desktop page: the mobile version is rebuilt (stacked, smaller type, menu), placed to the right.
 - [ ] /states on a list screen: states sit below the screen, with the same layer names as the screen.
 - [ ] /explore: 3 directions side by side in one section, clearly different.
