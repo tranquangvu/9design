@@ -6,7 +6,7 @@
 - **Bring your own key or your own Claude plan.** Users enter their own API key or use their own signed-in Claude Code. There is no hosted 9design backend.
 - **Local, Claude Code-style state.** Per-project briefs, memory, skills and sessions are files on the user's machine, which a plugin sandbox cannot write by itself.
 
-Those three constraints lead to two processes: a thin **plugin** inside Figma and a **companion** on the user's machine. Chats in the plugin are answered by one of two **engines**: the companion's own agent loop (API key), or the user's own Claude Code run headless by the companion (Claude plan). Independently, the user can drive the canvas from a Claude Code terminal over MCP.
+Those three constraints lead to two processes: a thin **plugin** inside Figma and a **companion** on the user's machine. Each prompt in the plugin names a **model**: an API provider driven by the companion's own agent loop with the user's key (Anthropic, OpenAI, Gemini, any OpenAI-compatible endpoint), or an agent CLI the user signed in to (Claude Code, Codex), run headless by the companion. Independently, the user can drive the canvas from a Claude Code terminal over MCP.
 
 ## Components
 
@@ -25,18 +25,21 @@ Figma
          ▲ ws://localhost:7777
          ▼
 Companion (apps/companion, Node)                     one port: WebSocket (plugin) + POST /mcp (Claude Code)
-      server.ts       auth, engines, commands, workspace, tool round-trips
+      server.ts       auth, model routing, commands, workspace, tool round-trips
+      sessions.ts     neutral log + one native thread per model, recaps
+      providers/      Catalog (status, models, keys) · anthropic · openai (+compatible) · gemini
+      cli/            claudeCode (`claude -p`) · codex (`codex exec --json`)
+      tools.ts        tool specs + validated execution shared by all adapters
       mcp.ts          MCP endpoint, PluginHub (turn tokens, focused file)
-      agent.ts        "api" engine: streaming tool-use loop (@anthropic-ai/sdk)
-      claudeCode.ts   "claude-code" engine: runs `claude -p`, parses stream-json
       localTools.ts   load_skill, remember, write_project_brief
       assets.ts       Iconify icons, images (SSRF-guarded)
       prompt.ts       system prompt, /init and /compact prompts
       skills.ts memory.ts sessions.ts config.ts secrets.ts service.ts
-         │ HTTPS                       │ spawn (claude-code engine)
+         │ HTTPS                       │ spawn (CLI providers)
          ▼                             ▼
-api.anthropic.com · iconify ·   the user's Claude Code ──► Anthropic (user's own login)
-image hosts                        └─ calls back: POST /mcp with a per-turn token
+Anthropic · OpenAI · Gemini ·   the user's Claude Code / Codex ──► vendor (user's own login)
+compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn token
+· image hosts
 ```
 
 **Why the UI owns the socket.** Only the iframe has network access, and only the main thread can touch the document. So the UI is a relay: it receives `tool_call`, validates the input with the shared Zod schema, forwards it with any downloaded assets to the main thread, and sends the result back.
@@ -59,47 +62,71 @@ image hosts                        └─ calls back: POST /mcp with a per-turn 
 
 ## A turn, end to end
 
-1. The user submits a prompt. The UI sends `prompt` with the current file, page and selection.
-2. If the text is a command (`/init`, `/compact`, `/remember …`) the companion handles it (see below). Otherwise it loads or creates the session, builds the system prompt and appends a user message: a `<context>` block followed by the prompt text.
-3. `runTurn` streams `client.beta.messages.stream(...)`. Text deltas go to the UI as `text_delta`.
-4. For each tool call, the companion validates the input with Zod. Local tools run in place. Canvas tools first get their assets resolved (icons and images downloaded), then go to the plugin as `tool_call`. The plugin replies with `tool_result`. Screenshots become image blocks.
-5. The loop repeats (max 20 steps) until the model ends its turn. The session is saved, then `turn_end` reports token usage.
+1. The user submits a prompt with a model from the picker. The UI sends `prompt` with the model, the current file, page and selection.
+2. If the text is a command (`/init`, `/compact`, `/remember …`) the companion handles it (see below). Otherwise it checks the provider is ready (`Catalog.problem`), loads or creates the session and picks the model's **thread** (see below). The user message is: a recap of turns the thread missed (if any), a `<context>` block, then the prompt text.
+3. An API adapter (`providers/*.ts`) streams the provider's API, or a CLI driver (`cli/*.ts`) spawns the CLI. Text deltas go to the UI as `text_delta` and into the session log.
+4. For each tool call the input is validated with Zod (`executeTool`, or the MCP SDK for CLIs). Local tools run in place. Canvas tools first get their assets resolved (icons and images downloaded), then go to the plugin as `tool_call`. The plugin replies with `tool_result`. Screenshots go back as images in each provider's format.
+5. The loop repeats (max 20 steps) until the model ends its turn. The session is saved, then `turn_end` reports token usage and the model.
+
+### Sessions across models
+
+A session has a provider-neutral `log` (user text, assistant text with the model's label, tool names; what the chat shows) and `threads`: one per API provider+model (its verbatim native transcript) and one per CLI (the CLI's own session id; the model can change inside it). Each thread remembers how much of the log it has seen. If other models answered in between, the next prompt to that thread starts with `<conversation_so_far>`, a text recap of the missed turns without tool payloads, capped at 12k characters. Native transcripts are never rewritten, so prompt caching and reasoning state (thinking blocks, thought signatures) stay valid. The canvas is the shared state, and every model can re-read it with tools.
 
 The system prompt steers the model toward this order: read selection/context → load a matching skill → `render`/`update` → `screenshot` → at most two corrections → short summary.
 
-## Engines and other ways to drive the canvas
+## Providers and other ways to drive the canvas
 
-| | `api` engine | `claude-code` engine | Claude Code terminal (MCP) |
+| | API providers | CLI providers | Claude Code terminal (MCP) |
 | --- | --- | --- | --- |
-| Who runs the model | the companion (`agent.ts`, Anthropic SDK) | the user's Claude Code, started by the companion per message | the user's Claude Code, started by the user |
-| Billing | the user's API key | the user's Claude plan | the user's Claude plan |
+| Who runs the model | the companion (`providers/*.ts`, official SDKs) | the user's Claude Code or Codex, started by the companion per message | the user's Claude Code, started by the user |
+| Billing | the user's API key | the user's Claude / ChatGPT plan | the user's Claude plan |
 | Chat UI | the plugin | the plugin | the terminal (the plugin shows tool activity) |
-| Guidance | `BASE_SYSTEM` + workspace block | `BASE_SYSTEM` + workspace via `--system-prompt-file` | `MCP_INSTRUCTIONS` + `get_project_context` |
-| Transcript | `~/.9design/.../sessions/<id>.json` | Claude Code's session store (same id), display history in ours | Claude Code's |
+| Guidance | `BASE_SYSTEM` + workspace block | `BASE_SYSTEM` + workspace as the CLI's system prompt / developer instructions | `MCP_INSTRUCTIONS` + `get_project_context` |
+| Transcript | `Thread.messages` in the session file | the CLI's own session store | Claude Code's |
 | MCP auth / routing | — | per-turn token → the plugin that sent the prompt, `source: "agent"` | pairing token → most recently focused plugin, `source: "mcp"` |
 
-All three share `DESIGN_GUIDE` (DSL rules, quality bar), the Zod tool schemas, the asset pipeline and the plugin executor.
+All of them share `DESIGN_GUIDE` (DSL rules, quality bar), the Zod tool schemas, the asset pipeline and the plugin executor.
 
-### The `claude-code` engine
+### API adapters
 
-For each prompt the companion:
+| Provider | SDK / API | Specifics |
+| --- | --- | --- |
+| Anthropic | `@anthropic-ai/sdk`, Messages (beta) | adaptive thinking, `effort`, 2 system cache breakpoints + top-level `cache_control`, `eager_input_streaming`, server-side fallback, screenshots as image blocks in `tool_result` |
+| OpenAI | `openai`, Chat Completions | `reasoning_effort` = effort (retried without it if the model rejects it), system message at the start of the thread (automatic prompt caching), `stream_options.include_usage`, screenshots as an extra user message with `image_url` parts (tool messages are text-only) |
+| OpenAI-compatible | `openai` with `baseURL` | same as OpenAI without provider-specific params. Works with OpenRouter, DeepSeek, Groq, Together, Mistral, Ollama, LM Studio, vLLM… Tool support depends on the model |
+| Gemini | `@google/genai`, `generateContentStream` | `systemInstruction`, `functionDeclarations` with `parametersJsonSchema`, model parts pushed back verbatim (thought signatures), screenshots as multimodal `functionResponse.parts` |
 
-1. Checks the install with `claude --version` and `claude auth status --json` (cached for a minute; **Check again** in the plugin forces a re-check). Only `loggedIn`, `authMethod` and the plan name are kept.
-2. Creates a random turn token, binds it in `PluginHub` to this plugin connection and the turn's allowed local tools, and writes two `0600` files under `~/.9design/run/`: an MCP config pointing at `http://127.0.0.1:<port>/mcp` with that token, and the system prompt.
-3. Spawns, in `~/.9design/projects/<id>/` (Claude Code keys sessions by working directory):
+Model lists come from each provider's list endpoint (filtered to chat models, cached for 10 minutes). Anthropic and the CLIs have curated lists. Every provider accepts a typed model id. Listing models is also how keys are verified before they are saved.
+
+### CLI providers
+
+For each prompt to Claude Code or Codex the companion:
+
+1. Checks the install with `--version` and `claude auth status --json` / `codex login status` (cached for a minute; **Refresh** in the plugin forces a re-check). Only the signed-in state, auth method and plan name are kept.
+2. Creates a random turn token and binds it in `PluginHub` to this plugin connection and the turn's allowed local tools. Per-turn files go in a fresh `0700` directory under `~/.9design/run/`.
+3. Spawns the CLI in `~/.9design/projects/<id>/` (CLIs key sessions by working directory). Claude Code:
    ```
    claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
           --tools "" --strict-mcp-config --permission-mode dontAsk
           --system-prompt-file <run>.system.md --mcp-config <run>.mcp.json --allowedTools mcp__9design
           [--model <claudeCodeModel>] (--session-id <session id> | --resume <session id>)
    ```
-   The prompt (a `<context>` block plus the user text) goes to stdin as one stream-json user message, then stdin closes. `ANTHROPIC_API_KEY` is removed from the child's environment.
-4. Streams `text_delta` events to the plugin, records assistant text and tool calls as display history, and maps the `result` event to `turn_end` (usage, stop reason, errors such as "not signed in").
-5. Unbinds the token and deletes the files. **Stop** kills the child (`SIGTERM`).
+   with the MCP config and system prompt as `0600` files. The prompt goes to stdin as one stream-json user message. Codex:
+   ```
+   codex exec --json --ignore-user-config --skip-git-repo-check --sandbox read-only
+              -c approval_policy="never" -c features.shell_tool=false -c features.view_image=false -c web_search="disabled"
+              -c developer_instructions="<9design prompt>"
+              -c mcp_servers.ninedesign.url="http://127.0.0.1:<port>/mcp" -c mcp_servers.ninedesign.bearer_token_env_var="NINEDESIGN_MCP_TOKEN"
+              -c mcp_servers.ninedesign.required=true -c mcp_servers.ninedesign.default_tools_approval_mode="approve"
+              [-m <model>] [resume <thread id>] -
+   ```
+   with the token in `NINEDESIGN_MCP_TOKEN` and the prompt on stdin. `apply_patch` cannot be disabled in Codex; the read-only sandbox blocks writes. API keys the companion holds (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, …) are removed from the child's environment.
+4. Streams text to the plugin (Claude Code: token deltas; Codex: whole `agent_message` items), records tool calls through the MCP binding, and maps the final event to `turn_end` (usage, stop reason, errors such as "not signed in"). The CLI's session/thread id is stored on the thread for the next `--resume` / `resume`.
+5. Unbinds the token and deletes the run directory. **Stop** kills the child (`SIGTERM`).
 
-Claude Code records the system prompt with the session, so brief/memory edits apply to new sessions. `/compact` resumes the session with a summary request and no MCP config (so no tools), then starts a new session whose first prompt carries the summary.
+CLIs record the system prompt with their session, so brief/memory edits apply to new sessions. Gemini CLI is intentionally not supported (its terms forbid third-party use of its Google-account login); Gemini models use the API adapter.
 
-**Policy.** Anthropic's [legal and compliance terms](https://code.claude.com/docs/en/legal-and-compliance.md) forbid third-party developers to offer Claude.ai login or to route requests through Free/Pro/Max/Ultra credentials for their users, including products built on the Agent SDK. They allow an end user to sign in to the **unmodified** Claude Code with their own subscription. 9design never offers a login and never reads credentials. The user signs in to Claude Code themselves, and the companion starts that binary with public flags on the user's machine. Whether a third-party app may run Claude Code headless like this is not explicitly addressed. The project owner chose to support it as an opt-in engine (open-design and others do the same), and the API key engine remains available. See AGENTS.md for the rules that keep this path narrow.
+**Policy.** Anthropic's [legal and compliance terms](https://code.claude.com/docs/en/legal-and-compliance.md) forbid third-party developers to offer Claude.ai login or to route requests through Free/Pro/Max/Ultra credentials for their users, including products built on the Agent SDK. They allow an end user to sign in to the **unmodified** Claude Code with their own subscription. OpenAI's [terms](https://openai.com/policies/terms-of-use/) forbid sharing account credentials and recommend API keys for automation. 9design never offers a login and never reads credentials. Users sign in to the CLIs themselves, and the companion starts those binaries with public flags on the user's machine. Whether a third-party app may run them headless like this is not explicitly addressed. The project owner chose to support it as an opt-in, per-prompt choice (open-design and others do the same), and API keys remain available. Google's Gemini CLI terms are explicit that third-party use of its OAuth login may lead to suspension, so Gemini CLI is not supported. See AGENTS.md for the rules that keep this path narrow.
 
 **MCP endpoint.** Stateless Streamable HTTP (a fresh `McpServer` + transport per POST, JSON responses). Requests must not carry an `Origin` header (browsers) and must use a `localhost`/`127.0.0.1` `Host` (DNS rebinding). With the pairing token, tool calls go to the plugin the user touched last (`focus` messages on selection or page change), and with no plugin connected tools return an error asking the user to open the plugin. With a live turn token, they go to that turn's plugin and only that turn's local tools are listed. Pending tool calls are tagged by source, so an ending turn never cancels a terminal client's calls.
 
@@ -108,22 +135,24 @@ Claude Code records the system prompt with the session, so brief/memory edits ap
 | Command | Implementation |
 | --- | --- |
 | `/init` | A normal model turn with `INIT_PROMPT` and the extra `write_project_brief` tool. The model calls `get_page_overview`, `get_design_context` and screenshots, then writes the brief. |
-| `/compact` | `summarizeSession` (no tools, low effort) turns the transcript into a summary. A **new** session starts with that summary as its first user message. The old session is left untouched. |
+| `/compact` | A **new** session starts with the last 40 user/assistant messages of the log (no tool payloads or screenshots). No model call, so it works the same for every provider. The first prompt in the new session gets them as a recap. The old session is left untouched. |
 | `/remember <text>` | Appends to project memory directly. No model call. |
 | `/clear`, `/help` | Handled in the UI. |
 
-## Model and API settings
+## Model and API settings (Anthropic)
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| Model | `claude-opus-5-5` (configurable) | Best design quality per cost. Users pay, so it's configurable. |
+| Model | per prompt; default `claude-opus-5-5` | Best design quality per cost. Users pay, so they choose. |
 | Thinking | `adaptive` | Thinking is always on for this model. Depth is controlled with `effort`. |
-| Effort | `high` (configurable). `/compact` uses `low` | Design plus self-review is agentic work. Summarizing is not. |
+| Effort | `high` (configurable, also used as OpenAI `reasoning_effort`) | Design plus self-review is agentic work. |
 | `max_tokens` | 64000 (streaming) | Large render calls shouldn't truncate. |
 | Fallbacks | `fallbacks: "default"` + beta `server-side-fallback-2026-07-01` | On a policy decline, the API retries on a default fallback model instead of failing the turn. |
 | Tool streaming | `eager_input_streaming: true` | Big render inputs stream without server buffering. Inputs are validated client-side with Zod. |
 
 ## Context and caching
+
+The layout below is the Anthropic request. OpenAI and compatible endpoints get the same order (system message, history, new message) and rely on automatic prefix caching. Gemini gets `systemInstruction` plus contents.
 
 Order of the request, from most to least stable, with three cache breakpoints:
 
@@ -155,6 +184,8 @@ The companion holds an API key, listens on localhost and fetches URLs chosen by 
 ## Known trade-offs
 
 - Users must run the companion alongside Figma (or install it as a login item with `9design service install`).
-- The `claude-code` engine starts a new Claude Code process per message (a few seconds of startup) and depends on Claude Code's headless flags. Claude Code also loads the user's own settings and hooks.
+- CLI providers start a new process per message (a few seconds of startup) and depend on each CLI's headless flags. Claude Code also loads the user's own settings and hooks; Codex runs with `--ignore-user-config`.
+- Switching models mid-session hands over text recaps, not the other model's tool results or screenshots. Models re-read the canvas when they need details.
+- Tool calling quality on OpenAI-compatible endpoints depends on the model and the server.
 - `networkAccess.allowedDomains` lists `localhost:7777`. Figma's docs suggest this is allowed with a `reasoning`, but Community review has not been tried yet.
 - No progressive rendering yet: a render appears when its tool input is complete.

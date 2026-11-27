@@ -38,6 +38,14 @@
 - Install and sign-in check (`claude auth status`), engine switch in the plugin and `9design engine`
 - Sessions resume Claude Code's own session. `/init`, `/compact` and `/remember` work on both engines
 
+## Any model, per prompt ✅
+
+- Provider adapters: Anthropic, OpenAI, Gemini (official SDKs) and any OpenAI-compatible endpoint (OpenRouter, DeepSeek, Groq, Ollama, LM Studio, …)
+- CLI providers: Claude Code and Codex on the user's own plan, locked to the 9design MCP tools
+- Model picker per prompt, default model, model lists from each provider, custom model ids, Models panel with key verification
+- Sessions with one native thread per model and recaps across models. Model-free `/compact`
+- Gemini CLI deliberately left out (its terms forbid third-party use of its Google login)
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
@@ -54,9 +62,10 @@
 - **Token-aware spacing:** bind number variables (spacing, radius) to auto-layout fields
 - **Library components:** instances from enabled team libraries (`importComponentByKeyAsync`)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
-- **Optional providers** (OpenAI, Gemini) behind a provider interface
+- **Per-model tuning:** effort/reasoning settings per provider in the UI, a "best for design" hint from evals
+- **Second opinion:** ask another model to critique a screenshot of the current design
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
-- **Long-lived Claude Code process** per session (keep stdin open) to avoid per-message startup
+- **Long-lived CLI processes** per session (Claude Code with stdin kept open, Codex app-server with token deltas) to avoid per-message startup
 - **Windows** `.cmd` shim handling for spawning `claude`
 - **Smaller UI bundle:** `zod/mini` in the plugin UI (~460 KB today)
 

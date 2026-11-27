@@ -1,13 +1,13 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **4**. The same port also serves the [MCP endpoint](#mcp-endpoint).
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **5**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
 ```
 plugin                               companion
   │── hello {token, projectId, protocol} ──►│  token checked in constant time
-  │◄── hello_ok {hasApiKey, engine, …} ─────│  or auth_error + close (4003/4004/4005)
+  │◄── hello_ok {providers, defaultModel} ──│  or auth_error + close (4003/4004/4005)
 ```
 
 Any other message sent before a successful `hello` gets `auth_error` and the socket is closed. A socket that hasn't authenticated within 10 s is closed with code 4001.
@@ -24,8 +24,9 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | Message | Fields | Notes |
 | --- | --- | --- |
 | `hello` | `token`, `projectId`, `protocol` | Must be first |
-| `set_api_key` | `key` | Verified against the API, then stored. Replies `api_key_saved` or `error` |
-| `prompt` | `sessionId \| null`, `text`, `context` | `null` starts a new session. Text starting with `/` is a command (`/init`, `/compact`, `/remember <text>`). One turn at a time per connection |
+| `set_api_key` | `provider` (`anthropic` \| `openai` \| `gemini` \| `compatible`), `key`, `baseUrl?` (compatible only; key may be empty for local servers) | Verified by listing models, then stored. Replies `api_key_saved` + `providers`, or `error` |
+| `remove_api_key` | `provider` | Deletes the key (and the compatible base URL). Replies `providers` |
+| `prompt` | `sessionId \| null`, `text`, `context`, `model: {provider, model} \| null` | `null` session starts a new one; `null` model uses the default. Text starting with `/` is a command (`/init`, `/compact`, `/remember <text>`). One turn at a time per connection |
 | `tool_result` | `callId`, `ok`, `result` \| `error` | Reply to a `tool_call` |
 | `abort` | — | Cancels the running turn and pending tool calls |
 | `list_sessions` | — | Replies `sessions` |
@@ -35,8 +36,8 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `save_instructions` | `text` | Writes `~/.9design/INSTRUCTIONS.md`. Replies `workspace` |
 | `delete_memory` | `scope` (`user` \| `project`), `index` | Replies `workspace` |
 | `focus` | `context` | Sent on connect and whenever selection or page changes. Routes MCP tool calls to this file |
-| `set_engine` | `engine` (`api` \| `claude-code`) | Saved in `config.json`. Replies `engine` |
-| `check_claude_code` | — | Re-checks the local Claude Code install and sign-in. Replies `engine` |
+| `set_default_model` | `model: {provider, model}` | Saved in `config.json`. Replies `providers` |
+| `refresh_providers` | — | Re-checks CLIs (install, sign-in) and reloads model lists. Replies `providers` |
 
 `context` = `{ fileName, pageName, selection: [{ id, name, type }] }`.
 
@@ -44,21 +45,23 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 
 | Message | Fields |
 | --- | --- |
-| `hello_ok` | `hasApiKey`, `model`, `protocol`, `mcpUrl`, `engine`, `claudeCode` |
-| `engine` | `engine`, `claudeCode: { installed, version?, loggedIn, authMethod?, plan?, error? }` |
+| `hello_ok` | `protocol`, `mcpUrl`, `providers`, `defaultModel` |
+| `providers` | `providers: ProviderInfo[]`, `defaultModel: ModelRef \| null` |
 | `auth_error` | `message` |
-| `api_key_saved` | `storage`: `keychain` \| `file` |
-| `session` | `session: { id, title, createdAt, updatedAt, engine }` (current session) |
+| `api_key_saved` | `provider`, `storage`: `keychain` \| `file` |
+| `session` | `session: { id, title, createdAt, updatedAt, lastModel? }` (current session) |
 | `sessions` | `items: SessionSummary[]` (newest first, max 50) |
-| `history` | `sessionId`, `items: ({role: "user"\|"assistant", text} \| {role: "tool", name})[]` |
+| `history` | `sessionId`, `items: ({role: "user", text} \| {role: "assistant", text, model?} \| {role: "tool", name})[]` |
 | `text_delta` | `text` (streamed assistant text) |
 | `tool_call` | `callId`, `name`, `input` (validated), `assets?` (downloaded icons/images), `source` (`agent` \| `mcp`) |
-| `turn_end` | `stopReason`, `usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }` |
+| `turn_end` | `stopReason`, `usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`, `model?` |
 | `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths }` |
 | `notice` | `text`: short user-visible notification (memory saved, brief written) |
 | `error` | `message` |
 
-Every `prompt` ends with exactly one `turn_end`, whichever engine runs it. A prompt for a session created with the other engine starts a new session (with a `notice`). `stopReason` is one of `end_turn`, `aborted`, `refusal`, `max_steps`, `command` (handled without a model turn), `busy`, `error`, or another API stop reason.
+`ProviderInfo` = `{ id, label, kind: "api" | "cli", ready, status, models: {id, label, note?}[], defaultModel, customModels, baseUrl?, cli?: { installed, version?, loggedIn, authMethod?, plan?, error? } }`. CLI status never includes account details.
+
+Every `prompt` ends with exactly one `turn_end`, whichever model runs it. Any prompt in a session may use a different model. `stopReason` is one of `end_turn`, `aborted`, `refusal`, `max_steps`, `command` (handled without a model turn), `busy`, `error`, or another API stop reason.
 
 ## Tool round-trip
 
@@ -85,7 +88,7 @@ The UI validates `input` again with the shared Zod schema before forwarding it. 
 
 | Requirement | Failure |
 | --- | --- |
-| `Authorization: Bearer <pairing token>` (terminal clients) or a live per-turn token (Claude Code started by the `claude-code` engine) | 401 |
+| `Authorization: Bearer <pairing token>` (terminal clients) or a live per-turn token (a CLI started by the companion for one turn) | 401 |
 | no `Origin` header | 403 |
 | `Host` is `localhost:<port>` or `127.0.0.1:<port>` | 403 |
 | method `POST` | 405 |
@@ -98,6 +101,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
+- **v5**: per-prompt models across providers (`prompt.model`, `providers`, `set_default_model`, `refresh_providers`, `remove_api_key`, `set_api_key.provider/baseUrl`, `history` model labels, `turn_end.model`). Replaces the v4 engine messages.
 - **v4**: engines (`set_engine`, `check_claude_code`, `engine`, `hello_ok.engine/claudeCode`, `SessionSummary.engine`), per-turn MCP tokens.
 - **v3**: `focus` message, `tool_call.source`, `hello_ok.mcpUrl`, MCP endpoint on the same port.
 - **v2**: `update` and `get_page_overview` tools, `instance`/`icon`/`image` nodes, `assets` on `tool_call`, workspace messages, `notice`, commands, `api_key_saved.storage`.

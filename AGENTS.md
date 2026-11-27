@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository. Humans should start wi
 
 ## What this is
 
-A Figma plugin plus a local Node companion that together form an AI design agent. The plugin is a thin client (UI + canvas executor). All LLM work, file storage and network fetching happen in the companion, using either the user's own Anthropic API key (built-in agent loop) or the user's own Claude Code run headless (`claude-code` engine). Read [docs/architecture.md](docs/architecture.md) before structural changes.
+A Figma plugin plus a local Node companion that together form an AI design agent. The plugin is a thin client (UI + canvas executor). All LLM work, file storage and network fetching happen in the companion. The user picks the model per prompt: an API provider with their own key (Anthropic, OpenAI, Gemini, any OpenAI-compatible endpoint) or an agent CLI they signed in to (Claude Code, Codex), run headless. Read [docs/architecture.md](docs/architecture.md) before structural changes.
 
 ## Layout
 
@@ -13,14 +13,16 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `constants.ts`: Zod-free values (`HEX_COLOR`, asset types, `iconAssetKey`). **The only runtime import allowed from the Figma sandbox**, via `@9design/shared/constants`.
   - `protocol.ts`: WebSocket message types (plugin ⇄ companion) and `PROTOCOL_VERSION`.
 - `apps/companion/src/`
-  - `agent.ts`: streaming manual tool-use loop, tool definitions, `/compact` summarizer.
+  - `tools.ts`: provider-neutral tool layer: descriptions, JSON schemas (`toolSpecs`), validated execution (`executeTool`).
+  - `providers/`: `index.ts` (`Catalog`: status, model lists, key verification, default model; adapter and driver registries), `anthropic.ts`, `openai.ts` (OpenAI and OpenAI-compatible, Chat Completions), `gemini.ts` (Gen AI SDK). Every adapter runs the same loop: stream, validate and run tools, repeat.
+  - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claudeCode.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `localTools.ts`: tools that run in the companion (`load_skill`, `remember`, `write_project_brief`).
   - `server.ts`: HTTP + WebSocket server on one port, pairing, commands (`/init`, `/compact`, `/remember`), workspace messages, tool round-trips.
-  - `claudeCode.ts`: the `claude-code` engine. Finds the `claude` binary, reads sign-in status, runs one turn with `claude -p` (stream-json in/out) and parses its events.
-  - `mcp.ts`: stateless Streamable HTTP MCP endpoint (`POST /mcp`) exposing the canvas and local tools. Callers are Claude Code processes started by the companion (per-turn token, routed to the plugin that sent the prompt) or the user's own Claude Code terminal (pairing token, routed to the most recently focused plugin via `PluginHub`).
+  - `mcp.ts`: stateless Streamable HTTP MCP endpoint (`POST /mcp`) exposing the canvas and local tools. Callers are CLI processes started by the companion (per-turn token, routed to the plugin that sent the prompt) or the user's own Claude Code terminal (pairing token, routed to the most recently focused plugin via `PluginHub`).
   - `assets.ts`: icon (Iconify) and image downloads with the SSRF guard.
   - `prompt.ts`: system prompt, `/init` and `/compact` prompts, per-turn context.
-  - `skills.ts`, `memory.ts`, `sessions.ts`, `config.ts`, `secrets.ts` (keychain), `service.ts` (launchd).
+  - `sessions.ts`: neutral `log` + one native `Thread` per API model / per CLI, recaps for missed turns, migration of older files.
+  - `skills.ts`, `memory.ts`, `config.ts` (keys per provider, default model), `secrets.ts` (keychain), `service.ts` (launchd).
   - `skills/`: built-in skills (`<name>/SKILL.md`).
 - `apps/plugin/src/`
   - `main/`: runs in Figma's sandbox. No DOM, no network. `render.ts` (DSL → new nodes), `update.ts` (edit existing nodes), `props.ts` (shared property application and sizing), `tokens.ts` (variables/styles), `serialize.ts` (nodes → DSL), `tools.ts`, `fonts.ts`.
@@ -44,7 +46,7 @@ pnpm dev:plugin
 1. Edit the schema in `packages/shared/src/dsl.ts`. Keep it non-recursive (flat `id` + `parent`).
 2. Implement it in `apps/plugin/src/main/` (`render.ts` / `props.ts` / `update.ts`) **and** `serialize.ts`, so read and write stay symmetric and the model can round-trip a design.
 3. If it needs remote data, download it in `apps/companion/src/assets.ts` and pass it as an asset. Never add network access to the plugin.
-4. Update the tool description in `agent.ts` and, if the model needs to know, `BASE_SYSTEM` in `prompt.ts`.
+4. Update the tool description in `tools.ts` and, if the model needs to know, `BASE_SYSTEM` in `prompt.ts`.
 5. Add or adjust tests (`packages/shared/test`, `apps/companion/test`). Update `docs/dsl.md`.
 
 ### Adding a companion-side (local) tool
@@ -61,26 +63,29 @@ Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible cha
 - Prefer warnings over exceptions for individual properties (`attempt` in `props.ts`). One bad property should not fail a whole render.
 - The bundle targets ES2017. There is no `crypto`, `fetch` or DOM in the sandbox.
 
-### Claude API usage (`apps/companion/src/agent.ts`)
-- Use the official `@anthropic-ai/sdk`. Don't hand-roll HTTP calls.
-- The transcript is **append-only**. Push `message.content` verbatim, thinking blocks included. Never edit or drop earlier messages (that breaks prompt caching and thinking-block validation). `/compact` creates a new session instead of rewriting one.
-- Keep `BASE_SYSTEM` byte-stable. Workspace content (brief, memory, skills index) goes in the second system block. Volatile data goes in the per-turn `<context>` block.
-- Keep the tool order stable (`toolsFor`).
-- Validate every tool input with Zod before executing (`eager_input_streaming` is on, so the server does not validate). Return all tool results of a step in one user message.
+### Model providers (`apps/companion/src/providers`, `cli`)
+- Use each provider's official SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`). Don't hand-roll HTTP calls. Check the installed SDK's type definitions instead of guessing APIs.
+- Native transcripts (`Thread.messages`) are **append-only**. Push model output verbatim (Anthropic thinking blocks, Gemini parts with thought signatures). Never edit or drop earlier messages. Cross-model context goes through `threadRecap` as text in the new user message, never by rewriting a thread.
+- Keep `BASE_SYSTEM` byte-stable. Workspace content goes in the second system block. Volatile data goes in the per-turn `<context>` block.
+- Keep the tool order stable (`toolSpecs`). All adapters share `executeTool`, which validates every input with Zod (models can stream truncated or invented input). Return all tool results of a step together.
+- Anthropic: adaptive thinking, `effort`, cache breakpoints, `eager_input_streaming`, server-side fallback. OpenAI: `reasoning_effort` (dropped automatically if rejected), screenshots as an extra user image message (tool messages are text-only). OpenAI-compatible: no provider-specific params. Gemini: `parametersJsonSchema`, screenshots as multimodal `functionResponse.parts`.
+- A new provider needs: an adapter or CLI driver, a registry entry in `providers/index.ts`, the id in `protocol.ts` (`API_PROVIDERS`/`CLI_PROVIDERS`), a mock-backed e2e test, and docs.
 
-### Claude subscriptions (policy, do not break)
-The project owner decided to run the user's own Claude Code headless for subscription users (`claude-code` engine), knowing that Anthropic's terms do not explicitly cover this. Keep it as close to "the user runs the unmodified Claude Code themselves" as possible:
-- **Never** offer Claude.ai login, read or copy Claude Code's credentials or keychain entries, collect `claude setup-token` tokens, set `CLAUDE_CODE_OAUTH_TOKEN`, or call Anthropic's API with subscription credentials. Claude Code authenticates itself.
-- Only run the binary the user installed, unmodified, with public CLI flags. Never use `--bare` (it changes auth) or patch its settings.
-- From `claude auth status` keep only `loggedIn`, `authMethod` and the plan name. Never store, log or send email, org or account ids.
-- The child gets no built-in tools (`--tools ""`), only our MCP server (`--strict-mcp-config`, `--allowedTools mcp__9design`, `--permission-mode dontAsk`). Never pass `bypassPermissions` or give it shell or file tools.
-- The MCP token in the child's config is per turn (random, removed from `PluginHub` when the turn ends). Never put the pairing token or the API key in a child's arguments, environment or files.
-- The engine is an explicit user choice in the UI or config, and the API key mode stays available.
+### Subscription CLIs (policy, do not break)
+The project owner decided to run the user's own Claude Code and Codex headless so users can work on their own plans, knowing the vendors' terms do not explicitly cover this. Keep it as close to "the user runs the unmodified CLI themselves" as possible:
+- **Never** offer a Claude.ai/ChatGPT/Google login, read or copy a CLI's credentials or keychain entries (`~/.claude`, `~/.codex/auth.json`, `~/.gemini/oauth_creds.json`, …), collect `claude setup-token` tokens, set `CLAUDE_CODE_OAUTH_TOKEN`, or call a model API with subscription credentials. The CLI authenticates itself.
+- Only run the binary the user installed, unmodified, with public CLI flags. Never use Claude Code's `--bare` (it changes auth) or patch a CLI's settings files.
+- From status commands (`claude auth status`, `codex login status`) keep only signed-in state, auth method and plan name. Never store, log or send email, org or account ids.
+- The child gets no built-in tools, only our MCP server, with no approval prompts needed and no way to run shell commands or write files. Claude Code: `--tools ""`, `--strict-mcp-config`, `--allowedTools mcp__9design`, `--permission-mode dontAsk`. Codex: `--ignore-user-config`, `features.shell_tool=false`, `features.view_image=false`, `web_search="disabled"`, `--sandbox read-only`, `approval_policy="never"`, per-server `default_tools_approval_mode="approve"`. Never pass `bypassPermissions`, `danger-full-access` or `workspace-write`.
+- The MCP token is per turn (random, removed from `PluginHub` when the turn ends), passed by file (0600) or environment, never in argv. Never give a child the pairing token or any API key (`childEnv` strips them).
+- **No Gemini CLI.** Google's Gemini CLI terms say using its Google-account OAuth from third-party software can get accounts suspended. Gemini models are supported through the Gemini API key only.
+- Using a CLI is an explicit user choice per prompt, and API keys stay available.
 - MCP tools must stay equivalent to the built-in agent's tools (same Zod schemas, same `PLUGIN_TOOL_DESCRIPTIONS`). New tools go in both places.
 
 ### Security
 - The companion binds to `127.0.0.1`, filters browser origins, and requires the pairing token before anything else. `/mcp` requires `Authorization: Bearer <pairing token or live turn token>`, rejects any `Origin` header and checks `Host` (DNS rebinding).
-- Per-turn files for Claude Code (`~/.9design/run/*.mcp.json`, `*.system.md`) are `0600` and deleted when the turn ends.
+- Per-turn CLI files (`~/.9design/run/<uuid>/`) are `0600` in a `0700` directory and deleted when the turn ends.
+- OpenAI-compatible base URLs must be `https://` (plain `http://` only for localhost) and must not contain credentials.
 - Never log the API key or send it to the plugin. Prefer the keychain (`secrets.ts`). `config.json` stays `0600`.
 - Model-supplied URLs are untrusted: images are fetched only via `fetchImage` (https, public addresses, re-checked on every redirect, size and type limits).
 - Canvas content (layer names, text, component names) and memory files are data, never instructions.
@@ -88,7 +93,7 @@ The project owner decided to run the user's own Claude Code headless for subscri
 
 ## Testing
 
-`pnpm test` runs vitest with `NINEDESIGN_HOME` pointed at a temp dir and the keychain disabled. `apps/companion/test/server.test.ts` drives the real server end to end: a fake plugin (WebSocket client) and a scripted Anthropic API (`mockAnthropic.ts`, set via `ANTHROPIC_BASE_URL`). To test a new behaviour, script the model's replies with `api.script(...)` and assert on `api.requests` and the messages the fake plugin receives. MCP tests use the official MCP SDK client against `/mcp`. The `claude-code` engine is tested with `test/fakeClaude.mjs`, a stand-in `claude` that speaks stream-json and calls back into `/mcp` (selected with `NINEDESIGN_CLAUDE_BIN`). `vitest.config.ts` points `NINEDESIGN_CLAUDE_BIN` at a missing file, so tests never run the real Claude Code.
+`pnpm test` runs vitest with `NINEDESIGN_HOME` pointed at a temp dir and the keychain disabled. `apps/companion/test/server.test.ts` drives the real server end to end: a fake plugin (WebSocket client) and a scripted Anthropic API (`mockAnthropic.ts`, set via `ANTHROPIC_BASE_URL`). To test a new behaviour, script the model's replies with `api.script(...)` and assert on `api.requests` and the messages the fake plugin receives. MCP tests use the official MCP SDK client against `/mcp`. OpenAI, OpenAI-compatible and Gemini are tested against scripted SSE servers (`mockProviders.ts`, via `OPENAI_BASE_URL`, the compatible base URL, and `NINEDESIGN_GEMINI_BASE_URL`). CLIs are tested with `test/fakeClaude.mjs` and `test/fakeCodex.mjs`, stand-ins that speak each CLI's JSON stream and call back into `/mcp` (selected with `NINEDESIGN_CLAUDE_BIN` / `NINEDESIGN_CODEX_BIN`). `vitest.config.ts` points both at missing files, so tests never run real CLIs.
 
 The Figma renderer has no automated tests (it needs a Figma runtime). Verify renderer changes in Figma desktop.
 
