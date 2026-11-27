@@ -33,7 +33,7 @@ import {
 import { resolveAssets } from "./assets";
 import { componentsHtml, INTERACTIVE_SETS } from "./design/components";
 import { diagramHtml } from "./diagram";
-import { groupOf, responsiveNote, syncPrompt } from "./responsive";
+import { applyTextEdits, groupOf, responsiveNote, saveGroup, syncPrompt, textOnlyEdits, type ResponsiveGroup } from "./responsive";
 import { flowPlatform, type DeviceId } from "./devices";
 import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
@@ -630,6 +630,12 @@ export class Connection {
             this.send({ type: "error", message: "Select a version of a responsive design (drawn with breakpoints) that you edited by hand, then run /responsive sync." });
             return endWith("error");
           }
+          // Copy edits only: carry them over directly, without redrawing every width.
+          const quick = await this.quickTextSync(sessionId, group, id);
+          if (quick) {
+            this.send({ type: "text_delta", text: quick });
+            return endWith("command");
+          }
           return this.modelTurn(sessionId, trimmed, syncPrompt(group, id, await this.nodeHtml(id)), context, DEFAULT_LOCAL_TOOLS, model);
         }
         const viewports = arg
@@ -927,7 +933,12 @@ export class Connection {
       this.turn = null;
       this.rejectPending("Turn ended", "agent");
       thread.logIndex = session.log.length;
-      if (!opts.ephemeral && tracking && this.renderedRoots.length) await this.snapshotRoots(session, this.renderedRoots);
+      // Refresh every tracked frame too: the model's own updates this turn are not the designer's edits.
+      const tracked = Object.keys(session.snapshots ?? {});
+      // The versions of a selected responsive design too, so a later hand edit can be synced.
+      const selectedGroups = !opts.ephemeral && tracking ? await this.selectedGroupFrames(context.selection.map((n) => n.id)) : [];
+      if (!opts.ephemeral && tracking && (tracked.length || this.renderedRoots.length || selectedGroups.length))
+        await this.snapshotRoots(session, [...tracked, ...selectedGroups, ...this.renderedRoots]);
       // The designer's thread does not need the reviewer's turn as a recap: the review comes in its next prompt.
       if (opts.ephemeral && own && ownCaughtUp) own.logIndex = session.log.length;
       session.lastModel = ref;
@@ -1473,39 +1484,46 @@ export class Connection {
   // ---------- canvas tools ----------
 
   /** The frames' DSL grouped by root (for edit tracking); null when the plugin does not answer quickly. */
-  private async readRoots(ids: string[]): Promise<Map<string, Snap[]> | null> {
+  /**
+   * The DSL of whole frames, one read per frame (get_selection caps each read at 400 nodes, so a
+   * shared read would cut every frame short). A frame over the cap comes back in `truncated`:
+   * comparing a partial snapshot would report the missing layers as edits.
+   */
+  private async readRoots(ids: string[]): Promise<{ roots: Map<string, Snap[]>; truncated: Set<string> } | null> {
+    const roots = new Map<string, Snap[]>();
+    const truncated = new Set<string>();
     try {
-      const result = (await Promise.race([
-        this.callTool("get_selection", { ids: ids.slice(0, 10) }, "agent"),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), SELECTION_TIMEOUT_MS)),
-      ])) as { nodes?: Snap[] };
-      const nodes = result.nodes ?? [];
-      const byId = new Map(nodes.map((n) => [n.id, n]));
-      const rootOf = (n: Snap): string | undefined => {
-        let cur: Snap | undefined = n;
-        for (let i = 0; cur && i < 100; i++) {
-          if (ids.includes(cur.id)) return cur.id;
-          cur = cur.parent ? byId.get(String(cur.parent)) : undefined;
-        }
-        return undefined;
-      };
-      const out = new Map<string, Snap[]>();
-      for (const n of nodes) {
-        const r = rootOf(n);
-        if (r) out.set(r, [...(out.get(r) ?? []), n]);
+      for (const id of ids.slice(0, 10)) {
+        const result = (await Promise.race([
+          this.callTool("get_selection", { ids: [id] }, "agent"),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), SELECTION_TIMEOUT_MS)),
+        ])) as { nodes?: Snap[]; truncated?: boolean };
+        const nodes = result.nodes ?? [];
+        if (!nodes.some((n) => n.id === id)) continue; // gone
+        if (result.truncated) truncated.add(id);
+        else roots.set(id, nodes);
       }
-      return out;
+      return { roots, truncated };
     } catch {
       return null;
     }
   }
 
+
   /** Keep the DSL of the frames this turn drew, to notice the designer's edits before the next prompt. */
   private async snapshotRoots(session: Session, roots: string[]) {
-    const read = await this.readRoots(roots.slice(-5));
+    const ids = [...new Set(roots)].slice(-10);
+    const read = await this.readRoots(ids);
     if (!read) return;
     session.snapshots ??= {};
-    for (const [id, nodes] of read) session.snapshots[id] = trimSnapshot(nodes);
+    for (const id of ids) {
+      const nodes = read.roots.get(id);
+      if (nodes) {
+        // Re-insert so the most recent frames are kept last.
+        delete session.snapshots[id];
+        session.snapshots[id] = trimSnapshot(nodes);
+      } else delete session.snapshots[id]; // gone, or too large to compare whole
+    }
     // Keep the most recent few.
     const keys = Object.keys(session.snapshots);
     for (const k of keys.slice(0, Math.max(0, keys.length - 8))) delete session.snapshots[k];
@@ -1519,7 +1537,11 @@ export class Connection {
     if (!read) return "";
     const lines: string[] = [];
     for (const [id, before] of Object.entries(snaps)) {
-      const after = read.get(id);
+      if (read.truncated.has(id)) {
+        delete snaps[id]; // grew past what can be compared
+        continue;
+      }
+      const after = read.roots.get(id);
       if (!after) {
         lines.push(`Deleted the whole frame "${String(before[0]?.name ?? id)}"`);
         delete snaps[id];
@@ -1530,6 +1552,61 @@ export class Connection {
       snaps[id] = trimmed;
     }
     return lines.length ? `<designer_edits>\n${EDITS_NOTE}\n${lines.slice(0, 30).map((l) => `- ${l}`).join("\n")}\n</designer_edits>` : "";
+  }
+
+  /**
+   * /responsive sync when the designer only changed copy: compare the edited version with its
+   * snapshot from the last turn, update the same texts in the other versions and in the shared
+   * source. Null when the edits are more than copy (the model rewrites the source then).
+   */
+  private async quickTextSync(sessionId: string | null, group: ResponsiveGroup, editedId: string): Promise<string | null> {
+    if (process.env.NINEDESIGN_EDIT_TRACKING === "off") return null;
+    // The snapshot lives in the session that drew the frame, which may not be the open one
+    // (a reopened plugin starts a new session).
+    let session = sessionId ? await loadSession(this.projectId, sessionId) : null;
+    if (!session?.snapshots?.[editedId]) {
+      session = null;
+      for (const s of await listSessions(this.projectId, 10)) {
+        const candidate = await loadSession(this.projectId, s.id);
+        if (candidate?.snapshots?.[editedId]) {
+          session = candidate;
+          break;
+        }
+      }
+    }
+    const before = session?.snapshots?.[editedId];
+    if (!session || !before) return null;
+    const frames = Object.values(group.frames);
+    const read = await this.readRoots(frames);
+    const after = read?.roots.get(editedId);
+    if (!read || !after || read.truncated.size) return null;
+    const edits = textOnlyEdits(before as Snap[], trimSnapshot(after));
+    if (!edits?.length) return null;
+    const html = applyTextEdits(group.html, edits);
+    if (!html) return null;
+    const changes: { id: string; set: { text: string } }[] = [];
+    for (const frame of frames) {
+      if (frame === editedId) continue;
+      for (const n of read.roots.get(frame) ?? []) {
+        const e = n.type === "text" ? edits.find((x) => x.from === n.text) : undefined;
+        if (e) changes.push({ id: n.id, set: { text: e.to } });
+      }
+    }
+    if (changes.length) await this.callTool("update", { changes }, "agent");
+    await saveGroup(this.projectId, { ...group, html });
+    await this.snapshotRoots(session, frames);
+    await saveSession(session);
+    const others = frames.length - 1;
+    return `Synced ${edits.length} text change${edits.length > 1 ? "s" : ""} to the other ${others} version${others > 1 ? "s" : ""} (${changes.length} layer${changes.length === 1 ? "" : "s"}) and the responsive source, without redrawing.`;
+  }
+
+  private async selectedGroupFrames(ids: string[]): Promise<string[]> {
+    const frames: string[] = [];
+    for (const id of ids.slice(0, 3)) {
+      const group = await groupOf(this.projectId, id);
+      if (group) frames.push(...Object.values(group.frames));
+    }
+    return frames;
   }
 
   private async responsiveNotes(ids: string[]): Promise<string> {

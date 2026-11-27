@@ -12,6 +12,7 @@ import { DEFAULT_DESIGN_SYSTEM, PROTOCOL_VERSION, type ClientMessage, type Model
 import { loadConfig, type Config } from "../src/config";
 import { browserPool, findBrowser } from "../src/html/browser";
 import { readMemory } from "../src/memory";
+import { loadGroups, saveGroup } from "../src/responsive";
 import { startServer } from "../src/server";
 import { startMockAnthropic, type MockAnthropic } from "./mockAnthropic";
 import { startMockGemini, startMockOpenAI, type MockProvider } from "./mockProviders";
@@ -637,6 +638,68 @@ describe("learning from the designer's edits", () => {
       const last = JSON.stringify(api.requests.at(-1)!.messages.at(-1));
       expect(last).toContain("<designer_edits>");
       expect(last).toContain('Card: \\"Card\\" padding: 24 → 32');
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_EDIT_TRACKING = "off";
+    }
+  });
+});
+
+describe("/responsive sync of copy edits", () => {
+  it("carries text-only hand edits to the other versions without a model turn", async () => {
+    process.env.NINEDESIGN_EDIT_TRACKING = "on";
+    try {
+      const titles: Record<string, string> = { "7:11": "Slow down.", "7:21": "Slow down." };
+      let padding = 24;
+      let roots = 0;
+      const updates: any[] = [];
+      const p = new FakePlugin("null", (name, input) => {
+        if (name === "render") return { ...rendered(input), rootId: `7:${++roots}` };
+        if (name === "update") {
+          updates.push(input);
+          for (const c of input.changes) titles[c.id] = c.set.text;
+          return { ok: true };
+        }
+        if (name === "get_selection")
+          return {
+            nodes: [
+              { id: "7:1", parent: null, name: "Desktop", type: "frame", padding: 24 },
+              { id: "7:11", parent: "7:1", name: titles["7:11"], type: "text", text: titles["7:11"] },
+              { id: "7:2", parent: null, name: "Mobile", type: "frame", padding },
+              { id: "7:21", parent: "7:2", name: titles["7:21"], type: "text", text: titles["7:21"] },
+            ].filter((n) => input.ids.includes(n.id) || input.ids.includes(n.parent)),
+          };
+        return { ok: true };
+      });
+      await p.pair("proj-sync");
+      api.script(
+        { blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "a", type: "frame", name: "Desktop" }] } }, { type: "tool_use", name: "render", input: { nodes: [{ id: "b", type: "frame", name: "Mobile" }] } }] },
+        { blocks: [{ type: "text", text: "Drew both." }] },
+      );
+      p.prompt("A landing page");
+      const { session } = await p.next("session");
+      await p.next("turn_end");
+      await saveGroup("proj-sync", { name: "Landing", widths: [1440, 390], frames: { "1440": "7:1", "390": "7:2" }, html: '<h1 class="text-4xl lg:text-7xl">Slow down.</h1>' });
+
+      // The designer retypes the mobile title, then syncs.
+      titles["7:21"] = "Breathe in.";
+      const calls = api.requests.length;
+      const sync = (sessionId: string | null = session.id) => p.send({ type: "prompt", sessionId, text: "/responsive sync", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "7:2", name: "Mobile", type: "FRAME" }] } });
+      sync(null); // a reopened plugin starts a new session: the snapshot is found in the one that drew it
+      expect((await p.next("turn_end")).stopReason).toBe("command");
+      expect(api.requests.length).toBe(calls); // no model turn
+      expect(updates).toEqual([{ changes: [{ id: "7:11", set: { text: "Breathe in." } }] }]);
+      expect((await loadGroups("proj-sync"))[0]!.html).toBe('<h1 class="text-4xl lg:text-7xl">Breathe in.</h1>');
+      expect(p.received.some((m: any) => m.type === "text_delta" && /Synced 1 text change/.test(m.text))).toBe(true);
+
+      // More than copy (padding too): the model rewrites the source as before.
+      titles["7:21"] = "Breathe out.";
+      padding = 32;
+      api.script({ blocks: [{ type: "text", text: "Synced." }] });
+      sync();
+      await p.next("turn_end");
+      expect(api.requests.length).toBe(calls + 1);
+      expect(JSON.stringify(api.requests.at(-1)!.messages.at(-1))).toContain("edited the 390px version");
       p.close();
     } finally {
       process.env.NINEDESIGN_EDIT_TRACKING = "off";

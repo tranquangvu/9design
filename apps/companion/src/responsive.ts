@@ -77,3 +77,59 @@ ${currentHtml ?? "(could not be read: call get_selection with ids)"}
 ${group.html}
 </responsive_source>`;
 }
+
+/** A copy change the designer made by hand: the whole text of a layer, before and after. */
+export interface TextEdit {
+  from: string;
+  to: string;
+}
+
+type SnapNode = Record<string, unknown> & { id: string };
+
+/**
+ * The hand edits between two snapshots of a frame when they are text only (same layers, same
+ * properties, new copy), else null: anything else needs the model to rewrite the source.
+ */
+export function textOnlyEdits(before: SnapNode[], after: SnapNode[]): TextEdit[] | null {
+  if (before.length !== after.length) return null;
+  const was = new Map(before.map((n) => [n.id, n]));
+  const edits = new Map<string, string>();
+  for (const a of after) {
+    const b = was.get(a.id);
+    if (!b) return null;
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      // Figma renames auto-named text layers along with their copy.
+      if (k === "name" || JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;
+      if (k !== "text" || typeof a.text !== "string" || typeof b.text !== "string") return null;
+      if (edits.has(b.text) && edits.get(b.text) !== a.text) return null; // the same copy changed two ways
+      edits.set(b.text, a.text);
+    }
+  }
+  return [...edits].map(([from, to]) => ({ from, to }));
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The responsive source with each edit applied where the old copy is a whole text run between
+ * tags, or null when one is not found that way (split by markup, or only part of a text).
+ */
+export function applyTextEdits(html: string, edits: TextEdit[]): string | null {
+  let out = html;
+  for (const e of edits) {
+    let hit = false;
+    for (const [from, to] of [
+      [e.from, e.to],
+      [escapeHtml(e.from), escapeHtml(e.to)],
+    ] as const) {
+      const re = new RegExp(`(>\\s*)${escapeRegex(from)}(\\s*<)`, "g");
+      if (!re.test(out)) continue;
+      out = out.replace(re, (_, a: string, b: string) => `${a}${to}${b}`);
+      hit = true;
+      break;
+    }
+    if (!hit) return null;
+  }
+  return out;
+}

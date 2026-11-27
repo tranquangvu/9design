@@ -142,6 +142,8 @@ Third round:
 |---|---|---|
 | U1 | `preview.ts`: follows `render_html` input as it streams (Claude Code stream-json and the Claude API), lays out the HTML so far every ~2.5s in headless Chrome (design-system CSS, device chrome, nothing fetched) and sends a ~420px JPEG as `draft_preview`; the plugin shows it under "Drafting…" until the call is complete | ✅ in Figma: "A pricing page…" showed 2 plans after ~20s, 3 plans and the comparison table 10s later, and cleared when the render started; unit tests + a Chrome e2e test. OpenAI/Gemini: no preview yet |
 
+| U6 | `/responsive sync` for copy-only hand edits: the edited version is compared with its snapshot (`textOnlyEdits`); the same texts are updated in the other versions and in the source (`applyTextEdits`), no model turn. Anything beyond copy still goes to the model. Also: snapshots are read one frame per call (a shared `get_selection` read was cut at 400 nodes, which broke both this and `<designer_edits>`), truncated frames are not snapshotted, tracked frames are refreshed after every turn (the model's own updates were reported as designer edits), the versions of a selected responsive design are tracked, and a snapshot is found in recent sessions when the plugin was reopened | ✅ in Figma: hand edit of the Mobile pricing title → `/responsive sync` → "update 2 changes", no model turn, all 3 widths and the source have the new title; unit + e2e tests |
+
 Not done: U5 (page per job, needs a product decision), U6 (text-only `/responsive sync`), the blank band under the Button row in the component sheet.
 
 ## Notes
