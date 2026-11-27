@@ -1,0 +1,296 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { RenderInput } from "@9design/shared";
+import { browserPool, findBrowser } from "../src/html/browser";
+import { colorHex, parseColor, toHex } from "../src/html/color";
+import { convert, buildText } from "../src/html/convert";
+import { parseBackgroundImage, parseShadows, primaryFamily } from "../src/html/css";
+import type { RawEl, RawNode, RawRun } from "../src/html/extract";
+import { buildDocument, htmlToDsl, splitTailwindBlocks } from "../src/html";
+import { candidates, tailwindCss } from "../src/html/tailwind";
+
+// ---------- pure parsing ----------
+
+describe("html: CSS colors", () => {
+  it("converts every space Chrome reports to hex", () => {
+    expect(toHex(parseColor("oklch(0.585 0.233 277.117)")!)).toBe("#615FFF"); // Tailwind indigo-500
+    expect(toHex(parseColor("oklab(0 0 0 / 0.1)")!)).toBe("#0000001A");
+    expect(toHex(parseColor("rgb(255, 0, 0)")!)).toBe("#FF0000");
+    expect(toHex(parseColor("rgba(0, 0, 0, 0.5)")!)).toBe("#00000080");
+    expect(toHex(parseColor("color(srgb 1 0 0 / 0.5)")!)).toBe("#FF000080");
+    expect(toHex(parseColor("lab(50 0 0)")!)).toBe("#777777");
+    expect(toHex(parseColor("#abc")!)).toBe("#AABBCC");
+  });
+
+  it("treats transparent as no color and rejects junk", () => {
+    expect(colorHex("rgba(0, 0, 0, 0)")).toBeNull();
+    expect(colorHex("transparent")).toBeNull();
+    expect(parseColor("var(--x)")).toBeNull();
+  });
+});
+
+describe("html: shadows, gradients, fonts", () => {
+  it("parses Tailwind shadows and drops its transparent placeholders", () => {
+    const value =
+      "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 10px 15px -3px, oklab(0 0 0 / 0.05) 0px 0px 0px 1px, rgb(255, 255, 255) 0px 1px 0px 0px inset";
+    expect(parseShadows(value)).toEqual([
+      { color: "#0000001A", x: 0, y: 10, blur: 15, spread: -3 },
+      { color: "#0000000D", x: 0, y: 0, blur: 0, spread: 1 },
+      { color: "#FFFFFF", x: 0, y: 1, blur: 0, inset: true },
+    ]);
+    expect(parseShadows("none")).toEqual([]);
+  });
+
+  it("parses gradients (keywords, angles, interpolation spaces, transparent stops) and image layers", () => {
+    const box = { w: 200, h: 100 };
+    expect(parseBackgroundImage("linear-gradient(to right in oklab, oklch(0.585 0.233 277.117) 0%, rgba(0, 0, 0, 0) 100%)", box)).toEqual([
+      { type: "linear", angle: 90, stops: [{ color: "#615FFF", position: 0 }, { color: "#00000000", position: 1 }] },
+    ]);
+    const [g] = parseBackgroundImage("linear-gradient(135deg, rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255))", box);
+    expect(g).toMatchObject({ type: "linear", angle: 135, stops: [{ position: 0 }, { position: 0.5 }, { position: 1 }] });
+    expect(parseBackgroundImage('url("https://example.com/a.jpg"), radial-gradient(circle, rgb(0, 0, 0) 0%, rgb(255, 255, 255) 100%)', box)).toEqual([
+      { type: "image", url: "https://example.com/a.jpg" },
+      { type: "radial", stops: [{ color: "#000000", position: 0 }, { color: "#FFFFFF", position: 1 }] },
+    ]);
+    expect(parseBackgroundImage("conic-gradient(red, blue)", box)).toEqual([{ type: "unsupported", what: "conic-gradient" }]);
+  });
+
+  it("picks the first family Figma can use", () => {
+    expect(primaryFamily('"Playfair Display", Georgia, serif')).toBe("Playfair Display");
+    expect(primaryFamily('-apple-system, "system-ui", sans-serif')).toBe("Inter");
+    expect(primaryFamily("ui-monospace, monospace")).toBe("JetBrains Mono");
+  });
+});
+
+describe("html: rich text", () => {
+  const style = (over: Record<string, string> = {}) => ({
+    color: "rgb(17, 17, 17)",
+    "font-family": "Inter",
+    "font-size": "16px",
+    "font-weight": "400",
+    "font-style": "normal",
+    "letter-spacing": "normal",
+    "text-decoration-line": "none",
+    "white-space": "normal",
+    ...over,
+  });
+
+  it("collapses whitespace like CSS and turns style changes into spans", () => {
+    const runs: RawRun[] = [
+      { text: "\n   Ship   ", s: style() },
+      { text: " faster ", s: style({ "font-weight": "700", color: "rgb(255, 0, 0)" }) },
+      { text: "today.\n", s: style() },
+      { text: "\n", br: true, s: style() },
+      { text: "  Really.", s: style({ "font-style": "italic" }) },
+    ];
+    const { text, style: base, spans } = buildText(runs);
+    expect(text).toBe("Ship faster today.\nReally.");
+    expect(base).toMatchObject({ fontFamily: "Inter", fontWeight: 400, fontSize: 16, color: "#111111" });
+    expect(spans).toEqual([
+      { start: 5, end: 12, fontWeight: 700, color: "#FF0000" },
+      { start: 19, end: 26, italic: true },
+    ]);
+  });
+
+  it("gives gradient text (background-clip: text) a gradient color", () => {
+    const { style: s } = buildText([
+      { text: "Glow", s: style({ color: "rgba(0, 0, 0, 0)", "background-clip": "text", "background-image": "linear-gradient(to right, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)" }) },
+    ]);
+    expect(s.color).toEqual({ type: "linear", angle: 90, stops: [{ color: "#FF0000", position: 0 }, { color: "#0000FF", position: 1 }] });
+  });
+});
+
+// ---------- layout conversion from hand-made box trees ----------
+
+const S = (over: Record<string, string> = {}): Record<string, string> => ({
+  display: "block",
+  position: "static",
+  "background-color": "rgba(0, 0, 0, 0)",
+  "background-image": "none",
+  "box-shadow": "none",
+  opacity: "1",
+  "overflow-x": "visible",
+  "overflow-y": "visible",
+  "font-family": "Inter",
+  "font-size": "16px",
+  "font-weight": "400",
+  "line-height": "24px",
+  color: "rgb(0, 0, 0)",
+  "text-align": "start",
+  "white-space": "normal",
+  ...over,
+});
+const el = (x: number, y: number, w: number, h: number, s: Record<string, string>, kids: RawNode[] = [], extra: Partial<RawEl> = {}): RawEl => ({
+  t: "el",
+  tag: "div",
+  x,
+  y,
+  w,
+  h,
+  s,
+  a: {},
+  kids,
+  autoW: true,
+  autoH: true,
+  ...extra,
+});
+const text = (x: number, y: number, w: number, h: number, value: string, lines = 1): RawNode => ({
+  t: "text",
+  x,
+  y,
+  w,
+  h,
+  lines,
+  runs: [{ text: value, s: S() }],
+});
+const byName = (nodes: any[], name: string) => nodes.find((n) => n.name === name);
+
+describe("html: box tree → DSL", () => {
+  it("maps a flex row: alignment, gaps, hugging children, collapsed text holders", () => {
+    const nav = el(0, 0, 800, 64, S({ display: "flex", "justify-content": "space-between", "align-items": "center", "padding-left": "32px", "padding-right": "32px" }), [
+      el(32, 20, 60, 24, S(), [text(32, 22, 60, 20, "Logo")], { a: { "data-name": "Logo" } }),
+      el(700, 12, 68, 40, S({ "background-color": "rgb(0, 0, 0)", "padding-left": "12px", "padding-right": "12px", "padding-top": "8px", "padding-bottom": "8px", "border-top-left-radius": "8px", "border-top-right-radius": "8px", "border-bottom-right-radius": "8px", "border-bottom-left-radius": "8px" }), [
+        text(712, 22, 44, 20, "Sign up"),
+      ], { tag: "button" }),
+    ], { tag: "nav", autoW: false, autoH: false });
+    const body = el(0, 0, 800, 64, S(), [nav]);
+    const { nodes } = convert(body, { width: 800 });
+    expect(RenderInput.safeParse({ nodes }).success).toBe(true);
+
+    expect(nodes[0]).toMatchObject({ type: "frame", layout: "horizontal", width: 800, height: 64, mainAlign: "space-between", crossAlign: "center", padding: [0, 32, 0, 32], fill: "#FFFFFF" });
+    // The logo div held only text: it is that text node, named by data-name.
+    expect(byName(nodes, "Logo")).toMatchObject({ type: "text", text: "Logo", width: "hug", lineHeight: 24 });
+    expect(byName(nodes, "Button")).toMatchObject({ type: "frame", fill: "#000000", radius: 8, padding: [8, 12, 8, 12], width: "hug", height: "hug" });
+    expect(byName(nodes, "Sign up")).toMatchObject({ type: "text", parent: byName(nodes, "Button").id });
+  });
+
+  it("turns uneven vertical gaps into a gap plus spacers, and stretches full-width children", () => {
+    const col = el(0, 0, 400, 144, S(), [
+      el(0, 0, 400, 24, S(), [text(0, 2, 120, 20, "Title")]),
+      el(0, 32, 400, 48, S(), [text(0, 34, 400, 44, "A paragraph that wraps onto a second line.", 2)]),
+      el(0, 104, 400, 40, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false }),
+    ]);
+    const { nodes } = convert(el(0, 0, 400, 144, S(), [col]), { width: 400 });
+    const root = nodes[0] as any;
+    expect(root).toMatchObject({ layout: "vertical", gap: 8 });
+    const kids = nodes.filter((n: any) => n.parent === root.id) as any[];
+    expect(kids.map((k) => k.name)).toEqual(["Title", "A paragraph that wraps onto a second l", "Spacer", "Frame"].map((n, i) => (i === 1 ? expect.stringContaining("A paragraph") : n)));
+    expect(kids[1]).toMatchObject({ type: "text", width: "fill" });
+    expect(kids[2]).toMatchObject({ name: "Spacer", height: 16 });
+    expect(kids[3]).toMatchObject({ fill: "#F0F0F0", width: "fill", height: 40 });
+  });
+
+  it("maps grid columns to equal fill children and absolute children to absolute positioning", () => {
+    const card = (x: number) => el(x, 0, 120, 80, S({ "background-color": "rgb(255, 255, 255)" }), [text(x + 8, 8, 40, 20, "Card")], { autoW: true });
+    const grid = el(0, 0, 400, 80, S({ display: "grid", "column-gap": "20px", position: "relative" }), [
+      card(0),
+      card(140),
+      card(280),
+      el(380, -8, 24, 24, S({ position: "absolute", "background-color": "rgb(255, 0, 0)" }), [], { autoW: false, autoH: false, a: { "data-name": "Badge" } }),
+    ]);
+    const { nodes } = convert(el(0, 0, 400, 80, S(), [grid]), { width: 400 });
+    const root = nodes[0] as any;
+    expect(root).toMatchObject({ layout: "horizontal", gap: 20 });
+    const cards = nodes.filter((n: any) => n.parent === root.id && n.fill === "#FFFFFF");
+    expect(cards).toHaveLength(3);
+    for (const c of cards) expect(c).toMatchObject({ width: "fill" });
+    expect(byName(nodes, "Badge")).toMatchObject({ position: "absolute", x: 380, y: -8, width: 24, height: 24 });
+  });
+
+  it("maps HTML ids and design-system attributes", () => {
+    const box = el(0, 0, 200, 100, S({ "background-color": "rgb(1, 2, 3)" }), [text(0, 0, 50, 20, "Hi")], { a: { id: "hero", "data-fill": "$color/brand" }, autoW: false, autoH: false });
+    const { nodes, ids } = convert(el(0, 0, 200, 100, S(), [box, el(0, 100, 200, 0, S())]), { width: 200 });
+    expect(ids).toEqual({ hero: "hero" });
+    expect(nodes.find((n) => n.id === "hero")).toMatchObject({ fill: "$color/brand" });
+  });
+});
+
+describe("html: document and Tailwind", () => {
+  it("compiles only the classes used, with Figma-friendly font defaults", async () => {
+    expect(candidates(`<div class="p-4  bg-indigo-500" class='x'><p class="text-sm">`)).toEqual(["p-4", "bg-indigo-500", "x", "text-sm"]);
+    const css = await tailwindCss(`<div class="p-4 bg-indigo-500"></div>`, []);
+    expect(css).toContain(".p-4");
+    expect(css).toContain(".bg-indigo-500");
+    expect(css).not.toContain(".bg-red-500");
+    expect(css).toContain('--font-sans: "Inter"');
+    const themed = await tailwindCss(`<div class="bg-brand"></div>`, ["@theme { --color-brand: #123456; }"]);
+    expect(themed).toContain("--color-brand: #123456");
+  });
+
+  it("pulls out tailwind style blocks and wraps fragments in a document", () => {
+    const { html, blocks } = splitTailwindBlocks(`<style type="text/tailwindcss">@theme { --color-x: red; }</style><div>hi</div>`);
+    expect(blocks).toEqual(["@theme { --color-x: red; }"]);
+    expect(html).toBe("<div>hi</div>");
+    expect(buildDocument("<div>hi</div>", "a{}")).toMatch(/^<!doctype html><html><head><meta charset="utf-8"><style>a\{\}<\/style><\/head><body><div>hi<\/div>/);
+    expect(buildDocument("<html><head><title>x</title></head><body></body></html>", "a{}")).toContain('<head><meta charset="utf-8"><style>a{}</style><title>');
+  });
+});
+
+// ---------- real Chrome (skipped when none is installed) ----------
+
+const browser = await findBrowser();
+
+describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
+  let canary: Server;
+  let canaryUrl: string;
+  let hits = 0;
+  beforeAll(async () => {
+    canary = createServer((_, res) => {
+      hits++;
+      res.end("x");
+    });
+    await new Promise<void>((r) => canary.listen(0, "127.0.0.1", () => r()));
+    canaryUrl = `http://127.0.0.1:${(canary.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    canary.close();
+    await browserPool.close();
+  });
+
+  it("converts a Tailwind page into auto-layout DSL", async () => {
+    const html = `
+      <div class="bg-slate-950 text-white" data-name="Landing">
+        <nav class="flex items-center justify-between px-12 h-16 border-b border-white/10">
+          <span class="text-lg font-semibold">Nova</span>
+          <a id="cta" class="px-4 py-2 rounded-lg bg-indigo-500 text-sm shadow-lg">Get started</a>
+        </nav>
+        <section class="px-12 py-24 flex flex-col items-center text-center">
+          <h1 class="text-6xl font-bold">Ship <span class="bg-gradient-to-r from-indigo-400 to-pink-400 bg-clip-text text-transparent">beautiful</span> products</h1>
+          <div class="mt-16 grid grid-cols-3 gap-6 w-full">
+            <div class="p-6 rounded-2xl bg-white/5 backdrop-blur"><iconify-icon icon="lucide:zap" class="size-6 text-indigo-400"></iconify-icon></div>
+            <div class="p-6 rounded-2xl bg-white/5 backdrop-blur"></div>
+            <div class="p-6 rounded-2xl bg-white/5 backdrop-blur"></div>
+          </div>
+        </section>
+      </div>`;
+    const { nodes, ids, warnings } = await htmlToDsl({ html, width: 1440 });
+    expect(warnings).toEqual([]);
+    const root = nodes[0] as any;
+    expect(root).toMatchObject({ type: "frame", name: "Landing", width: 1440, height: "hug", layout: "vertical", fill: "#020618" });
+    const nav = byName(nodes, "Navigation");
+    expect(nav).toMatchObject({ layout: "horizontal", mainAlign: "space-between", crossAlign: "center", height: 64, stroke: { width: [0, 0, 1, 0] } });
+    expect(ids).toEqual({ cta: "cta" });
+    expect(nodes.find((n) => n.id === "cta")).toMatchObject({ fill: "#615FFF", radius: 8, shadow: expect.any(Array) });
+    const h1 = nodes.find((n: any) => n.type === "text" && n.text === "Ship beautiful products") as any;
+    expect(h1.spans).toEqual([{ start: 5, end: 14, color: expect.objectContaining({ type: "linear", angle: 90 }) }]);
+    const cards = nodes.filter((n: any) => n.backdropBlur);
+    expect(cards).toHaveLength(3);
+    for (const c of cards) expect(c).toMatchObject({ width: "fill", radius: 16, fill: "#FFFFFF0D" });
+    expect(nodes.find((n) => n.type === "icon")).toMatchObject({ icon: "lucide:zap", size: 24, color: "#7C86FF" });
+  });
+
+  it("runs no scripts and makes no requests to local servers", async () => {
+    const html = `
+      <script>document.body.innerHTML = "<p>hacked</p>"</script>
+      <p onclick="x()">safe</p>
+      <img src="${canaryUrl}/a.png" class="w-10 h-10">
+      <link rel="stylesheet" href="${canaryUrl}/a.css">
+      <iframe src="${canaryUrl}/frame"></iframe>
+      <div style="background-image: url('${canaryUrl}/bg.png')" class="h-4"></div>`;
+    const { nodes } = await htmlToDsl({ html, width: 400 });
+    const texts = nodes.filter((n: any) => n.type === "text").map((n: any) => n.text);
+    expect(texts).toEqual(["safe"]);
+    expect(hits).toBe(0);
+  });
+});

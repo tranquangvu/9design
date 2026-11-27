@@ -10,12 +10,22 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { WebSocket } from "ws";
 import { PROTOCOL_VERSION, type ClientMessage, type ModelRef, type ServerMessage } from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
+import { browserPool, findBrowser } from "../src/html/browser";
 import { readMemory } from "../src/memory";
 import { startServer } from "../src/server";
 import { startMockAnthropic, type MockAnthropic } from "./mockAnthropic";
 import { startMockGemini, startMockOpenAI, type MockProvider } from "./mockProviders";
 
 /** End-to-end: fake plugin (WebSocket client) ⇄ companion ⇄ scripted Anthropic API. */
+
+/** render_html tests need a local Chrome-family browser; they are skipped without one. */
+const chrome = await findBrowser();
+/** A plugin answer to render: Figma ids for every DSL id. */
+const rendered = (input: any) => ({
+  rootId: "9:1",
+  created: Object.fromEntries(input.nodes.map((n: any, i: number) => [n.id, `9:${i + 1}`])),
+  warnings: [],
+});
 
 let api: MockAnthropic;
 let wss: Server;
@@ -34,6 +44,7 @@ beforeAll(async () => {
 afterAll(async () => {
   wss.close();
   await api.close();
+  await browserPool.close();
 });
 
 async function listen(cfg: Config): Promise<Server> {
@@ -169,7 +180,17 @@ describe("agent turn", () => {
     const req = api.requests.at(-2)!;
     expect(req).toMatchObject({ model: "claude-opus-5-5", thinking: { type: "adaptive" }, fallbacks: "default", cache_control: { type: "ephemeral" } });
     expect(req.system[0].cache_control).toEqual({ type: "ephemeral" });
-    expect(req.tools.map((t: any) => t.name)).toEqual(["render", "update", "get_selection", "screenshot", "get_design_context", "get_page_overview", "load_skill", "remember"]);
+    expect(req.tools.map((t: any) => t.name)).toEqual([
+      "render",
+      "update",
+      "get_selection",
+      "screenshot",
+      "get_design_context",
+      "get_page_overview",
+      "render_html",
+      "load_skill",
+      "remember",
+    ]);
     expect(req.tools.every((t: any) => t.eager_input_streaming)).toBe(true);
     expect(req.system[1].text).toContain("- mobile-app:");
 
@@ -194,6 +215,24 @@ describe("agent turn", () => {
     expect(ran).toBe(false);
     const result = api.requests.at(-1)!.messages.at(-1).content[0];
     expect(result).toMatchObject({ type: "tool_result", is_error: true, content: expect.stringContaining("INVALID_INPUT") });
+    p.close();
+  });
+
+  it.skipIf(!chrome)("render_html lays HTML out in Chrome and draws it with the render tool", async () => {
+    const calls: { name: string; input: any; source: string }[] = [];
+    const p = new FakePlugin("null", (name, input, source) => (calls.push({ name, input, source }), rendered(input)));
+    await p.pair();
+    const html = `<div class="p-6 flex items-center gap-4 bg-white"><span class="text-sm">Total</span><button id="buy" class="px-4 py-2 rounded-lg bg-black text-white">Buy</button></div>`;
+    api.script({ blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 390 } }] }, { blocks: [{ type: "text", text: "Done." }] });
+    p.prompt("a checkout bar");
+    await p.next("turn_end");
+
+    expect(calls.map((c) => `${c.name}:${c.source}`)).toEqual(["render:agent"]);
+    const nodes = calls[0]!.input.nodes;
+    expect(nodes[0]).toMatchObject({ type: "frame", layout: "horizontal", width: 390, padding: 24, gap: 16, crossAlign: "center", fill: "#FFFFFF" });
+    expect(nodes.find((n: any) => n.id === "buy")).toMatchObject({ type: "frame", fill: "#000000", radius: 8 });
+    const result = api.requests.at(-1)!.messages.at(-1).content[0];
+    expect(JSON.parse(result.content)).toEqual({ rootId: "9:1", layers: nodes.length, ids: { buy: expect.stringMatching(/^9:/) } });
     p.close();
   });
 
@@ -323,7 +362,9 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
   it("lists canvas and workspace tools with instructions", async () => {
     const client = await mcpClient();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["render", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief"]));
+    expect(names).toEqual(
+      expect.arrayContaining(["render", "render_html", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief"]),
+    );
     expect(client.getInstructions()).toContain("get_project_context");
     await client.close();
   });
@@ -359,6 +400,14 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     const bad = await client.callTool({ name: "render", arguments: { nodes: [] } });
     expect(bad.isError).toBe(true);
     expect(calls).toHaveLength(1);
+
+    if (chrome) {
+      const html = await client.callTool({ name: "render_html", arguments: { html: `<div class="p-4 bg-rose-50">Hi</div>`, width: 320 } });
+      expect(html.isError).toBeFalsy();
+      expect(JSON.stringify(html.content)).toContain("1:1");
+      expect(calls).toEqual(["a:render:mcp", "a:render:mcp"]);
+      calls.pop();
+    }
 
     const remembered = await client.callTool({ name: "remember", arguments: { scope: "project", text: "Use 12px radius on cards" } });
     expect(remembered.isError).toBeFalsy();

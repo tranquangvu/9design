@@ -12,6 +12,8 @@ export default defineConfig({
       // Never run the real CLIs from tests. Tests that need them point these at test/fake*.mjs.
       NINEDESIGN_CLAUDE_BIN: join(tmpdir(), "9design-no-claude"),
       NINEDESIGN_CODEX_BIN: join(tmpdir(), "9design-no-codex"),
+      // render_html tests use the local Chrome when there is one, without fetching Google Fonts.
+      NINEDESIGN_HTML_FONTS: "off",
     },
     testTimeout: 20_000,
   },
