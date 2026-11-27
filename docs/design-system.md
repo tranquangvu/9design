@@ -10,7 +10,7 @@ A project starts by choosing its design system, the way shadcn/ui's project buil
 | Base color | Neutral, Stone, Zinc, Mauve, Olive, Mist, Taupe | shadcn/ui themes (all 31 tokens, light and dark) |
 | Theme (accent) | Base, Amber … Yellow (17), or **Custom** | shadcn/ui accent themes (primary, secondary, charts, sidebar primary), or tokens generated from the user's brand color |
 | Individual colors | any token, per appearance | Hand-picked values (`#RRGGBB` or `#RRGGBBAA`) applied last |
-| Font / Headings | 17 sans, 2 mono, 7 serif Google Fonts | shadcn/ui's font list. All of them exist in Figma |
+| Font / Headings | 91 Google Fonts: 44 sans, 24 serif, 12 display, 11 mono (`packages/shared/src/fonts.ts`) | A curated list of well-made families (shadcn/ui's list plus Be Vietnam Pro, Plus Jakarta Sans, Fraunces, Newsreader, Unbounded, Fira Code, …). All exist in Figma. Each entry records Vietnamese support and weight range from Google Fonts' metadata; the panel can show only fonts with Vietnamese |
 | Radius | 0, 0.3, 0.5, 0.625, 0.75, 1 rem | `--radius`. The scale is sm = r − 4px, md = r − 2px, lg = r, xl = r + 4px, … up to 4xl = r + 16px |
 | Icons | Lucide, Tabler, Hugeicons, Phosphor, Remix | Iconify prefixes `lucide`, `tabler`, `hugeicons`, `ph`, `ri` |
 | Appearance | Light, Dark | The default mode for designs |
