@@ -35,7 +35,34 @@ function context(): PromptContext {
 }
 
 figma.on("selectionchange", () => post({ type: "context", context: context() }));
-figma.on("currentpagechange", () => post({ type: "context", context: context() }));
+figma.on("currentpagechange", () => {
+  post({ type: "context", context: context() });
+  watchPage();
+});
+
+// ---------- one undo step per AI turn ----------
+// Plugin edits pile up in one undo entry until commitUndo; committing at every turn
+// boundary makes each turn one step. "Undo" is offered only until the user edits.
+const READ_ONLY = new Set(["get_selection", "screenshot", "get_design_context", "get_page_overview", "check_design", "get_texts", "node_info", "nodes_exist"]);
+let toolsRunning = 0;
+let turnChanged = false;
+let undoAvailable = false;
+const setUndo = (available: boolean) => {
+  if (undoAvailable === available) return;
+  undoAvailable = available;
+  post({ type: "undo_state", available });
+};
+let watched: PageNode | null = null;
+const onNodeChange = () => {
+  // Changes while no tool runs are the user's own edits: undoing now would undo them.
+  if (!toolsRunning) setUndo(false);
+};
+function watchPage() {
+  watched?.off("nodechange", onNodeChange);
+  watched = figma.currentPage;
+  watched.on("nodechange", onNodeChange);
+}
+watchPage();
 
 figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
@@ -46,6 +73,19 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     }
     case "save_token":
       await figma.clientStorage.setAsync(TOKEN_KEY, msg.token);
+      break;
+    case "turn_boundary":
+      figma.commitUndo();
+      if (msg.end) setUndo(turnChanged);
+      else setUndo(false);
+      turnChanged = false;
+      break;
+    case "undo_turn":
+      if (undoAvailable) {
+        figma.triggerUndo();
+        figma.notify("Undid the AI's last changes");
+      }
+      setUndo(false);
       break;
     case "notify":
       figma.notify(msg.text);
@@ -61,11 +101,16 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       break;
     }
     case "run_tool":
+      toolsRunning++;
+      if (!READ_ONLY.has(msg.name)) turnChanged = true;
       try {
         const result = await runTool(msg.name, msg.input, msg.assets ?? {});
         post({ type: "tool_done", callId: msg.callId, ok: true, result });
       } catch (err) {
         post({ type: "tool_done", callId: msg.callId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      } finally {
+        // Node change events arrive asynchronously after the edits; keep them attributed to the tool.
+        setTimeout(() => toolsRunning--, 300);
       }
       break;
   }

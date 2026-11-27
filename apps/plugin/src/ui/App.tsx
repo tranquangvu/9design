@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { PaperclipIcon, ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
+import { Undo2Icon, PaperclipIcon, ArrowUpIcon, CheckIcon, CpuIcon, FolderIcon, Loader2Icon, PaletteIcon, PlusIcon, SparklesIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -103,6 +103,7 @@ export function App() {
   const [mcpUrl, setMcpUrl] = useState("");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  const [undoAvailable, setUndoAvailable] = useState(false);
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -124,6 +125,8 @@ export function App() {
         setContext(msg.context);
         // Tell the companion this file is the one being worked on (routes Claude Code's tool calls).
         send({ type: "focus", context: msg.context });
+      } else if (msg.type === "undo_state") {
+        setUndoAvailable(msg.available);
       } else if (msg.type === "tool_done") {
         updateTool(msg.callId, msg.ok ? "ok" : "error");
         send(msg.ok ? { type: "tool_result", callId: msg.callId, ok: true, result: msg.result } : { type: "tool_result", callId: msg.callId, ok: false, error: msg.error });
@@ -211,6 +214,7 @@ export function App() {
         break;
       case "turn_end":
         setBusy(false);
+        toMain({ type: "turn_boundary", end: true });
         if (msg.usage.inputTokens || msg.usage.outputTokens) setUsage(msg.usage);
         break;
       case "workspace":
@@ -278,6 +282,7 @@ export function App() {
     const command = text.split(/\s+/, 1)[0]!.toLowerCase();
     if (command === "/clear") return newSession();
     if (command === "/help") return push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
+    toMain({ type: "turn_boundary", end: false });
     push({ kind: "user", text: attachments.length ? `${text}\n📎 ${attachments.length} image${attachments.length > 1 ? "s" : ""}` : text });
     setBusy(true);
     setUsage(null);
@@ -418,6 +423,14 @@ export function App() {
             onShow={(id) => toMain({ type: "show_node", id })}
             onContinue={() => send({ type: "continue_flow", context, model })}
           />
+        )}
+        {undoAvailable && !working && (
+          <div className="mx-2 mb-2 flex shrink-0 items-center justify-between gap-2 rounded-md border border-dashed px-2.5 py-1.5 text-xs text-muted-foreground">
+            <span>Not what you wanted?</span>
+            <Button variant="outline" size="xs" onClick={() => toMain({ type: "undo_turn" })}>
+              <Undo2Icon /> Undo AI changes
+            </Button>
+          </div>
         )}
         {review && (
           <ReviewCard review={review} onShow={(id) => toMain({ type: "show_node", id })} onDismiss={() => setReview(null)} />
