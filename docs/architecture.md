@@ -59,6 +59,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |
+| `node_info`, `nodes_exist`, `swap_components` | plugin (internal) | Sizes/names of nodes, existence checks, and moving instances to regenerated component sets |
 | `render_html` | companion → plugin | Lay out HTML + Tailwind in headless Chrome, convert it to DSL, then `render` it ([html.md](html.md)) |
 | `load_skill` | companion | Load a skill's full instructions |
 | `remember` | companion | Append to user or project memory |

@@ -19,7 +19,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claudeCode.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `localTools.ts`: tools that run in the companion (`render_html`, `load_skill`, `remember`, `write_project_brief`). Local tools get `callTool` to reach the canvas.
   - `design/`: the project's design system ([docs/design-system.md](docs/design-system.md)). `system.ts` (storage, Tailwind theme, apply payload, text styles, prompt section, style guide HTML), `kit.ts` (`ds-*` component classes per style), `components.ts` (the base component sheet and the kit → instance resolver).
-  - `html/`: HTML → DSL for `render_html` ([docs/html.md](docs/html.md)). `tailwind.ts` (Tailwind v4 compile), `browser.ts` (browser lookup, shared headless Chrome, locked-down page), `extract.ts` (page-side scripts as **strings**), `convert.ts` (box tree → auto-layout DSL), `css.ts` / `color.ts` (computed-value parsing).
+  - `html/`: HTML → DSL for `render_html` ([docs/html.md](docs/html.md)). `tailwind.ts` (Tailwind v4 compile), `browser.ts` (browser lookup, shared headless Chrome, locked-down page), `extract.ts` (page-side scripts as **strings**), `convert.ts` (box tree → auto-layout DSL), `fromDsl.ts` (the inverse: selection DSL → HTML + Tailwind for editing), `css.ts` / `color.ts` (computed-value parsing).
   - `server.ts`: HTTP + WebSocket server on one port, pairing, commands (`/init`, `/compact`, `/remember`), workspace messages, tool round-trips.
   - `mcp.ts`: stateless Streamable HTTP MCP endpoint (`POST /mcp`) exposing the canvas and local tools. Callers are CLI processes started by the companion (per-turn token, routed to the plugin that sent the prompt) or the user's own Claude Code terminal (pairing token, routed to the most recently focused plugin via `PluginHub`).
   - `assets.ts`: icon (Iconify) and image downloads with the SSRF guard.
@@ -57,6 +57,7 @@ pnpm dev:plugin
 - The output must stay valid `RenderInput` (`htmlToDsl` checks it). A new CSS feature usually needs a DSL property first (see "Changing the DSL").
 - Never loosen the page sandbox: no `script-src`, no `continue()` for hosts other than Google Fonts, images only through `fetchImage`. The canary test in `test/html.test.ts` must keep passing.
 - Update `docs/html.md` and the HTML part of `DESIGN_GUIDE` in `prompt.ts` when the model-facing conventions change.
+- Keep `convert.ts` and `fromDsl.ts` symmetric: a new property needs both directions, and the round trip in `test/selection.test.ts` must stay lossless.
 
 ### Changing the design system
 - New choices go in `packages/shared/src/design.ts` (validated by `parseDesignSystem`, previewed by the plugin panel) and, for styles, a kit entry in `design/kit.ts`. The kit must compile for every style (`test/design.test.ts`).

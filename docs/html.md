@@ -100,6 +100,30 @@ The HTML is model output, so it is treated as hostile:
 
 One browser process is shared, started on first use, and closed after 3 idle minutes. Without a browser the tool returns an error that tells the model to use `render` instead.
 
+## Editing a selection (canvas → HTML → canvas)
+
+`html/fromDsl.ts` is the inverse of the converter. It turns the selected layers (get_selection's DSL, Figma ids) into HTML + Tailwind:
+
+- auto layout becomes `flex`/`flex-col`, and fill/hug/fixed sizing becomes `flex-1`, `self-stretch`, `w-fit` or `w-[Npx]`;
+- gap and padding become Tailwind steps;
+- theme tokens become semantic classes (`bg-card`, `text-muted-foreground`). Other tokens become `data-fill`/`data-color`;
+- Tailwind-named text styles become their classes (`text-xl font-semibold`), and effect styles become `shadow-*`;
+- strokes become borders (in layout), inset rings (outside layout) or rings (outside);
+- spans become `<span>`s;
+- images keep their URL (the plugin stores it when it draws them);
+- kit component instances become kit markup again (`ds-btn ds-btn-outline ds-btn-sm`), and other instances become `<figma-instance>`;
+- vectors and other unsupported layers become boxes marked `data-unsupported`.
+
+Every element carries `data-figma-id`.
+
+How it is used:
+
+- **Prompts with a selection** carry it automatically. Before the turn, the companion runs `get_selection` and puts the HTML in a `<selected_layers>` block of the `<context>` (capped at 24k characters). The model sees the layers without a tool round trip. This works for API models and for CLIs.
+- **`get_selection`** results gain `html` next to `nodes`, for the agent, CLIs and MCP clients alike.
+- **`render_html` with `replaceId`** lays the HTML out at the replaced layer's width (via the internal `node_info` tool) and keeps its name, unless given others. In the plugin, the replacement takes the old layer's place, `fill` sizing and absolute position in its auto-layout parent.
+
+Round trip: HTML → canvas → HTML → canvas gives the same layers, checked by `test/selection.test.ts`. So a model that changes one thing leaves the rest intact. Two conversion details make this hold. A `<body>` holding a single full-width element yields that element as the root, not a wrapper. Paddings that were equal stay equal when snapped.
+
 ## Debugging
 
 ```bash

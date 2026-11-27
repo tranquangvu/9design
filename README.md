@@ -91,7 +91,7 @@ Then ask Claude Code: *"Use 9design to design an onboarding flow in my open Figm
 | You type | What happens |
 | --- | --- |
 | A request with nothing selected | A new design, placed to the right of existing content |
-| A request with a frame selected | The agent edits that frame |
+| A request with layers selected | The agent edits only those layers: small changes in place (`update`), restyles by rewriting the selection's HTML in place (it keeps its position, sizing and name). Quick suggestions appear under the input |
 | "Give me 3 options for…" | Three variants side by side |
 | **Design** button | Choose the project's design system and apply it to the file (offered automatically in a new project) |
 | `/init` | Reads pages, styles, variables and components, then writes `PROJECT.md` |

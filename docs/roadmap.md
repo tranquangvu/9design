@@ -65,6 +65,12 @@
 - Tailwind spacing scale: `spacing/*` variables, snapping, gap/padding/radius bound to variables, border-box strokes
 - Every token named like its Tailwind class (colors, `spacing/4`, `rounded/md`, `text/sm`, `font-weight/medium`, `font/sans`, text styles `text-sm/font-medium`, effect styles `shadow/md`) with CSS variables as Dev Mode code syntax
 
+## Editing selections ✅
+
+- Prompts with a selection carry its HTML + Tailwind (`<selected_layers>`), produced by the canvas → HTML converter (`fromDsl.ts`); `get_selection` returns it too
+- Edits: `update` for small changes, edited HTML through `render_html` + `replaceId` for restyles; the replacement keeps the layer's place, fill sizing, absolute position, width and name
+- Lossless round trip (HTML → canvas → HTML → canvas), image URLs kept on read-back, quick suggestions for the selection in the plugin
+
 ## Phase 3: distribution (in progress)
 
 - ✅ API key in the OS keychain, with automatic migration and file fallback
