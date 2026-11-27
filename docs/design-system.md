@@ -46,6 +46,30 @@ Colors outside sRGB keep their lightness and hue and lose chroma until they fit.
 
 Plans that limit variable modes get a warning, and only the first mode is written.
 
+## Tokens named like Tailwind classes
+
+Everything written into the file is named after the Tailwind class it stands for, so a developer inspecting a layer in Dev Mode can read the code straight off it:
+
+| Token | Figma | Example name | Dev Mode code syntax (WEB) | Description |
+| --- | --- | --- | --- | --- |
+| Colors (31) | color variables, Light/Dark | `primary`, `muted-foreground`, `chart-1` | `var(--primary)` | `bg-primary · text-primary · border-primary` |
+| Spacing (34) | number variables, scope Gap | `spacing/4` | `--spacing(4)` | `p-4 · m-4 · gap-4 · 16px` |
+| Radius (7) | number variables, scope Corner radius | `rounded/md` | `var(--radius-md)` | `rounded-md · 8px` |
+| Font size (13) | number variables, scope Font size | `text/sm` | `var(--text-sm)` | `text-sm · 14px, line height 20px` |
+| Font weight (9) | number variables, scope Font weight | `font-weight/medium` | `var(--font-weight-medium)` | `font-medium · 500` |
+| Font family (3) | string variables | `font/sans`, `font/heading`, `font/mono` | `var(--font-sans)` | `font-sans · Inter` |
+| Text styles (52) | text styles bound to the variables above | `text-sm/font-medium`, `text-4xl/font-bold tracking-tight`, `font-mono/text-sm` | — | the full class list, e.g. `text-4xl font-bold tracking-tight font-heading · 36/40px` |
+| Shadows (7) | effect styles | `shadow/md` | — | `shadow-md` |
+
+- **Text styles:** sizes `text-xs` … `text-6xl` × weights normal, medium, semibold and bold. A `tracking-tight` variant exists for the semibold and bold weights from `text-2xl` up. Headings (`text-2xl` and up) use the heading font. Each style's size, weight and family are bound to the `text/*`, `font-weight/*` and `font/*` variables.
+- **Values:** taken from Tailwind v4's default theme (`packages/shared/src/tailwind.ts`). Colors and radius come from the chosen design system.
+- **Binding in designs:**
+  - colors, spacing, radius and font sizes bind to the variables;
+  - text whose size, weight, family, line height and tracking match a style gets that style;
+  - shadows that equal a `shadow-*` get its effect style;
+  - Tailwind rings become outside strokes.
+- **Older names:** names from earlier versions (`radius/*`, `Heading/H1`, `Label`, …) are renamed in place on the next apply, so existing bindings survive.
+
 ## Base components
 
 Applying also creates the base components as real Figma component sets on the Design System page. They are drawn with the style's kit, so they look like shadcn/ui's components in that style:

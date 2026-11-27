@@ -64,7 +64,8 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 | `background-clip: text` | gradient text color, on the run it applies to |
 | `border-*` | `stroke` with per-side widths, `dashed`/`dotted` → `dash` |
 | `border-*-radius` | `radius` (per corner, clamped to half the short side; `rounded-full` works) |
-| `box-shadow` (Tailwind shadows and rings) | `shadow` list, `inset` → inner shadow |
+| `box-shadow` (Tailwind shadows) | `shadow` list, `inset` → inner shadow; with a design system, an exact `shadow-*` match also gets the `shadow/<step>` effect style |
+| `ring-*` (a spread-only shadow) on a box without a border | an outside stroke |
 | `filter: blur()`, `backdrop-filter: blur()` | `blur`, `backdropBlur` |
 | `opacity`, `overflow: hidden` | `opacity`, `clip` |
 | font family/size/weight/style, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `text-decoration` | text properties |

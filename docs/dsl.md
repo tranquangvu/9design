@@ -60,6 +60,7 @@ An auto-layout container by default.
 | `blur` | number | — | layer blur |
 | `backdropBlur` | number | — | background blur (needs a translucent fill) |
 | `clip` | boolean | false | `clipsContent` |
+| `effectStyle` | string | — | Local effect style by name (e.g. `"shadow/md"`), applied instead of `shadow` when the file has it |
 | `strokeInLayout` | boolean | false | `strokesIncludedInLayout` (CSS border-box: strokes take layout space) |
 | `component` | string | — | Make the frame a main component with this name. Frames with the same name in one render are combined into a component set (`combineAsVariants`) |
 | `variant` | string | — | The variant's properties, e.g. `"Variant=Outline, Size=Sm"` |
@@ -151,7 +152,7 @@ Text that may wrap must use `width: "fill"` (or a number), which sets `textAutoR
 
 ## Spacing and radius variables
 
-When the file has `spacing/*` and `radius/*` number variables (written by the design system), every `gap`, padding and corner radius whose value equals one of them is bound to it. Projects with a design system also snap gaps and padding to the Tailwind spacing scale before rendering.
+When the file has `spacing/*`, `rounded/*` and `text/*` number variables (written by the design system), every `gap`, padding, corner radius and font size whose value equals one of them is bound to it. Projects with a design system also snap gaps and padding to the Tailwind spacing scale before rendering.
 
 ## Results
 

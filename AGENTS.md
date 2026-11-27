@@ -63,6 +63,7 @@ pnpm dev:plugin
 - Variable names are the shadcn token names in a `Theme` collection; text style names are fixed (`Heading/H1`, …). Renaming them breaks bindings in users' files.
 - `apply_design_system`, `swap_components` and `nodes_exist` are internal (`INTERNAL_TOOL_INPUTS`): the companion calls them, models never see them.
 - Component set names, variant names and text property names (`Button`, `Variant=Outline, Size=Sm`, `Label`) are a contract between `components.ts`'s sheet and its resolver, and with instances already in users' files (re-apply swaps by name). Change them together.
+- Token names mirror Tailwind classes (`spacing/4`, `rounded/md`, `text/sm`, `font-weight/medium`, `font/sans`, text styles `text-sm/font-medium`, effect styles `shadow/md`); values come from `packages/shared/src/tailwind.ts` (Tailwind v4 defaults). Renaming a token needs an entry in `applyPayload`'s `renames` so users' bindings survive.
 - Spacing stays on the Tailwind scale (`packages/shared/src/spacing.ts`): the converter snaps with `snapSpacing`, the companion snaps DSL calls (`snapDslSpacing`), the plugin binds `spacing/*` variables.
 
 ### Adding a companion-side (local) tool
