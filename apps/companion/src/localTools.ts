@@ -1,8 +1,10 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CanvasToolName, Flow } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
-import { htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
+import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
+import { componentName, htmlDocument, reactComponent } from "./exportCode";
 import { createFlow, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { SubmitReviewInput } from "./review";
@@ -191,6 +193,36 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  export_code: define({
+    description:
+      "Export a design as code for developers: React (TSX) or HTML, styled with Tailwind CSS v4 and the project's theme tokens (theme.css is written next to it). Files go to the project's exports folder; returns their paths and the code.",
+    schema: z.object({
+      nodeId: z.string().describe("Figma id of the frame or component to export"),
+      format: z.enum(["react", "html"]).default("react"),
+    }),
+    async run({ nodeId, format }, ctx) {
+      const read = (await ctx.callTool("get_selection", { ids: [nodeId] })) as { nodes?: { name: string }[]; html?: { id: string; html: string }[]; truncated?: boolean };
+      const html = read.html?.[0]?.html;
+      if (!html) throw new Error(`Could not read ${nodeId} as HTML.`);
+      const layer = read.nodes?.[0]?.name ?? "Design";
+      const name = componentName(layer);
+      const dir = join(projectDir(ctx.projectId), "exports", name);
+      await mkdir(dir, { recursive: true });
+      const file = join(dir, format === "react" ? `${name}.tsx` : "index.html");
+      const code = format === "react" ? reactComponent(layer, html) : htmlDocument(layer, html);
+      await writeFile(file, code);
+      const files = [file];
+      const ds = await loadDesignSystem(ctx.projectId);
+      if (ds) {
+        const theme = join(dir, "theme.css");
+        await writeFile(theme, `@import "tailwindcss";\n${designCss(ds.system)}\n`);
+        files.push(theme);
+      }
+      ctx.notify(`Exported ${name} (${format}) to ${dir}`);
+      return { files, ...(read.truncated ? { note: "The layer was large; the export is truncated." } : {}), code: code.slice(0, 16_000) };
+    },
+  }),
+
   plan_variants: define({
     description:
       "Plan several versions of existing work, built one per turn: kind 'states' for the states of a screen (empty, loading, error, success, long content, permissions), kind 'directions' for 2-4 genuinely different design directions to choose from. Directions go into one section; states sit below their screen.",
@@ -266,4 +298,4 @@ export const LOCAL_TOOLS = {
 export type LocalToolName = keyof typeof LOCAL_TOOLS;
 
 /** Local tools available on every normal turn. */
-export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "plan_flow", "plan_variants", "load_skill", "read_skill_file", "remember"];
+export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "plan_flow", "plan_variants", "export_code", "load_skill", "read_skill_file", "remember"];

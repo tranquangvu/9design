@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
 import { createFlow, pagePrompt } from "../src/flow";
+import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
 import { normalizeBaseUrl } from "../src/providers";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
@@ -182,5 +183,30 @@ describe("flows: plans", () => {
   it("rejects duplicate pages and links to unknown pages", () => {
     expect(() => createFlow({ ...plan, pages: [plan.pages[0]!, plan.pages[0]!] })).toThrow(/Duplicate page id/);
     expect(() => createFlow({ ...plan, pages: [{ ...plan.pages[0]!, links: ["checkout"] }, plan.pages[1]!] })).toThrow(/list → checkout/);
+  });
+});
+
+describe("handoff: code export", () => {
+  const html = `<div data-figma-id="1:1" data-name="Pricing" class="flex flex-col gap-4 bg-background p-6" style="background-image:url(&quot;https://x.test/a.png&quot;);background-size:cover">
+  <h1 data-figma-id="1:2" class="text-2xl font-bold">Plans {for} teams</h1>
+  <img data-figma-id="1:3" src="https://x.test/b.png" class="size-10 rounded-full">
+  <label for="email" class="ds-label">Email</label>
+  <figma-instance data-figma-id="1:4" data-name="Logo" component="9:1"></figma-instance>
+</div>`;
+  it("drops Figma attributes and turns unknown instances into comments", () => {
+    const clean = cleanHtml(html);
+    expect(clean).not.toContain("data-figma-id");
+    expect(clean).toContain("<!-- Logo (Figma component instance) -->");
+  });
+  it("converts to valid-looking JSX", () => {
+    const jsx = htmlToJsx(html);
+    expect(jsx).toContain('className="flex flex-col gap-4 bg-background p-6"');
+    expect(jsx).toContain('style={{ backgroundImage: "url(\\"https://x.test/a.png\\")", backgroundSize: "cover" }}');
+    expect(jsx).toContain('<img src="https://x.test/b.png" className="size-10 rounded-full" />');
+    expect(jsx).toContain('htmlFor="email"');
+    expect(jsx).toContain('Plans {"{"}for{"}"} teams');
+    expect(jsx).toContain("{/* Logo (Figma component instance) */}");
+    expect(componentName("Pricing / Desktop")).toBe("PricingDesktop");
+    expect(reactComponent("Pricing", "<div></div>")).toMatch(/export function Pricing\(\) \{/);
   });
 });

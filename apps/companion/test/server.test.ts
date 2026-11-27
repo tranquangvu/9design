@@ -199,6 +199,7 @@ describe("agent turn", () => {
       "render_html",
       "plan_flow",
       "plan_variants",
+      "export_code",
       "load_skill",
       "read_skill_file",
       "remember",

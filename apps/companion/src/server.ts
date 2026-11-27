@@ -75,7 +75,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -119,6 +119,16 @@ const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "rea
 
 const STATES_PROMPT = (id: string, name: string) =>
   `Plan the states of the screen "${name}" (id ${id}): read it with get_selection, think about what this screen goes through for real users (first use / empty, loading, error, success or confirmation, long and short content, partial data, no permission, offline, a destructive action's confirm dialog), and call plan_variants with kind "states", sourceId "${id}" and only the states that matter for this screen (3-7). Each brief says exactly what changes. Leave dark mode out (the /dark command copies a frame into dark mode). Do not draw in this turn.`;
+
+const HANDOFF_PROMPT = (targets: string, extra: string) =>
+  `Prepare developer handoff for ${targets}.${extra ? ` The user adds: ${extra}.` : ""}
+1. save_version "Before handoff".
+2. audit_design_system with fix: true on each screen, and fix what it reports that is clearly drift.
+3. annotate each screen for Dev Mode: behavior of interactive elements (what happens on click, hover, validation), states and where they are, responsive rules, content rules (limits, truncation), and accessibility (focus order, labels for icon buttons, alt text). Use categories Behavior, Interaction, Accessibility, Content; add measured properties (width, padding, itemSpacing, fills, textStyleId) on key layers.
+4. export_code (react) for each screen.
+5. Build a spec page with render_html on the page "Handoff": per screen, its image (<img src="figma://node/<id>">), the components and tokens it uses, interactions, states and notes; then the export file paths.
+6. save_version "Handoff".
+Finish with a short summary of what a developer needs to know.`;
 
 const AUDIT_PROMPT = (scope: string, id?: string) =>
   `Audit ${scope} against the project's design system. Call audit_design_system${id ? ` with nodeId "${id}"` : ""} and fix: true to bind every value that matches a token. Then deal with what is left: colors and text outside the system (move them to the nearest token or text style with update when that keeps the design's intent; otherwise list them), and drawn layers that should be component instances (replace them with render_html replaceId using kit markup, which becomes instances). Finish with a short report: what was bound, what you changed, and what needs a decision.`;
@@ -535,6 +545,18 @@ export class Connection {
       case "/audit": {
         const scope = context.selection[0] ? `the frame "${context.selection[0].name}" (id ${context.selection[0].id})` : "every frame on the current page";
         return this.modelTurn(sessionId, trimmed, AUDIT_PROMPT(scope, context.selection[0]?.id), context, DEFAULT_LOCAL_TOOLS, model, false);
+      }
+      case "/handoff": {
+        const targets = context.selection.length
+          ? context.selection.map((n) => `"${n.name}" (id ${n.id})`).join(", ")
+          : this.flow?.pages.some((p) => p.frameId)
+            ? this.flow.pages.flatMap((p) => (p.frameId ? [`"${p.name}" (id ${p.frameId})`] : [])).join(", ")
+            : "";
+        if (!targets) {
+          this.send({ type: "error", message: "Select the screens to hand off (or build a flow first)." });
+          return endWith("error");
+        }
+        return this.modelTurn(sessionId, trimmed, HANDOFF_PROMPT(targets, arg), context, DEFAULT_LOCAL_TOOLS, model, false);
       }
       case "/dark": {
         const ids = context.selection.map((n) => n.id).slice(0, 10);

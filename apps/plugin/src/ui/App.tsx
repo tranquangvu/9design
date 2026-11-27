@@ -51,6 +51,7 @@ const COMMANDS = [
   { name: "/dark", help: "Copy the selection into dark mode and check contrast" },
   { name: "/explore", help: "/explore <what>: 3 different design directions" },
   { name: "/audit", help: "Bind values to tokens and find design-system drift (selection or page)" },
+  { name: "/handoff", help: "Annotations, code export (React) and a spec page for the selected screens" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },
