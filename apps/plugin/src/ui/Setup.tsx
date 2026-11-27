@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import type { ClaudeCodeStatus } from "@9design/shared";
 
 export function Pairing({ error, onSubmit }: { error: string; onSubmit: (token: string) => void }) {
   const [value, setValue] = useState("");
@@ -43,10 +44,12 @@ export function WaitingForCompanion({ onReset }: { onReset: () => void }) {
 
 export function ApiKeyForm({
   error,
+  claudeCode,
   onSubmit,
   onUseClaudeCode,
 }: {
   error: string;
+  claudeCode: ClaudeCodeStatus;
   onSubmit: (key: string) => void;
   onUseClaudeCode: () => void;
 }) {
@@ -75,10 +78,11 @@ export function ApiKeyForm({
         </button>
         <div class="divider muted">or</div>
         <button type="button" class="ghost" onClick={onUseClaudeCode}>
-          Use my Claude subscription via Claude Code
+          Use my Claude plan (via Claude Code)
         </button>
         <p class="muted small">
-          No API key needed: you chat in your own Claude Code, and 9design gives it tools to draw in this file.
+          No API key needed: chats here run on your own Claude Code, signed in with your Claude Pro or Max plan.
+          {claudeCode.loggedIn ? " Claude Code is installed and signed in." : ""}
         </p>
       </form>
     </div>

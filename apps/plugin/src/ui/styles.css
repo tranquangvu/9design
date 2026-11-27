@@ -79,5 +79,6 @@ button.icon { padding: 0 8px; line-height: 20px; }
 .command textarea { font-family: ui-monospace, Menlo, monospace; font-size: 10px; }
 .command button { align-self: flex-end; }
 .steps { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 6px; }
-footer.claude-code { gap: 8px; }
-footer.claude-code > button { align-self: stretch; }
+.steps li.done { color: var(--figma-color-text-secondary, #888); text-decoration: line-through; }
+.engines { display: flex; flex-direction: column; gap: 4px; }
+.engines label { cursor: pointer; align-items: center; }

@@ -1,19 +1,20 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import type { ClientMessage, MemoryScope, Workspace } from "@9design/shared";
-import { ClaudeCodeSteps } from "./ClaudeCode";
 
 /** Claude Code-style project files: brief (PROJECT.md), instructions, memory, skills. */
 export function ProjectPanel({
   workspace,
   send,
   onClose,
-  claudeCode,
+  engine,
+  terminalCommand,
 }: {
   workspace: Workspace | null;
   send: (msg: ClientMessage) => void;
   onClose: () => void;
-  claudeCode: ComponentChildren;
+  engine: ComponentChildren;
+  terminalCommand: ComponentChildren;
 }) {
   useEffect(() => send({ type: "get_workspace" }), []);
   if (!workspace) return <div class="center muted">Loading project…</div>;
@@ -27,6 +28,10 @@ export function ProjectPanel({
         </button>
       </header>
       <div class="panel-body">
+        <section>
+          <h3>Who answers chats</h3>
+          {engine}
+        </section>
         <Doc
           title="Project brief"
           hint={`PROJECT.md: what this file is about. Shared by every session of this project. Tip: run /init to draft it.`}
@@ -57,9 +62,11 @@ export function ProjectPanel({
           </p>
         </section>
         <section>
-          <h3>Use with Claude Code</h3>
-          <p class="muted small">Drive 9design from your own Claude Code with your Claude subscription, no API key needed.</p>
-          <ClaudeCodeSteps command={claudeCode} />
+          <h3>Drive from a Claude Code terminal</h3>
+          <p class="muted small">
+            Optional: register 9design in your Claude Code once, then ask it to design in this file from any terminal. Run:
+          </p>
+          {terminalCommand}
         </section>
       </div>
     </div>

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import {
   TOOL_INPUTS,
   type AssetMap,
+  type ClaudeCodeStatus,
   type ClientMessage,
+  type Engine,
   type PromptContext,
   type ServerMessage,
   type SessionSummary,
@@ -13,7 +15,7 @@ import {
 import type { MainToUi, UiToMain } from "../messages";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { ProjectPanel } from "./ProjectPanel";
-import { ClaudeCodeCard, CopyCommand } from "./ClaudeCode";
+import { ClaudeCodeSetup, CopyCommand, EngineChooser } from "./ClaudeCode";
 import { ApiKeyForm, Pairing, WaitingForCompanion } from "./Setup";
 
 type ChatItem =
@@ -51,8 +53,9 @@ export function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [showProject, setShowProject] = useState(false);
   const [mcpUrl, setMcpUrl] = useState("");
-  /** "claude-code": the user drives 9design from their own Claude Code (their subscription), no API key needed. */
-  const [mode, setMode] = useState<"chat" | "claude-code">("chat");
+  /** Who answers chats here: the built-in agent (API key) or the user's own Claude Code (their Claude plan). */
+  const [engine, setEngine] = useState<Engine>("api");
+  const [claudeCode, setClaudeCode] = useState<ClaudeCodeStatus>({ installed: false, loggedIn: false });
   const lastMcpCall = useRef(0);
 
   const conn = useRef<CompanionConnection | null>(null);
@@ -113,8 +116,14 @@ export function App() {
         setHasApiKey(msg.hasApiKey);
         setModel(msg.model);
         setMcpUrl(msg.mcpUrl);
+        setEngine(msg.engine);
+        setClaudeCode(msg.claudeCode);
         send({ type: "focus", context });
         send({ type: "list_sessions" });
+        break;
+      case "engine":
+        setEngine(msg.engine);
+        setClaudeCode(msg.claudeCode);
         break;
       case "auth_error":
         setNotice(msg.message);
@@ -164,7 +173,7 @@ export function App() {
         setToast(msg.text);
         break;
       case "error":
-        if (!hasApiKey && mode === "chat") setNotice(msg.message);
+        if (needsApiKey) setNotice(msg.message);
         else push({ kind: "error", text: msg.message });
         break;
     }
@@ -212,30 +221,48 @@ export function App() {
     send({ type: "prompt", sessionId: session?.id ?? null, text, context });
   }
 
+  const claudeReady = claudeCode.installed && claudeCode.loggedIn;
+  const needsApiKey = engine === "api" && !hasApiKey;
+  const chooseEngine = (e: Engine) => send({ type: "set_engine", engine: e });
+
   // ----- screens -----
   if (!ready) return <div class="center muted">Loading…</div>;
   if (!token || status === "unauthorized") {
     return <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={savePairToken} />;
   }
   if (status !== "authed") return <WaitingForCompanion onReset={() => setToken("")} />;
-  if (!hasApiKey && mode === "chat") {
+  if (needsApiKey) {
     return (
       <ApiKeyForm
         error={notice}
+        claudeCode={claudeCode}
         onSubmit={(key) => send({ type: "set_api_key", key })}
-        onUseClaudeCode={() => setMode("claude-code")}
+        onUseClaudeCode={() => chooseEngine("claude-code")}
       />
     );
   }
-  const connectCommand = mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null;
-  if (showProject) {
-    return <ProjectPanel workspace={workspace} send={send} onClose={() => setShowProject(false)} claudeCode={connectCommand} />;
+  if (engine === "claude-code" && !claudeReady) {
+    return (
+      <ClaudeCodeSetup status={claudeCode} onCheck={() => send({ type: "check_claude_code" })} onUseApiKey={() => chooseEngine("api")} />
+    );
   }
+  if (showProject) {
+    return (
+      <ProjectPanel
+        workspace={workspace}
+        send={send}
+        onClose={() => setShowProject(false)}
+        engine={<EngineChooser engine={engine} status={claudeCode} hasApiKey={hasApiKey} onChange={chooseEngine} />}
+        terminalCommand={mcpUrl ? <CopyCommand url={mcpUrl} token={token} /> : null}
+      />
+    );
+  }
+  const engineLabel = engine === "claude-code" ? `Claude Code${claudeCode.plan ? ` · ${claudeCode.plan}` : ""}` : model;
 
   return (
     <div class="app">
       <header>
-        <span class="dot" title={`Connected · ${model}`} />
+        <span class="dot" title={`Connected · ${engineLabel}`} />
         <select
           value={session?.id ?? ""}
           onChange={(e) => {
@@ -259,13 +286,7 @@ export function App() {
       </header>
 
       <div class="log" ref={logRef}>
-        {items.length === 0 && !hasApiKey && (
-          <div class="empty muted">
-            Ask Claude Code to design in Figma, e.g. “Use 9design to make a pricing page in my open Figma file”. Its
-            changes appear here and on the canvas.
-          </div>
-        )}
-        {items.length === 0 && hasApiKey && (
+        {items.length === 0 && (
           <div class="empty muted">
             Describe a screen or component. Select a frame first to edit it.
             <br />
@@ -274,6 +295,9 @@ export function App() {
             <br />
             <br />
             New project? Run <code>/init</code> so the agent learns your file.
+            <br />
+            <br />
+            <span class="small">Running on {engineLabel}</span>
           </div>
         )}
         {items.map((it) =>
@@ -294,11 +318,7 @@ export function App() {
       </div>
 
       {toast && <div class="toast">{toast}</div>}
-      {hasApiKey ? (
-        <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => send({ type: "abort" })} />
-      ) : (
-        <ClaudeCodeCard command={connectCommand} onUseApiKey={() => setMode("chat")} />
-      )}
+      <Composer busy={busy} context={context} onSend={sendPrompt} onStop={() => send({ type: "abort" })} />
     </div>
   );
 }
