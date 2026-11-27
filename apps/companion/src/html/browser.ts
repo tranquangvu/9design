@@ -192,6 +192,33 @@ export async function snapshot(document: string, viewport: { width: number; heig
   }
 }
 
+/** A full-page PNG of an HTML document in the same locked-down page (for evals). */
+export async function screenshotHtml(document: string, width: number): Promise<{ base64: string; width: number; height: number }> {
+  const { page, release } = await browserPool.page();
+  const failedImages = new Set<string>();
+  try {
+    await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => void answer(req, document, failedImages));
+    await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+    if (process.env.NINEDESIGN_HTML_FONTS !== "off") {
+      const stacks = (await page.evaluate(FAMILIES_SCRIPT)) as string[];
+      const families = [...new Set(stacks.map(primaryFamily))].filter((f) => !SYSTEM_FONTS.has(f.toLowerCase())).slice(0, MAX_FONT_FAMILIES);
+      if (families.length) await page.evaluate(LOAD_FONTS_SCRIPT(families.map(fontUrls), FONT_TIMEOUT_MS));
+    }
+    // The design is the body's first element: shoot exactly its box (the viewport may be taller than the frame).
+    const box = (await page.evaluate(
+      "(() => { const el = document.body.firstElementChild || document.body; const r = el.getBoundingClientRect(); return { w: Math.ceil(r.width), h: Math.ceil(r.height) }; })()",
+    )) as { w: number; h: number };
+    const height = Math.max(1, Math.min(8000, box.h));
+    await page.setViewport({ width, height: Math.max(height, 100), deviceScaleFactor: 1 });
+    const base64 = (await page.screenshot({ type: "png", encoding: "base64", clip: { x: 0, y: 0, width: Math.min(width, Math.max(1, box.w)), height } })) as string;
+    return { base64, width: Math.min(width, box.w), height };
+  } finally {
+    await release();
+  }
+}
+
 /** Google Fonts CSS URLs to try for a family: variable weights with italics, weights only, then the plain family. */
 function fontUrls(family: string): string[] {
   const base = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}`;

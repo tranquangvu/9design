@@ -8,7 +8,8 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval": "pnpm --filter @9design/companion eval"
   },
   "packageManager": "pnpm@10.14.0",
   "devDependencies": {

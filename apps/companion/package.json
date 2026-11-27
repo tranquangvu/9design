@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "eval": "tsx src/index.ts eval",
     "typecheck": "tsc -p .",
     "build": "node build.mjs"
   },

@@ -17,6 +17,8 @@ Usage:
   9design claude-code                  Print the command that registers 9design in a Claude Code terminal
   9design browser [install]            Show the browser used by render_html, or download Chrome Headless Shell
   9design convert <file.html> [width]  Print the DSL that render_html would draw (for debugging)
+  9design eval [--model <provider>/<model>] [--limit N] [--only id,id]
+                                       Run the design eval (real model calls, costs money) and compare with the last run
   9design service install [--dry-run]  Start the companion at login (macOS)
   9design service uninstall            Remove the login item
   9design help                         Show this help
@@ -93,6 +95,23 @@ switch (command) {
     console.log(JSON.stringify(result, null, 2));
     await browserPool.close();
     break;
+  }
+  case "eval": {
+    const flag = (name: string) => {
+      const i = args.indexOf(`--${name}`);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    const m = flag("model");
+    const slash = m?.indexOf("/") ?? -1;
+    const model = m && slash > 0 ? { provider: m.slice(0, slash), model: m.slice(slash + 1) } : config.defaultModel ?? null;
+    const { runEval } = await import("./eval");
+    await runEval(config, {
+      model: model as never,
+      ...(flag("limit") ? { limit: Number(flag("limit")) } : {}),
+      ...(flag("only") ? { only: flag("only")!.split(",") } : {}),
+      ...(flag("out") ? { out: flag("out")! } : {}),
+    });
+    process.exit(0);
   }
   case "service":
     await service(args[0], args.includes("--dry-run"));
