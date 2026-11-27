@@ -18,7 +18,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `providers/`: `index.ts` (`Catalog`: status, model lists, key verification, default model; adapter and driver registries), `anthropic.ts`, `openai.ts` (OpenAI and OpenAI-compatible, Chat Completions), `gemini.ts` (Gen AI SDK). Every adapter runs the same loop: stream, validate and run tools, repeat.
   - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claudeCode.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `localTools.ts`: tools that run in the companion (`render_html`, `load_skill`, `remember`, `write_project_brief`). Local tools get `callTool` to reach the canvas.
-  - `design/`: the project's design system ([docs/design-system.md](docs/design-system.md)). `system.ts` (storage, Tailwind theme, apply payload, text styles, prompt section, style guide HTML), `kit.ts` (`ds-*` component classes per style).
+  - `design/`: the project's design system ([docs/design-system.md](docs/design-system.md)). `system.ts` (storage, Tailwind theme, apply payload, text styles, prompt section, style guide HTML), `kit.ts` (`ds-*` component classes per style), `components.ts` (the base component sheet and the kit → instance resolver).
   - `html/`: HTML → DSL for `render_html` ([docs/html.md](docs/html.md)). `tailwind.ts` (Tailwind v4 compile), `browser.ts` (browser lookup, shared headless Chrome, locked-down page), `extract.ts` (page-side scripts as **strings**), `convert.ts` (box tree → auto-layout DSL), `css.ts` / `color.ts` (computed-value parsing).
   - `server.ts`: HTTP + WebSocket server on one port, pairing, commands (`/init`, `/compact`, `/remember`), workspace messages, tool round-trips.
   - `mcp.ts`: stateless Streamable HTTP MCP endpoint (`POST /mcp`) exposing the canvas and local tools. Callers are CLI processes started by the companion (per-turn token, routed to the plugin that sent the prompt) or the user's own Claude Code terminal (pairing token, routed to the most recently focused plugin via `PluginHub`).
@@ -61,7 +61,9 @@ pnpm dev:plugin
 ### Changing the design system
 - New choices go in `packages/shared/src/design.ts` (validated by `parseDesignSystem`, previewed by the plugin panel) and, for styles, a kit entry in `design/kit.ts`. The kit must compile for every style (`test/design.test.ts`).
 - Variable names are the shadcn token names in a `Theme` collection; text style names are fixed (`Heading/H1`, …). Renaming them breaks bindings in users' files.
-- `apply_design_system` is internal (`INTERNAL_TOOL_INPUTS`): the companion calls it, models never see it.
+- `apply_design_system`, `swap_components` and `nodes_exist` are internal (`INTERNAL_TOOL_INPUTS`): the companion calls them, models never see them.
+- Component set names, variant names and text property names (`Button`, `Variant=Outline, Size=Sm`, `Label`) are a contract between `components.ts`'s sheet and its resolver, and with instances already in users' files (re-apply swaps by name). Change them together.
+- Spacing stays on the Tailwind scale (`packages/shared/src/spacing.ts`): the converter snaps with `snapSpacing`, the companion snaps DSL calls (`snapDslSpacing`), the plugin binds `spacing/*` variables.
 
 ### Adding a companion-side (local) tool
 Add it to `LOCAL_TOOLS` in `localTools.ts` with a Zod schema. Decide whether it belongs in `DEFAULT_LOCAL_TOOLS` (every turn) or only in specific commands (like `write_project_brief` for `/init`).

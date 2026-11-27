@@ -60,6 +60,9 @@ An auto-layout container by default.
 | `blur` | number | — | layer blur |
 | `backdropBlur` | number | — | background blur (needs a translucent fill) |
 | `clip` | boolean | false | `clipsContent` |
+| `strokeInLayout` | boolean | false | `strokesIncludedInLayout` (CSS border-box: strokes take layout space) |
+| `component` | string | — | Make the frame a main component with this name. Frames with the same name in one render are combined into a component set (`combineAsVariants`) |
+| `variant` | string | — | The variant's properties, e.g. `"Variant=Outline, Size=Sm"` |
 
 ### `text`
 
@@ -79,6 +82,7 @@ An auto-layout container by default.
 | `maxLines` | integer | — (truncates with an ellipsis) |
 | `spans` | `[{ start, end, fontWeight?, fontFamily?, fontSize?, italic?, color?, decoration?, letterSpacing? }]` | — |
 | `width` | size | `hug` |
+| `property` | string | — (inside a component: expose the text as a text component property, e.g. `"Label"`) |
 
 Fonts are matched to the closest installed style of the family (italic or upright). Missing families fall back to Inter with a warning.
 
@@ -144,6 +148,10 @@ Text that may wrap must use `width: "fill"` (or a number), which sets `textAutoR
 3. `render` with `replaceId` = the root's Figma id. The new subtree takes the old node's index in its parent (and its `x`/`y` if that parent isn't auto layout), then the old node is removed.
 
 `get_selection` reports instances as `instance` nodes (with `componentId` and current `properties`, children omitted), image fills as a note, and nodes the DSL can't express as `{ "type": "unsupported", "figmaType": … }`.
+
+## Spacing and radius variables
+
+When the file has `spacing/*` and `radius/*` number variables (written by the design system), every `gap`, padding and corner radius whose value equals one of them is bound to it. Projects with a design system also snap gaps and padding to the Tailwind spacing scale before rendering.
 
 ## Results
 

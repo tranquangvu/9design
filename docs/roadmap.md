@@ -61,6 +61,8 @@
 - Applying writes a `Theme` collection (Light/Dark color tokens, radius scale), text styles and a style guide page
 - render_html compiles against the project's theme and a `ds-*` component kit per style; converted colors and type bind to the variables and text styles
 - The system prompt carries the design system for every provider and for MCP clients
+- Base components (Button, Badge, Input, Checkbox, Switch, Avatar, Kbd, Separator, Alert) as real component sets with variants and text properties; kit markup becomes instances; re-applying swaps instances to the new sets
+- Tailwind spacing scale: `spacing/*` variables, snapping, gap/padding/radius bound to variables, border-box strokes
 
 ## Phase 3: distribution (in progress)
 
@@ -73,13 +75,12 @@
 
 ## Next
 
-- **Kit as Figma components:** publish the `ds-*` kit as real components with variants on the Design System page, and use instances in designs
+- **More components:** Card, Tabs, Select, Dialog, Table, Sidebar as component sets; icon slots (instance swap) for buttons
 - **Design evals:** a fixed prompt set rendered through the plugin, screenshots scored against a rubric, to measure prompt, skill and converter changes
 - **Reference images in chat:** paste a screenshot or pick a frame as visual reference (Claude Code stream-json accepts image blocks)
 - **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
 - **Progressive rendering:** draw nodes while the render input streams (parse `input_json_delta` incrementally on the companion and send partial node batches)
 - **Renderer tests:** a mocked `figma` global to unit-test `render`/`update`/`serialize`
-- **Token-aware spacing:** bind number variables (spacing, radius) to auto-layout fields
 - **Library components:** instances from enabled team libraries (`importComponentByKeyAsync`)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Per-model tuning:** effort/reasoning settings per provider in the UI, a "best for design" hint from evals

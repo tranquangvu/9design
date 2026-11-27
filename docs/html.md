@@ -33,6 +33,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Images:** `<img src="https://…" class="h-64 w-full object-cover rounded-2xl">` becomes an `image` node, or a frame with an image fill when it has a border or shadow. CSS `background-image: url(https://…)` becomes an image fill.
 - **Fonts:** any Google Font by name. Defaults are Inter, Source Serif 4 and JetBrains Mono, which are all available in Figma.
 - **Layer names:** `data-name="Hero"`. Without it, semantic tags give names (Header, Navigation, Section, Button, Link, List, …).
+- **Components:** `data-component="Button"`, `data-variant="Variant=Outline, Size=Sm"` and `data-prop="Label"` mark main components, variants and text properties (used for the design system's component sheet). With a design system, kit markup becomes instances (see [design-system.md](design-system.md#base-components)).
 - **Design system:**
   - `data-fill`, `data-color` and `data-stroke` take a `$token`, which binds to the file's variables and styles.
   - `<figma-instance component="<id>" props='{"Variant":"Primary"}'>` places a component instance.
@@ -48,7 +49,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 | `flex-wrap`, `grid`, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |
 | block flow | inferred from geometry: stacked → vertical, side by side → horizontal |
 | `gap`, margins, `space-y-*` | measured from the laid-out boxes. The smallest gap becomes `gap`. Larger gaps are absorbed into a plain neighbour's padding, or become a "Spacer" |
-| padding + border width | `padding`. Figma strokes take no layout space |
+| padding, border | `padding` = CSS padding; borders become inside strokes with `strokeInLayout` (border-box), transparent borders too |
 | `position: absolute/fixed` | `position: "absolute"` with x/y relative to the parent. A negative `z-index` puts it behind the flow |
 | width/height `auto` | `hug`. The extractor toggles the inline size to `auto` and checks whether the box changes. A box spanning its parent is `fill` |
 | width-capped box (`max-w-*`) with stretching children | fixed width, so its children can `fill` |

@@ -46,6 +46,34 @@ Colors outside sRGB keep their lightness and hue and lose chroma until they fit.
 
 Plans that limit variable modes get a warning, and only the first mode is written.
 
+## Base components
+
+Applying also creates the base components as real Figma component sets on the Design System page. They are drawn with the style's kit, so they look like shadcn/ui's components in that style:
+
+| Component | Variants | Text properties |
+| --- | --- | --- |
+| Button | Variant = Default, Secondary, Outline, Ghost, Destructive, Link × Size = Sm, Default, Lg | Label |
+| Badge | Variant = Default, Secondary, Outline, Destructive | Label |
+| Input | State = Placeholder, Filled | Text |
+| Checkbox, Switch | Checked = False, True | — |
+| Avatar, Kbd, Separator | — | Initials, Keys |
+| Alert | Variant = Default, Destructive | Title, Description |
+
+How they are made: `components.ts` writes the sheet as HTML with `data-component`, `data-variant` and `data-prop` attributes. The converter turns those into DSL `component`/`variant`/`property`. The plugin then calls `createComponentFromNode` and `combineAsVariants`, adds the text properties, and lays the set out as a wrapping sheet. The sets and their property keys are stored in `design-system.json`.
+
+**Instances everywhere.** After that, kit markup in any `render_html` design becomes an instance of the matching variant. For example, `<button class="ds-btn ds-btn-outline ds-btn-sm">Save</button>` becomes Button with `Variant=Outline, Size=Sm` and `Label=Save`. This covers buttons and badges with a text label, inputs, checkboxes, switches, initials avatars, kbd and separators. Icon buttons and composed alerts stay drawn. Before each render the companion checks the components still exist (`nodes_exist`), so deleting them only turns this off.
+
+**Re-applying** (for example after switching style) creates new sets and points every existing instance in the file at the same-named variant (`swapComponent`, overrides kept). Then it deletes the old sets and the old sheet.
+
+## Spacing
+
+- Tailwind's spacing scale (`TAILWIND_SPACING` in `packages/shared/src/spacing.ts`: px, 0.5 = 2px … 96 = 384px) is written as `spacing/<step>` variables, scoped to gaps.
+- Borders become inside strokes with `strokesIncludedInLayout`, so padding is exactly the CSS padding (no border added).
+- In a project with a design system:
+  - `render_html` snaps gaps, padding and spacers to the scale;
+  - the companion snaps `gap`/`padding` in DSL `render`/`update` calls from any model;
+  - the plugin binds values that match a `spacing/*` or `radius/*` variable to it, so they are tokens in Figma.
+
 ## How the agent follows it
 
 - **System prompt:** a "Design system" section in the workspace block (cached per project) covers:
@@ -74,6 +102,4 @@ Plans that limit variable modes get a warning, and only the first mode is writte
 
 ## Not yet
 
-- Kit components are drawn as frames, not Figma components with variants.
-- Spacing and radius variables are created but not bound to auto-layout fields (see the roadmap).
 - Shadows are not effect styles.
