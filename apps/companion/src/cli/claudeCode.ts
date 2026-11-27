@@ -53,7 +53,7 @@ interface StreamLine {
   subtype?: string;
   /** Set on events from subagents; we only show the main agent. */
   parent_tool_use_id?: string | null;
-  event?: { type?: string; delta?: { type?: string; text?: string } };
+  event?: { type?: string; delta?: { type?: string; text?: string } } & Record<string, unknown>;
   is_error?: boolean;
   result?: string;
   stop_reason?: string;
@@ -84,6 +84,7 @@ async function run(bin: string, p: CliTurnParams): Promise<CliTurnResult> {
     onLine(value) {
       const ev = value as StreamLine;
       if (ev.parent_tool_use_id) return;
+      if (ev.type === "stream_event") p.onStreamEvent?.(ev.event);
       if (ev.type === "system" && ev.subtype === "init") started = true;
       else if (ev.type === "stream_event" && ev.event?.type === "content_block_delta" && ev.event.delta?.type === "text_delta" && ev.event.delta.text) {
         p.onText(ev.event.delta.text);

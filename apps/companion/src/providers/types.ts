@@ -20,6 +20,8 @@ export interface ApiTurnParams {
   tools: ToolSpec[];
   toolContext: ToolContext;
   sendText(delta: string): void;
+  /** Raw Anthropic-format stream events (tool input as it streams), for adapters that have them. */
+  onStreamEvent?(event: unknown): void;
   signal: AbortSignal;
 }
 

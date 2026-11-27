@@ -30,6 +30,8 @@ export interface CliTurnParams {
   prompt: string;
   signal: AbortSignal;
   onText(delta: string): void;
+  /** Raw Anthropic-format stream events (tool input as it streams), for drivers that have them. */
+  onStreamEvent?(event: unknown): void;
 }
 
 export interface CliTurnResult {

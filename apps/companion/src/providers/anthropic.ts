@@ -60,6 +60,7 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
       { signal: p.signal },
     );
     stream.on("text", (delta) => p.sendText(delta));
+    if (p.onStreamEvent) stream.on("streamEvent", (event) => p.onStreamEvent!(event));
 
     let message: BetaMessage;
     try {

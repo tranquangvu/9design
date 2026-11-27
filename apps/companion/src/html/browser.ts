@@ -219,19 +219,43 @@ export async function screenshotHtml(document: string, width: number): Promise<{
   }
 }
 
+/**
+ * A quick look at HTML that is still being written: the same locked-down page, but nothing is
+ * fetched (no images, no web fonts) so it takes a fraction of a second. JPEG, scaled to ~420px wide.
+ */
+export async function previewHtml(document: string, width: number, viewportHeight: number, maxHeight: number): Promise<{ base64: string; width: number; height: number }> {
+  const { page, release } = await browserPool.page();
+  try {
+    const scale = Math.min(1, 420 / width);
+    await page.setViewport({ width, height: viewportHeight, deviceScaleFactor: scale });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => void answer(req, document, new Set(), true));
+    await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+    const box = (await page.evaluate(
+      "(() => { const el = document.body.firstElementChild || document.body; const r = el.getBoundingClientRect(); return { w: Math.ceil(r.width), h: Math.ceil(r.height) }; })()",
+    )) as { w: number; h: number };
+    const height = Math.max(1, Math.min(maxHeight, Math.max(box.h, viewportHeight)));
+    await page.setViewport({ width, height, deviceScaleFactor: scale });
+    const base64 = (await page.screenshot({ type: "jpeg", quality: 70, encoding: "base64", clip: { x: 0, y: 0, width, height } })) as string;
+    return { base64, width: Math.round(width * scale), height: Math.round(height * scale) };
+  } finally {
+    await release();
+  }
+}
+
 /** Google Fonts CSS URLs to try for a family: variable weights with italics, weights only, then the plain family. */
 function fontUrls(family: string): string[] {
   const base = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}`;
   return [`${base}:ital,wght@0,100..900;1,100..900&display=block`, `${base}:wght@100..900&display=block`, `${base}&display=block`];
 }
 
-async function answer(req: HTTPRequest, document: string, failedImages: Set<string>) {
+async function answer(req: HTTPRequest, document: string, failedImages: Set<string>, documentOnly = false) {
   try {
     const url = req.url();
     if (url === ORIGIN) {
       return await req.respond({ status: 200, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": CSP }, body: document });
     }
-    if (req.isNavigationRequest()) return await req.abort("blockedbyclient");
+    if (req.isNavigationRequest() || documentOnly) return await req.abort("blockedbyclient");
     const parsed = new URL(url);
     const type = req.resourceType();
     if (parsed.protocol === "https:" && FONT_HOSTS.has(parsed.hostname) && (type === "stylesheet" || type === "font")) return await req.continue();

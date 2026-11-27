@@ -109,6 +109,8 @@ export function App() {
   const [mcpUrl, setMcpUrl] = useState("");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  /** A picture of the HTML the model is still writing. */
+  const [draft, setDraft] = useState<{ image: string; width: number; height: number } | null>(null);
   /** The review card belongs to an earlier turn than the one now running or last run. */
   const [reviewStale, setReviewStale] = useState(false);
   const [undoAvailable, setUndoAvailable] = useState(false);
@@ -222,8 +224,12 @@ export function App() {
         }
         handleToolCall(msg.callId, msg.name, msg.input, msg.assets ?? {});
         break;
+      case "draft_preview":
+        setDraft(msg.image ? { image: msg.image, width: msg.width ?? 1, height: msg.height ?? 1 } : null);
+        break;
       case "turn_end":
         setBusy(false);
+        setDraft(null);
         toMain({ type: "turn_boundary", end: true });
         if (msg.usage.inputTokens || msg.usage.outputTokens) setUsage({ ...msg.usage, ...(msg.costUsd !== undefined ? { costUsd: msg.costUsd } : {}) });
         break;
@@ -295,6 +301,7 @@ export function App() {
   useEffect(() => {
     if (status !== "offline" || !working) return;
     setBusy(false);
+    setDraft(null);
     setFlow((f) => (f?.status === "building" ? { ...f, status: "paused" } : f));
     setReview((r) => (r && (r.status === "reviewing" || r.status === "fixing") ? { ...r, status: "stopped" } : r));
     setItems((prev) => prev.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" } : i)));
@@ -440,8 +447,16 @@ export function App() {
           ))}
           {working && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2Icon className="size-3.5 animate-spin" /> Working…
+              <Loader2Icon className="size-3.5 animate-spin" /> {draft ? "Drafting… (preview, not in Figma yet)" : "Working…"}
             </div>
+          )}
+          {working && draft && (
+            <img
+              src={`data:image/jpeg;base64,${draft.image}`}
+              alt="Draft of the design being written"
+              className="max-h-80 w-full rounded-md border object-contain object-top"
+              style={{ aspectRatio: `${draft.width} / ${draft.height}` }}
+            />
           )}
           {usage && (
             <div className="text-right text-[11px] text-muted-foreground">

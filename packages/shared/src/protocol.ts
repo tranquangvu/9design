@@ -294,6 +294,8 @@ export type ServerMessage =
   | { type: "review"; review: Review | null }
   /** Short, user-visible notification (e.g. "Remembered: …"). */
   | { type: "notice"; text: string }
+  /** A picture of the HTML the model is still writing (JPEG base64), or null to remove it. */
+  | { type: "draft_preview"; image: string | null; width?: number; height?: number }
   | { type: "error"; message: string };
 
 /** Simplified transcript entry for displaying a past session in the UI. */

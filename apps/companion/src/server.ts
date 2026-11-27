@@ -34,7 +34,7 @@ import { resolveAssets } from "./assets";
 import { componentsHtml, INTERACTIVE_SETS } from "./design/components";
 import { diagramHtml } from "./diagram";
 import { groupOf, responsiveNote, syncPrompt } from "./responsive";
-import { flowPlatform } from "./devices";
+import { flowPlatform, type DeviceId } from "./devices";
 import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
 import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
@@ -49,6 +49,7 @@ import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "./edits";
 import { personasFor, usabilityPrompt, usabilityReport, type PersonaId, type SubmitUsabilityInput } from "./usability";
 import { buildKit, importKit, KIT_LIMIT, kitHash, parseKit } from "./kit";
 import { runSelfTest, selftestReport } from "./selftest";
+import { DraftPreview, ToolInputStream, type StreamEvent } from "./preview";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
@@ -949,6 +950,31 @@ export class Connection {
     signal: AbortSignal,
     canvasTools?: ToolName[],
   ): Promise<TurnResult> {
+    const draft = this.draftPreview();
+    try {
+      return await this.apiAdapterTurn(provider, thread, userText, localTools, recorder, signal, canvasTools, draft.stream);
+    } finally {
+      draft.preview.stop();
+    }
+  }
+
+  /** A preview of render_html input while it streams, plus the event sink that feeds it. */
+  private draftPreview() {
+    const preview = new DraftPreview({ projectId: this.projectId, send: (m) => this.send(m), ...(this.flow?.device ? { device: this.flow.device as DeviceId } : {}) });
+    const tracker = new ToolInputStream((tool, json) => preview.input(tool, json), (tool) => preview.end(tool));
+    return { preview, stream: (ev: unknown) => tracker.event(ev as StreamEvent) };
+  }
+
+  private async apiAdapterTurn(
+    provider: ApiProviderId,
+    thread: Thread,
+    userText: string,
+    localTools: LocalToolName[],
+    recorder: Recorder,
+    signal: AbortSignal,
+    canvasTools: ToolName[] | undefined,
+    onStreamEvent: (ev: unknown) => void,
+  ): Promise<TurnResult> {
     return API_ADAPTERS[provider]({
       apiKey: (await resolveKey(this.config, provider)) ?? "",
       ...(provider === "compatible" && this.config.compatibleBaseUrl ? { baseUrl: this.config.compatibleBaseUrl } : {}),
@@ -970,6 +996,7 @@ export class Connection {
         this.send({ type: "text_delta", text: delta });
         recorder.text(delta);
       },
+      onStreamEvent,
       signal,
     });
   }
@@ -997,6 +1024,7 @@ export class Connection {
     await mkdir(runDir, { recursive: true, mode: 0o700 });
     const token = randomBytes(24).toString("base64url");
     this.hub.bindTurn(token, { connection: this, localTools, ...(canvasTools ? { canvasTools } : {}), onTool: (name) => recorder.tool(name) });
+    const draft = this.draftPreview();
     try {
       const r = await driver.run(bin, {
         cwd,
@@ -1011,11 +1039,13 @@ export class Connection {
           this.send({ type: "text_delta", text: delta });
           recorder.text(delta);
         },
+        onStreamEvent: draft.stream,
       });
       if (r.sessionId) thread.cliSessionId = r.sessionId;
       if (r.error) this.send({ type: "error", message: r.error });
       return { stopReason: r.stopReason, usage: r.usage };
     } finally {
+      draft.preview.stop();
       this.hub.unbindTurn(token);
       await rm(runDir, { recursive: true, force: true });
     }

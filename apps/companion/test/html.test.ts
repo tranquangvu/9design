@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RenderInput } from "@9design/shared";
-import { browserPool, findBrowser } from "../src/html/browser";
+import { browserPool, findBrowser, previewHtml } from "../src/html/browser";
 import { colorHex, parseColor, toHex } from "../src/html/color";
 import { convert, buildText } from "../src/html/convert";
 import { parseBackgroundImage, parseShadows, primaryFamily } from "../src/html/css";
@@ -294,6 +294,15 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     // The system bars are drawn last (on top) and in order.
     const names = nodes.filter((n: any) => n.parent === root.id).map((n: any) => n.name);
     expect(names.slice(-3)).toEqual(["Tab bar", "Status bar", "Home indicator"]);
+  });
+
+  it("previews half-written HTML as a small JPEG without fetching anything", async () => {
+    const before = hits;
+    const doc = `<!doctype html><html><body><div style="width:1440px;padding:24px"><h1>Draft</h1><img src="${canaryUrl}/photo.png"><section style="height:400px;background:#ddd"`;
+    const shot = await previewHtml(doc, 1440, 900, 3600);
+    expect(shot.width).toBe(420);
+    expect(Buffer.from(shot.base64, "base64").subarray(0, 2).toString("hex")).toBe("ffd8"); // JPEG
+    expect(hits).toBe(before); // no request left the page
   });
 
   it("lets a flex-1 truncated title fill its row without a spacer squeezing it", async () => {

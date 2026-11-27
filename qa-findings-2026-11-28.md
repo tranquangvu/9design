@@ -133,10 +133,16 @@ Second round:
 | U8 | Multi-line notices (the /selftest report) are kept in the chat; one-line notices stay toasts | ✅ in Figma |
 | U7 | Sending a new prompt marks the previous review card "Earlier review" and folds it | build only |
 | U4 | Without a photo key the reviewer is told photos are placeholders: judge size/crop/placement, not subject | ✅ `review.test.ts` |
-| U3 | After render/update/duplicate the viewport scrolls to the touched top-level frame (at most every 2.5s; stops for the turn once the user moves the view; never switches pages) | build only |
+| U3 | After render/update/duplicate the viewport scrolls to the touched top-level frame (at most every 2.5s; stops for the turn once the user moves the view; never switches pages) | ✅ in Figma: the view moved to the new pricing frames while they were drawn |
 | U2 | The Plugin API cannot set the prototype device; after the first device screen per project the companion shows "Prototype → Device → iPhone 16" | build only |
 
-Not done: U1 (live preview while the model writes), U5 (page per job, needs a product decision), U6 (text-only `/responsive sync`), the blank band under the Button row in the component sheet.
+Third round:
+
+| Item | Fix | Verified |
+|---|---|---|
+| U1 | `preview.ts`: follows `render_html` input as it streams (Claude Code stream-json and the Claude API), lays out the HTML so far every ~2.5s in headless Chrome (design-system CSS, device chrome, nothing fetched) and sends a ~420px JPEG as `draft_preview`; the plugin shows it under "Drafting…" until the call is complete | ✅ in Figma: "A pricing page…" showed 2 plans after ~20s, 3 plans and the comparison table 10s later, and cleared when the render started; unit tests + a Chrome e2e test. OpenAI/Gemini: no preview yet |
+
+Not done: U5 (page per job, needs a product decision), U6 (text-only `/responsive sync`), the blank band under the Button row in the component sheet.
 
 ## Notes
 - "New Design file" from the Recents page created the file in "Team project", not Drafts (Figma's default team). Not a 9design bug.

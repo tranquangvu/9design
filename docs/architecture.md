@@ -309,6 +309,10 @@ Two kinds of motion, both written by the plugin (`main/motion.ts`). The built-in
   - When `figma.motion` is missing, the tool fails with a hint to use `prototype`.
 - **Flows.** Linked flow pages now use Smart Animate (300ms ease-out): shared layers such as a header or tab bar stay put.
 
+## Draft previews
+
+A `render_html` call can take a minute to write. Its input streams in as Anthropic `input_json_delta` events (the Claude API with eager input streaming, and Claude Code's `stream-json` with `--include-partial-messages`). `preview.ts` follows those events (`ToolInputStream`), decodes the `html` field so far, and every ~2.5 s (once it has grown) lays it out in the locked-down headless Chrome page with the design system's CSS and the device chrome, with nothing fetched (no images or web fonts), and sends a ~420px JPEG as `draft_preview`. The plugin shows it under "Drafting…" until the call is complete. OpenAI and Gemini turns show no preview yet.
+
 ## Design review
 
 A design is reviewed by a reviewer that did not draw it, with evidence, a fixed rubric, and a fix loop. The structure comes from Impeccable's critique and finish-reviewer ([github.com/pbakaus/impeccable](https://github.com/pbakaus/impeccable), Apache-2.0). The rubric and the checks are written for Figma.
