@@ -325,6 +325,10 @@ export const GetDesignContextInput = z.object({
 });
 export type GetDesignContextInput = z.infer<typeof GetDesignContextInput>;
 export const GetPageOverviewInput = z.object({});
+export const CheckDesignInput = z.object({
+  nodeId: z.string().optional().describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
+});
+export type CheckDesignInput = z.infer<typeof CheckDesignInput>;
 
 /** Writes the project's design system into the file: color variables (one value per mode), radius variables and text styles. */
 const TokenMeta = {
@@ -405,6 +409,7 @@ export const TOOL_INPUTS = {
   screenshot: ScreenshotInput,
   get_design_context: GetDesignContextInput,
   get_page_overview: GetPageOverviewInput,
+  check_design: CheckDesignInput,
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */
@@ -425,6 +430,27 @@ export interface RenderResult {
   created: Record<string, string>;
   warnings: string[];
   components?: CreatedComponent[];
+}
+
+/** One problem found by check_design. P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns. */
+export interface CheckFinding {
+  rule: string;
+  severity: "P0" | "P1" | "P2" | "P3";
+  kind: "quality" | "slop";
+  nodeId: string;
+  layer: string;
+  detail: string;
+  fix: string;
+}
+
+export interface CheckResult {
+  root: { id: string; name: string; width: number; height: number };
+  /** The root's direct children (for section-by-section screenshots). */
+  sections: { id: string; name: string; y: number; height: number }[];
+  findings: CheckFinding[];
+  counts: Record<"P0" | "P1" | "P2" | "P3", number>;
+  checkedNodes: number;
+  note: string;
 }
 
 /** Result of a screenshot tool call; the companion turns it into an image block. */

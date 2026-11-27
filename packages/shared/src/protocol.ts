@@ -7,7 +7,7 @@ import type { DesignSystem, DesignSystemState } from "./design";
  */
 
 export const DEFAULT_PORT = 7777;
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /**
  * Where a model runs.
@@ -112,6 +112,41 @@ export interface Workspace {
   paths: { home: string; project: string };
   /** The project's design system, or null before it is set up. */
   designSystem: DesignSystemState | null;
+  /** Review every new design automatically (then fix what the reviewer finds). */
+  autoReview: boolean;
+}
+
+/** One finding of a design review. */
+export interface ReviewIssue {
+  n: number;
+  severity: "P0" | "P1" | "P2" | "P3";
+  criterion?: string;
+  nodeId?: string;
+  problem: string;
+  fix: string;
+  /** open: just found; the rest are the reviewer's verdicts after a fix round. */
+  status: "open" | "resolved" | "partial" | "unresolved";
+  /** Round the issue was found in. */
+  round: number;
+}
+
+/** A design review: a fresh-context reviewer scores the design, the designer fixes, the reviewer re-scores. */
+export interface Review {
+  id: string;
+  nodeIds: string[];
+  names: string[];
+  status: "reviewing" | "fixing" | "done" | "stopped";
+  round: number;
+  maxRounds: number;
+  disposition?: "ship" | "fix" | "rebuild";
+  score?: number;
+  maxScore?: number;
+  scores?: Record<string, number | null>;
+  summary?: string;
+  specificity?: string;
+  keep?: string;
+  issues: ReviewIssue[];
+  history: { round: number; score: number; maxScore: number; open: number }[];
 }
 
 /** One screen of a planned flow. */
@@ -185,6 +220,7 @@ export type ClientMessage =
   | { type: "set_skill_enabled"; name: string; enabled: boolean }
   /** Build the remaining pages of the current session's flow. */
   | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
+  | { type: "set_auto_review"; enabled: boolean }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
   | { type: "set_design_system"; system: DesignSystem; apply: boolean };
 
@@ -209,6 +245,8 @@ export type ServerMessage =
   | { type: "workspace"; workspace: Workspace }
   /** The current session's flow (plan and per-page progress), or null. */
   | { type: "flow"; flow: Flow | null }
+  /** The running or last design review of this connection. */
+  | { type: "review"; review: Review | null }
   /** Short, user-visible notification (e.g. "Remembered: …"). */
   | { type: "notice"; text: string }
   | { type: "error"; message: string };
