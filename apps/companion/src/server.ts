@@ -41,6 +41,7 @@ import { dslToHtml } from "./html/fromDsl";
 import { HOME, readOptional, removePhotoKey, resolveKey, resolvePhotoKeys, saveConfig, storePhotoKey, writePrivate, type Config } from "./config";
 import { verifyPhotoKey, type PhotoKeys } from "./photos";
 import { monthSpend, recordSpend, turnCost } from "./spend";
+import { runSelfTest, selftestReport } from "./selftest";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
@@ -79,7 +80,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -622,6 +623,13 @@ export class Connection {
       case "/audit": {
         const scope = context.selection[0] ? `the frame "${context.selection[0].name}" (id ${context.selection[0].id})` : "every frame on the current page";
         return this.modelTurn(sessionId, trimmed, AUDIT_PROMPT(scope, context.selection[0]?.id), context, DEFAULT_LOCAL_TOOLS, model, false);
+      }
+      case "/selftest": {
+        this.send({ type: "notice", text: "Self-test: exercising every canvas tool on a scratch page…" });
+        const ds = await loadDesignSystem(this.projectId);
+        const results = await runSelfTest((name, input) => this.callTool(name, input, "agent"), this.localContext(), context.pageName, !!ds?.appliedAt);
+        this.send({ type: "notice", text: selftestReport(results) });
+        return endWith("command");
       }
       case "/snapshot": {
         const title = arg || `Snapshot ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;

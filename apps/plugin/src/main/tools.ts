@@ -23,6 +23,7 @@ import type {
 import type { AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
 import { auditDesignSystem } from "./audit";
+import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
 import { applyDesignSystem, swapComponents } from "./design";
@@ -77,6 +78,10 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return linkFlow(input as LinkFlowInput);
     case "wire_states":
       return wireStates(input as { setIds: string[] });
+    case "inspect_node":
+      return inspectNode((input as { id: string }).id);
+    case "selftest_cleanup":
+      return selftestCleanup(input as { pageName: string; returnToPage?: string });
     case "node_info": {
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return {

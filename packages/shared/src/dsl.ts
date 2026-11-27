@@ -554,6 +554,10 @@ export const INTERNAL_TOOL_INPUTS = {
   link_flow: LinkFlowInput,
   /** Interactive components: State=Default variants change to their Hover / Pressed siblings on hover / press. */
   wire_states: z.object({ setIds: z.array(z.string()).max(60) }),
+  /** Self-test: what Figma stored on a node (reactions, annotations, bound variables, fills). */
+  inspect_node: z.object({ id: z.string() }),
+  /** Self-test: go back to the page the user was on and remove the scratch page (only pages named "9design · Self-test…"). */
+  selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional() }),
 } as const;
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 

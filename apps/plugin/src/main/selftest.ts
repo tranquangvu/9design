@@ -1,0 +1,32 @@
+/** Read-backs and cleanup for /selftest, which exercises every tool in the real Figma runtime. */
+
+export async function inspectNode(id: string) {
+  const node = await figma.getNodeByIdAsync(id);
+  if (!node || node.type === "DOCUMENT" || node.type === "PAGE") throw new Error(`Node ${id} not found.`);
+  const n = node as SceneNode;
+  const out: Record<string, unknown> = { id: n.id, type: n.type, name: n.name };
+  if ("reactions" in n) out.reactions = n.reactions;
+  if ("annotations" in n) out.annotations = (n as SceneNode & AnnotationsMixin).annotations.length;
+  if ("boundVariables" in n) out.boundVariables = Object.keys(n.boundVariables ?? {});
+  if ("fills" in n && Array.isArray(n.fills)) out.fills = (n.fills as Paint[]).map((p) => p.type);
+  if ("layoutMode" in n) out.layoutMode = (n as FrameNode).layoutMode;
+  if ("width" in n) out.size = [Math.round(n.width), Math.round(n.height)];
+  if (n.parent) out.parent = { id: n.parent.id, type: n.parent.type, name: n.parent.name };
+  if ("manualKeyframeTracks" in n) {
+    try {
+      out.motionTracks = Object.keys((n as SceneNode).manualKeyframeTracks ?? {});
+    } catch {
+      out.motionTracks = "unavailable";
+    }
+  }
+  return out;
+}
+
+export async function selftestCleanup({ pageName, returnToPage }: { pageName: string; returnToPage?: string }) {
+  if (!pageName.startsWith("9design · Self-test")) throw new Error("Only self-test pages can be removed.");
+  const back = returnToPage ? figma.root.children.find((p) => p.name === returnToPage) : null;
+  if (back) await figma.setCurrentPageAsync(back);
+  const page = figma.root.children.find((p) => p.name === pageName);
+  if (page && page !== figma.currentPage) page.remove();
+  return { removed: !!page };
+}

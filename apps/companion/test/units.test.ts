@@ -3,6 +3,8 @@ import { codexArgs } from "../src/cli/codex";
 import { createFlow, pagePrompt } from "../src/flow";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
+import { runSelfTest, selftestReport } from "../src/selftest";
+import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { chartHtml, niceScale } from "../src/chart";
 import { diagramHtml, layers } from "../src/diagram";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
@@ -278,5 +280,61 @@ describe("spend", () => {
     expect(turnCost({ provider: "anthropic", model: "claude-haiku-5-5" }, usage)).toBeCloseTo(0.01 + 0.005 + 0.01 + 0.0025, 6);
     expect(turnCost({ provider: "claude-code", model: "claude-opus-5-5" }, usage)).toBeUndefined();
     expect(turnCost({ provider: "openai", model: "gpt-5.5" }, usage)).toBeUndefined();
+  });
+});
+
+describe("selftest", () => {
+  it("sends valid tool inputs and reports pass, fail and skip", async () => {
+    const seen: string[] = [];
+    let n = 0;
+    const call = async (name: string, input: any): Promise<any> => {
+      seen.push(name);
+      const schema = (TOOL_INPUTS as any)[name] ?? (INTERNAL_TOOL_INPUTS as any)[name];
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) throw new Error(`invalid ${name} input: ${parsed.error.message}`);
+      switch (name) {
+        case "render":
+          return { rootId: `1:${++n}`, created: {}, warnings: [], components: input.nodes.some((x: any) => x.component) ? [{ name: "Selftest Chip", id: "9:9", properties: {} }] : [] };
+        case "inspect_node":
+          return { size: [390, 300], layoutMode: "VERTICAL", parent: { type: "PAGE", name: "9design · Self-test" }, annotations: 1, reactions: [{ trigger: { type: "AFTER_TIMEOUT", timeout: 1500 }, actions: [{ transition: { type: "SMART_ANIMATE", duration: 0.3, easing: { type: "EASE_OUT" } } }] }] };
+        case "get_selection":
+          return { nodes: [{ id: "t1", type: "text", text: seen.filter((x) => x === "update").length ? "Self-test ✓" : "Self-test" }, { id: "im", type: "image" }] };
+        case "screenshot":
+          return { kind: "image", base64: "x".repeat(200), width: 10, height: 10 };
+        case "check_design":
+          return { findings: [{ rule: "low-contrast" }, { rule: "text-overflow" }] };
+        case "duplicate":
+          return { id: "2:1", warnings: [] };
+        case "get_texts":
+          return { count: 3, texts: [{ text: "a" }, { text: "b" }] };
+        case "annotate":
+          return { applied: 1 };
+        case "prototype":
+          return { applied: 2, warnings: [] };
+        case "wire_states":
+          return { wired: 1 };
+        case "motion":
+          throw new Error("Figma Motion is not available in this Figma version.");
+        case "audit_design_system":
+          return { summary: "0 values" };
+        case "link_flow":
+          return { links: 0 };
+        case "get_page_overview":
+          return { pages: [{ name: "Page 1" }] };
+        case "organize":
+          return { pages: ["Page 1"] };
+        default:
+          return {};
+      }
+    };
+    const ctx = { projectId: "selftest-unit", notify() {}, workspaceChanged() {}, callTool: call } as any;
+    const results = await runSelfTest(call as any, ctx, "Page 1", false);
+    const by = Object.fromEntries(results.map((r) => [r.name, r.status]));
+    expect(by["motion (Figma Motion, Beta)"]).toBe("skip");
+    expect(by["save_version"]).toBe("skip");
+    // render_html needs Chrome; without it that check fails and the page is kept.
+    const failing = results.filter((r) => r.status === "fail").map((r) => r.name);
+    expect(failing.every((f) => f.startsWith("render_html") || f.startsWith("prototype"))).toBe(true);
+    expect(selftestReport(results)).toMatch(/^Self-test: \d+ passed/);
   });
 });

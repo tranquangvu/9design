@@ -58,6 +58,7 @@ const COMMANDS = [
   { name: "/translate", help: "/translate <language>: translated copies of the selected frames, layout checked" },
   { name: "/organize", help: "Pages (Cover, Flows, Screens, Archive…), clear names and a cover" },
   { name: "/snapshot", help: "/snapshot [title]: save a named version in the file history" },
+  { name: "/selftest", help: "Check every canvas tool in this Figma (scratch page, removed afterwards)" },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
   { name: "/clear", help: "Start a new session" },
