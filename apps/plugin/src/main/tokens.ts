@@ -9,6 +9,21 @@ export class Tokens {
   private variables?: Map<string, Variable>;
   private paintStyles?: Map<string, PaintStyle>;
   private textStyles?: Map<string, TextStyle>;
+  private numbers?: { name: string; value: number; variable: Variable }[];
+
+  /** A FLOAT variable named `<prefix>…` (e.g. "spacing/4") whose default value equals value. */
+  async number(prefix: string, value: number): Promise<Variable | undefined> {
+    if (!this.numbers) {
+      this.numbers = [];
+      const collections = new Map((await figma.variables.getLocalVariableCollectionsAsync()).map((c) => [c.id, c]));
+      for (const v of await figma.variables.getLocalVariablesAsync("FLOAT")) {
+        const c = collections.get(v.variableCollectionId);
+        const raw = c ? v.valuesByMode[c.defaultModeId] : undefined;
+        if (typeof raw === "number") this.numbers.push({ name: v.name, value: raw, variable: v });
+      }
+    }
+    return this.numbers.find((n) => n.name.startsWith(prefix) && Math.abs(n.value - value) < 0.01)?.variable;
+  }
 
   private async loadColors() {
     if (this.variables) return;

@@ -1,4 +1,4 @@
-import type { ApplyDesignSystemInput } from "@9design/shared";
+import type { ApplyDesignSystemInput, SwapComponentsInput } from "@9design/shared";
 import { parseHex } from "./color";
 import { resolveFont } from "./fonts";
 
@@ -72,6 +72,7 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
       const v = variable(name, "FLOAT");
       for (const modeId of modeIds) if (modeId) v.setValueForMode(modeId, value);
       if (name.startsWith("radius")) v.scopes = ["CORNER_RADIUS"];
+      if (name.startsWith("spacing")) v.scopes = ["GAP"];
       count++;
     } catch (err) {
       warnings.push(`Variable ${name}: ${err instanceof Error ? err.message : err}`);
@@ -123,4 +124,39 @@ export async function usePage(name: string) {
     page.name = name;
   }
   if (page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page);
+}
+
+/**
+ * Re-applying a design system regenerates its components. Existing instances
+ * anywhere in the file are pointed at the new sets (same set name, same
+ * variant name; overrides are kept), then the old sets are deleted.
+ */
+export async function swapComponents(input: SwapComponentsInput) {
+  await figma.loadAllPagesAsync();
+  const load = async (ids: string[]) =>
+    (await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter(
+      (n): n is ComponentSetNode | ComponentNode => !!n && (n.type === "COMPONENT_SET" || n.type === "COMPONENT"),
+    );
+  const olds = await load(input.from);
+  const byName = new Map((await load(input.to)).map((n) => [n.name, n]));
+  const oldIds = new Set(olds.flatMap((o) => (o.type === "COMPONENT_SET" ? [o.id, ...o.children.map((c) => c.id)] : [o.id])));
+  let swapped = 0;
+  for (const inst of figma.root.findAllWithCriteria({ types: ["INSTANCE"] })) {
+    const main = await inst.getMainComponentAsync();
+    if (!main || !oldIds.has(main.id)) continue;
+    const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
+    const target = byName.get(owner.name);
+    if (!target) continue;
+    const variant = target.type === "COMPONENT_SET" ? ((target.children.find((c) => c.name === main.name) as ComponentNode | undefined) ?? target.defaultVariant) : target;
+    inst.swapComponent(variant);
+    swapped++;
+  }
+  let removed = 0;
+  for (const node of [...olds, ...(await Promise.all(input.removeIds.map((id) => figma.getNodeByIdAsync(id))))]) {
+    if (node && !node.removed && node.type !== "DOCUMENT" && node.type !== "PAGE") {
+      node.remove();
+      removed++;
+    }
+  }
+  return { swapped, removed };
 }

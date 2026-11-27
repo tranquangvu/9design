@@ -82,6 +82,7 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
       await shapeStyle(f, out);
       effectsOf(f, out);
       if (f.clipsContent) out.clip = true;
+      if (f.layoutMode !== "NONE" && f.strokesIncludedInLayout) out.strokeInLayout = true;
       return out;
     }
     case "GROUP":

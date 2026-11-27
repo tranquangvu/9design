@@ -1,4 +1,4 @@
-import type { DslNode, RenderInput } from "@9design/shared";
+import type { CreatedComponent, DslNode, RenderInput, RenderResult } from "@9design/shared";
 import { iconAssetKey, type AssetMap } from "@9design/shared/constants";
 import { solid } from "./color";
 import {
@@ -15,13 +15,6 @@ import {
 } from "./props";
 import { applyMode, usePage } from "./design";
 import { Tokens } from "./tokens";
-
-export interface RenderResult {
-  rootId: string;
-  /** DSL id → Figma node id */
-  created: Record<string, string>;
-  warnings: string[];
-}
 
 let lastRenderedId: string | null = null;
 export const getLastRenderedId = () => lastRenderedId;
@@ -61,6 +54,10 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
     throw err;
   }
 
+  // 4. Frames marked as components become main components; same-named ones become variants of a set.
+  const components = await makeComponents(input.nodes, created, ctx);
+  root = created.get(input.nodes.find((n) => !n.parent)!.id)!;
+
   root!.setPluginData("9design:generated", "1");
   figma.currentPage.selection = [root!];
   figma.viewport.scrollAndZoomIntoView([root!]);
@@ -70,7 +67,84 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
     rootId: root!.id,
     created: Object.fromEntries([...created].map(([id, n]) => [id, n.id])),
     warnings: ctx.warnings,
+    ...(components.length ? { components } : {}),
   };
+}
+
+async function makeComponents(nodes: DslNode[], created: Map<string, SceneNode>, ctx: Ctx): Promise<CreatedComponent[]> {
+  const specs = nodes.filter((n): n is Extract<DslNode, { type: "frame" }> => n.type === "frame" && !!n.component);
+  if (!specs.length) return [];
+  const groups = new Map<string, ComponentNode[]>();
+  for (const spec of specs) {
+    try {
+      const comp = figma.createComponentFromNode(created.get(spec.id)!);
+      comp.name = spec.variant?.trim() || spec.component!;
+      created.set(spec.id, comp);
+      groups.set(spec.component!, [...(groups.get(spec.component!) ?? []), comp]);
+    } catch (err) {
+      ctx.warnings.push(`"${spec.id}" could not become a component: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  const textProps = nodes.filter((n): n is Extract<DslNode, { type: "text" }> => n.type === "text" && !!n.property);
+  const out: CreatedComponent[] = [];
+  for (const [name, comps] of groups) {
+    let owner: ComponentNode | ComponentSetNode = comps[0]!;
+    try {
+      if (comps.length > 1 || comps[0]!.name.includes("=")) {
+        const parent = comps[0]!.parent as BaseNode & ChildrenMixin;
+        const set = figma.combineAsVariants(comps, parent, parent.children.indexOf(comps[0]!));
+        set.name = name;
+        layoutSet(set, ctx);
+        owner = set;
+      } else owner.name = name;
+
+      const keys = new Map<string, string>();
+      for (const t of textProps) {
+        const node = created.get(t.id);
+        if (!node || node.type !== "TEXT" || node.removed || !comps.some((c) => isInside(node, c))) continue;
+        let key = keys.get(t.property!);
+        if (!key) {
+          key = owner.addComponentProperty(t.property!, "TEXT", node.characters);
+          keys.set(t.property!, key);
+        }
+        node.componentPropertyReferences = { characters: key };
+      }
+    } catch (err) {
+      ctx.warnings.push(`Component "${name}": ${err instanceof Error ? err.message : err}`);
+    }
+    out.push({
+      name,
+      id: owner.id,
+      properties: Object.fromEntries(
+        Object.entries(owner.componentPropertyDefinitions).map(([key, d]) => [
+          key,
+          { type: d.type, ...(d.variantOptions ? { options: d.variantOptions } : {}), default: d.defaultValue as string | boolean },
+        ]),
+      ),
+    });
+  }
+  return out;
+}
+
+/** Variants laid out in a wrapping row, like a component sheet. */
+function layoutSet(set: ComponentSetNode, ctx: Ctx) {
+  try {
+    set.layoutMode = "HORIZONTAL";
+    set.layoutWrap = "WRAP";
+    set.itemSpacing = 16;
+    set.counterAxisSpacing = 16;
+    set.counterAxisAlignItems = "CENTER";
+    set.paddingTop = set.paddingBottom = set.paddingLeft = set.paddingRight = 20;
+    if (isAutoLayout(set.parent)) set.layoutSizingHorizontal = "FILL";
+    set.layoutSizingVertical = "HUG";
+  } catch (err) {
+    ctx.warnings.push(`Component set "${set.name}" layout: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+function isInside(node: BaseNode, ancestor: BaseNode): boolean {
+  for (let n: BaseNode | null = node; n; n = n.parent) if (n.id === ancestor.id) return true;
+  return false;
 }
 
 const CONTAINERS = new Set(["frame"]);

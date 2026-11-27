@@ -65,11 +65,15 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     const layout = p.layout ?? (isNew ? "vertical" : undefined);
     if (layout) f.layoutMode = layout === "none" ? "NONE" : layout === "vertical" ? "VERTICAL" : "HORIZONTAL";
     if (f.layoutMode === "NONE") return;
-    if (p.gap !== undefined) f.itemSpacing = p.gap;
+    if (p.gap !== undefined) {
+      unbind(f, ["itemSpacing"]);
+      f.itemSpacing = p.gap;
+    }
     if (p.mainAlign) f.primaryAxisAlignItems = MAIN_ALIGN[p.mainAlign];
     if (p.crossAlign) f.counterAxisAlignItems = CROSS_ALIGN[p.crossAlign];
     if (p.wrap !== undefined && f.layoutMode === "HORIZONTAL") f.layoutWrap = p.wrap ? "WRAP" : "NO_WRAP";
     if (p.padding !== undefined) {
+      unbind(f, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]);
       const [top, right, bottom, left] = typeof p.padding === "number" ? [p.padding, p.padding, p.padding, p.padding] : p.padding;
       Object.assign(f, { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left });
     }
@@ -79,6 +83,11 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     else if (isNew) f.fills = [];
   });
   await applyShapeStyle(f, p, ctx, label);
+  await attempt(ctx, `${label} strokes in layout`, () => {
+    if (p.strokeInLayout !== undefined && f.layoutMode !== "NONE") f.strokesIncludedInLayout = p.strokeInLayout;
+  });
+  // Spacing and radius that match the file's spacing/* and radius/* variables are bound to them.
+  await attempt(ctx, `${label} spacing variables`, () => bindNumbers(f, p, ctx));
   await attempt(ctx, `${label} clip`, () => {
     if (p.clip !== undefined) f.clipsContent = p.clip;
     else if (isNew) f.clipsContent = false;
@@ -171,8 +180,36 @@ export async function applyShapeStyle(node: SceneNode & GeometryMixin & MinimalS
   });
 }
 
+const RADIUS_FIELDS = ["topLeftRadius", "topRightRadius", "bottomRightRadius", "bottomLeftRadius"] as const;
+
+/** Remove variable bindings before a field gets a literal value. */
+function unbind(node: SceneNode, fields: readonly VariableBindableNodeField[]) {
+  const bound = (node as FrameNode).boundVariables as Record<string, unknown> | undefined;
+  for (const f of fields) if (bound?.[f]) (node as FrameNode).setBoundVariable(f, null);
+}
+
+async function bindNumbers(f: FrameNode | ComponentNode | InstanceNode, p: Props, ctx: Ctx) {
+  if (f.type === "INSTANCE") return;
+  const fields: VariableBindableNodeField[] = [];
+  if (p.gap !== undefined && f.layoutMode !== "NONE") fields.push("itemSpacing");
+  if (p.padding !== undefined && f.layoutMode !== "NONE") fields.push("paddingTop", "paddingRight", "paddingBottom", "paddingLeft");
+  for (const field of fields) {
+    const value = (f as unknown as Record<string, number>)[field]!;
+    const v = value > 0 ? await ctx.tokens.number("spacing/", value) : undefined;
+    if (v) f.setBoundVariable(field, v);
+  }
+  if (p.radius !== undefined) {
+    for (const field of RADIUS_FIELDS) {
+      const value = f[field];
+      const v = value > 0 ? await ctx.tokens.number("radius/", value) : undefined;
+      if (v) f.setBoundVariable(field, v);
+    }
+  }
+}
+
 export function applyRadius(node: SceneNode, radius: number | number[] | undefined) {
   if (radius === undefined || !("cornerRadius" in node)) return;
+  unbind(node, RADIUS_FIELDS);
   const n = node as RectangleNode;
   if (typeof radius === "number") n.cornerRadius = radius;
   else [n.topLeftRadius, n.topRightRadius, n.bottomRightRadius, n.bottomLeftRadius] = radius as [number, number, number, number];
