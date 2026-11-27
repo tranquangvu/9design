@@ -78,7 +78,7 @@ const MAX_DOC_CHARS = 50_000;
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /responsive [mobile|tablet|desktop], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 const COMPACT_KEEP = 40;
 
 /**
@@ -143,6 +143,15 @@ function acceptAttachments(list: unknown[]): ScreenshotResult[] {
 
 const STATES_PROMPT = (id: string, name: string) =>
   `Plan the states of the screen "${name}" (id ${id}): read it with get_selection, think about what this screen goes through for real users (first use / empty, loading, error, success or confirmation, long and short content, partial data, no permission, offline, a destructive action's confirm dialog), and call plan_variants with kind "states", sourceId "${id}" and only the states that matter for this screen (3-7). Each brief says exactly what changes. Leave dark mode out (the /dark command copies a frame into dark mode). Do not draw in this turn.`;
+
+const ORGANIZE_PROMPT = (extra: string) =>
+  `Organize this Figma file like a senior designer would.${extra ? ` The user adds: ${extra}.` : ""}
+1. save_version "Before organizing".
+2. get_page_overview to see every page and top-level frame.
+3. Plan pages in this order, keeping only the ones that have content: Cover, Discovery, Flows (user flows and sitemaps), one page per product area or a single Screens page, Design System (keep its name), Explorations, Archive (old versions and unused directions).
+4. organize: create the pages, move each top-level frame or section to where it belongs, and rename unclear top-level layers ("Frame 12", "Copy of…") to what they show ("Checkout · Payment", "Home · Mobile").
+5. Make a cover on the Cover page with render_html (1920×1080, page "Cover"): the product name, what the file contains, status and date, in the design system's style.
+Report what moved where.`;
 
 const BRAND_PROMPT = (url: string) =>
   `Set up the project's design system from the brand at ${url}. Call brand_from_url, then choose: brandColor (the brand's primary, from custom properties or the most used saturated color), baseColor (the neutral family that matches its grays), font and headingFont (the closest curated Google Fonts to the site's fonts), radius (from its corner radii: 0 sharp … 1 very round), style (the preset whose density and shape fit the site), icons and mode. Call set_design_system with them, then explain each choice in one line and what you could not match.`;
@@ -597,6 +606,28 @@ export class Connection {
       case "/audit": {
         const scope = context.selection[0] ? `the frame "${context.selection[0].name}" (id ${context.selection[0].id})` : "every frame on the current page";
         return this.modelTurn(sessionId, trimmed, AUDIT_PROMPT(scope, context.selection[0]?.id), context, DEFAULT_LOCAL_TOOLS, model, false);
+      }
+      case "/snapshot": {
+        const title = arg || `Snapshot ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
+        try {
+          await this.callTool("save_version", { title }, "agent");
+          this.send({ type: "notice", text: `Saved "${title}" in the file's version history.` });
+        } catch (err) {
+          this.send({ type: "error", message: `Could not save a version: ${errorText(err)}` });
+        }
+        return endWith("command");
+      }
+      case "/organize":
+        return this.modelTurn(sessionId, trimmed, ORGANIZE_PROMPT(arg), context, DEFAULT_LOCAL_TOOLS, model, false);
+      case "/translate": {
+        if (!arg || !context.selection.length) {
+          this.send({ type: "error", message: "Select the frames to translate. Usage: /translate <language>" });
+          return endWith("error");
+        }
+        const skill = (await loadSkills(this.projectId, { includeDisabled: true })).find((s) => s.name === "ux-writing");
+        const frames = context.selection.map((n) => `"${n.name}" (id ${n.id})`).join(", ");
+        const text = `Translate ${frames} into ${arg}: for each, duplicate it next to the original, translate every text with get_texts and one update call, then check the layout with check_design and a screenshot and fix what breaks. Follow the localization part of the ux-writing skill.${skill ? `\n\n<skill name="ux-writing">\n${await skillBriefing(skill)}\n</skill>` : ""}`;
+        return this.modelTurn(sessionId, trimmed, text, context, DEFAULT_LOCAL_TOOLS, model, false);
       }
       case "/brand": {
         if (!/^https?:\/\//.test(arg)) {
