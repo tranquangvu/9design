@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { iconAssetKey, type Asset, type AssetMap, type RenderInput, type ToolName } from "@9design/shared";
+import { iconAssetKey, type Asset, type AssetMap, type DslNode, type RenderInput, type ToolName, type UpdateInput } from "@9design/shared";
 
 /**
  * Downloads icons (Iconify) and images referenced by a render call, so the
@@ -17,12 +17,23 @@ const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 
 const iconCache = new Map<string, Asset>();
+/** Recently downloaded images (render_html fetches an image for layout, then the render needs it again). */
+const imageCache = new Map<string, { at: number; asset: Asset }>();
+const IMAGE_CACHE_MS = 10 * 60_000;
+const IMAGE_CACHE_MAX = 40;
+
+/** Image URLs in fills (frames, shapes, update payloads). */
+function fillImages(fill: unknown): string[] {
+  const list = Array.isArray(fill) ? fill : [fill];
+  return list.flatMap((f) => (f && typeof f === "object" && (f as { type?: string }).type === "image" ? [(f as { url: string }).url] : []));
+}
 
 export async function resolveAssets(tool: ToolName, input: unknown): Promise<AssetMap | undefined> {
-  if (tool !== "render") return undefined;
-  const nodes = (input as RenderInput).nodes;
+  if (tool !== "render" && tool !== "update") return undefined;
+  const nodes: DslNode[] = tool === "render" ? (input as RenderInput).nodes : [];
+  const fills = tool === "render" ? nodes.map((n) => ("fill" in n ? n.fill : undefined)) : (input as UpdateInput).changes.map((c) => c.set.fill);
   const icons = unique(nodes.flatMap((n) => (n.type === "icon" ? [n.icon] : [])));
-  const images = unique(nodes.flatMap((n) => (n.type === "image" ? [n.url] : [])));
+  const images = unique([...nodes.flatMap((n) => (n.type === "image" ? [n.url] : [])), ...fills.flatMap(fillImages)]);
   if (!icons.length && !images.length) return undefined;
 
   const jobs: Promise<[string, Asset]>[] = [
@@ -52,6 +63,18 @@ export async function fetchIcon(icon: string): Promise<Asset> {
 }
 
 export async function fetchImage(url: string): Promise<Asset> {
+  const hit = imageCache.get(url);
+  if (hit && Date.now() - hit.at < IMAGE_CACHE_MS) return hit.asset;
+  const asset = await downloadImage(url);
+  if (asset.kind === "image") {
+    imageCache.delete(url);
+    imageCache.set(url, { at: Date.now(), asset });
+    while (imageCache.size > IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value!);
+  }
+  return asset;
+}
+
+async function downloadImage(url: string): Promise<Asset> {
   try {
     let current = new URL(url);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {

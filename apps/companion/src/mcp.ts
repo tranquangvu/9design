@@ -177,6 +177,7 @@ function buildServer({ resolve, source, localTools, instructions, onTool }: Rout
           projectId: c.projectId,
           notify: (msg) => c.notify(msg),
           workspaceChanged: () => void c.sendWorkspace().catch(() => {}),
+          callTool: (tool, input) => c.callTool(tool, input, source),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
       }),

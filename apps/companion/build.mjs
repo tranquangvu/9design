@@ -1,7 +1,12 @@
 // Bundles the companion into a single ESM file runnable with plain `node`.
 // The native keychain module stays external (it ships per-platform binaries).
+// Puppeteer is bundled; it drives the user's own Chrome, so no browser download is involved.
 import * as esbuild from "esbuild";
-import { chmod } from "node:fs/promises";
+import { chmod, readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+
+// Tailwind's stylesheet is inlined so the bundle works without node_modules.
+const tailwindCss = await readFile(createRequire(import.meta.url).resolve("tailwindcss/index.css"), "utf8");
 
 await esbuild.build({
   entryPoints: ["src/index.ts"],
@@ -15,6 +20,7 @@ await esbuild.build({
     // Shebang + a `require` for bundled CommonJS dependencies (ws) inside ESM.
     js: "#!/usr/bin/env node\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
   },
+  define: { __TAILWIND_CSS__: JSON.stringify(tailwindCss) },
   logLevel: "info",
 });
 await chmod("dist/9design.mjs", 0o755);

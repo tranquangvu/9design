@@ -23,7 +23,7 @@ import {
 } from "@9design/shared";
 import { resolveAssets } from "./assets";
 import { HOME, readOptional, resolveKey, writePrivate, type Config } from "./config";
-import { DEFAULT_LOCAL_TOOLS, type LocalToolName } from "./localTools";
+import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
 import { addMemory, deleteMemory, readMemory } from "./memory";
 import { buildCliSystem, formatUserMessage, INIT_PROMPT, systemParts } from "./prompt";
 import { API_ADAPTERS, CLI_DRIVERS, Catalog, providerLabel } from "./providers";
@@ -430,11 +430,12 @@ export class Connection {
     return endWith("command");
   }
 
-  private localContext() {
+  private localContext(): LocalToolContext {
     return {
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
+      callTool: (name, input) => this.callTool(name, input, "agent"),
     };
   }
 

@@ -1,0 +1,908 @@
+import type { DslNode, Fill, Gradient, Shadow } from "@9design/shared";
+import { colorHex, parseColor, toHex } from "./color";
+import { parseBackgroundImage, parseBlur, parseShadows, primaryFamily, px } from "./css";
+import type { RawEl, RawNode, RawRect, RawRun, RawStyle, RawText } from "./extract";
+
+/**
+ * Laid-out DOM (RawEl tree from extract.ts) → flat DSL nodes.
+ *
+ * Boxes become auto-layout frames: flex and grid map directly, block flow is
+ * inferred from geometry (stacked → vertical, side by side → horizontal,
+ * wrapped → rows). Spacing comes from measured positions, so margins,
+ * space-y and gap all end up as padding, gap or (when gaps differ) spacers.
+ * Inline content becomes text nodes with rich-text spans.
+ */
+
+export interface ConvertOptions {
+  width: number;
+  height?: number;
+  name?: string;
+  maxNodes?: number;
+}
+
+export interface ConvertResult {
+  nodes: DslNode[];
+  warnings: string[];
+  /** HTML id attribute → DSL id (for reporting Figma ids back to the model). */
+  ids: Record<string, string>;
+}
+
+type Sizing = number | "fill" | "hug";
+type Dir = "vertical" | "horizontal";
+type Out = Record<string, unknown>;
+type Pad = [number, number, number, number]; // top, right, bottom, left
+
+const EPS = 1;
+const DEFAULT_MAX_NODES = 1500;
+
+// ---------- intermediate tree ----------
+
+interface Visual {
+  fills: Fill[];
+  stroke?: Out;
+  radius?: number | number[];
+  shadows: Shadow[];
+  blur: number;
+  backdrop: number;
+  opacity: number;
+  clip: boolean;
+}
+
+interface Base extends RawRect {
+  el?: RawEl;
+  grow: boolean;
+  autoW: boolean;
+  autoH: boolean;
+  absolute: boolean;
+  z: number;
+  names: string[];
+}
+
+interface TextItem extends Base {
+  k: "text";
+  runs: RawRun[];
+  lines: number;
+  /** Style source for alignment, line height, case and truncation. */
+  holder: RawStyle;
+  attrs: Record<string, string>;
+  /** Width the text wraps at (content box of its holder). */
+  wrapW: number;
+}
+
+interface BoxItem extends Base {
+  k: "box";
+  el: RawEl;
+  vis: Visual;
+  pad: Pad;
+  flow: Item[];
+  abs: Item[];
+  /** Forced direction for synthetic row frames. */
+  dir?: Dir;
+  gapHint?: number;
+}
+
+interface LeafItem extends Base {
+  k: "img" | "svg" | "icon" | "instance" | "field";
+  el: RawEl;
+}
+
+type Item = TextItem | BoxItem | LeafItem;
+
+export function convert(body: RawEl, opts: ConvertOptions): ConvertResult {
+  return new Converter(opts).run(body);
+}
+
+class Converter {
+  private nodes: Out[] = [];
+  private notes = new Map<string, number>();
+  private ids: Record<string, string> = {};
+  private used = new Set<string>();
+  private counter = 0;
+
+  constructor(private opts: ConvertOptions) {}
+
+  run(body: RawEl): ConvertResult {
+    const items = this.normalize(body);
+    let root = items.length === 1 && items[0]!.k === "box" ? (items[0] as BoxItem) : this.wrapBody(body, items);
+    const bodyFill = root.vis.fills.length ? [] : this.visual(body).fills;
+    if (!root.vis.fills.length) root.vis.fills = bodyFill.length ? bodyFill : ["#FFFFFF"];
+    const name = this.opts.name ?? root.el.a["data-name"] ?? "Design";
+    root = { ...root, names: [name] };
+    this.emitBox(root, null, {
+      width: this.opts.width,
+      height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
+    });
+    const warnings = [...this.notes].map(([text, n]) => (n > 1 ? `${text} (${n}×)` : text));
+    return { nodes: this.nodes as DslNode[], warnings, ids: this.ids };
+  }
+
+  private note(text: string) {
+    this.notes.set(text, (this.notes.get(text) ?? 0) + 1);
+  }
+
+  private wrapBody(body: RawEl, items: Item[]): BoxItem {
+    const flow = items.filter((i) => !i.absolute);
+    return {
+      ...this.base(body),
+      k: "box",
+      el: body,
+      vis: this.visual(body),
+      pad: pads(body),
+      flow,
+      abs: items.filter((i) => i.absolute),
+    };
+  }
+
+  // ---------- phase 1: normalize ----------
+
+  private base(el: RawEl): Base {
+    const pos = el.s.position;
+    return {
+      x: el.x,
+      y: el.y,
+      w: el.w,
+      h: el.h,
+      el,
+      grow: px(el.s["flex-grow"]) > 0,
+      autoW: !!el.autoW,
+      autoH: !!el.autoH,
+      absolute: pos === "absolute" || pos === "fixed",
+      z: parseInt(el.s["z-index"] ?? "", 10) || 0,
+      names: [el.a["data-name"] ?? ""].filter(Boolean),
+    };
+  }
+
+  private normalize(el: RawEl): Item[] {
+    if (el.s.visibility === "hidden") return [];
+    if (el.pseudo) this.note("::before/::after content is not converted");
+    if (el.s.transform && el.s.transform !== "none") this.note("CSS transforms are ignored");
+    const base = this.base(el);
+    if (el.src !== undefined) return [{ ...base, k: "img", el }];
+    if (el.svg !== undefined) return [{ ...base, k: "svg", el }];
+    if (el.icon !== undefined) return [{ ...base, k: "icon", el }];
+    if (el.component) return [{ ...base, k: "instance", el }];
+    if (el.field) return [{ ...base, k: "field", el }];
+    if (["video", "canvas", "iframe"].includes(el.tag)) this.note(`<${el.tag}> becomes an empty frame`);
+
+    const vis = this.visual(el);
+    const pad = pads(el);
+    const kids: Item[] = [];
+    for (const k of el.kids) kids.push(...(k.t === "text" ? [this.textItem(k, el)] : this.normalize(k)));
+    const flow = kids.filter((k) => !k.absolute && k.w >= 0.5 && k.h >= 0.5);
+    // Grid cells are sized by their tracks, not their content.
+    if ((el.s.display ?? "").endsWith("grid")) for (const k of flow) k.autoW = false;
+    const abs = kids.filter((k) => k.absolute);
+    // line-clamp and truncate clip only to cut the text; maxLines does that in Figma.
+    const clampsText = parseInt(el.s["-webkit-line-clamp"] ?? "", 10) > 0 || truncates(el.s);
+    const visible = hasVisuals(clampsText ? { ...vis, clip: false } : vis);
+    const noPad = pad.every((p) => p < 0.5);
+
+    // An element holding only text and no box styling is just that text.
+    const only = flow[0];
+    if (flow.length === 1 && !abs.length && only!.k === "text" && !visible && noPad) {
+      const t = only as TextItem;
+      const fixedW = !el.autoW && t.lines === 1 && Math.abs(el.w - t.w) > EPS;
+      if (el.autoH && !fixedW) {
+        const single = t.lines === 1;
+        return [
+          {
+            ...t,
+            ...base,
+            x: single ? t.x : el.x,
+            w: single ? t.w : el.w,
+            k: "text",
+            holder: el.s,
+            attrs: el.a,
+            wrapW: el.w,
+            names: [...base.names, ...t.names],
+          },
+        ];
+      }
+    }
+    // Wrappers that add nothing (no styling, no padding, same box as their only child) disappear.
+    if (flow.length === 1 && !abs.length && !visible && noPad && sameRect(el, only!)) {
+      return [{ ...only!, absolute: base.absolute, z: base.z, names: [...base.names, ...only!.names], grow: only!.grow || base.grow }];
+    }
+    if (!flow.length && !abs.length && !visible) return [];
+    return [{ ...base, k: "box", el, vis, pad, flow, abs }];
+  }
+
+  private textItem(t: RawText, parent: RawEl): TextItem {
+    const pad = pads(parent);
+    // Range rects are glyph boxes; the layout uses line boxes (half-leading above and below).
+    const lineHeight = px(parent.s["line-height"]);
+    const boxH = lineHeight ? lineHeight * t.lines : t.h;
+    const y = t.y + (t.h - boxH) / 2;
+    // In block flow, text wraps at the parent's content width; as a flex item it is as wide as it laid out.
+    const flexRow = (parent.s.display ?? "").endsWith("flex") && !(parent.s["flex-direction"] ?? "").startsWith("column");
+    // Wrapped block text spans its container's content box (that is where its lines break).
+    const wraps = t.lines > 1 && !flexRow;
+    return {
+      x: wraps ? parent.x + pad[3] : t.x,
+      y,
+      w: wraps ? parent.w - pad[1] - pad[3] : t.w,
+      h: boxH,
+      grow: false,
+      autoW: true,
+      autoH: true,
+      absolute: false,
+      z: 0,
+      names: [],
+      k: "text",
+      runs: t.runs,
+      lines: t.lines,
+      holder: parent.s,
+      attrs: {},
+      wrapW: flexRow ? t.w : Math.max(t.w, parent.w - pad[1] - pad[3]),
+    };
+  }
+
+  private visual(el: RawEl): Visual {
+    const s = el.s;
+    const fills: Fill[] = [];
+    const bg = colorHex(s["background-color"]);
+    if (bg) fills.push(bg);
+    // background-clip: text paints the background into the glyphs: the text runs carry it, the box has none.
+    const clipText = s["background-clip"] === "text" || s["-webkit-background-clip"] === "text";
+    for (const layer of clipText ? [] : parseBackgroundImage(s["background-image"], el).reverse()) {
+      if (layer.type === "unsupported") this.note(`background ${layer.what} is not supported`);
+      else if (layer.type === "image") {
+        if (/^https:\/\//.test(layer.url)) fills.push({ type: "image", url: layer.url, fit: s["background-size"] === "contain" ? "fit" : "fill" });
+        else this.note("background images must be https URLs");
+      } else fills.push(layer);
+    }
+    if (clipText) fills.length = 0;
+    const token = el.a["data-fill"];
+    if (token && isColorValue(token)) fills.splice(0, fills.length, token);
+
+    const sides = (["top", "right", "bottom", "left"] as const).map((side) => {
+      const style = s[`border-${side}-style`];
+      return { w: style === "none" || style === "hidden" ? 0 : px(s[`border-${side}-width`]), color: s[`border-${side}-color`], style };
+    });
+    let stroke: Out | undefined;
+    const drawn = sides.find((b) => b.w > 0 && colorHex(b.color));
+    if (drawn) {
+      const widths = sides.map((b) => (b.w > 0 && colorHex(b.color) ? b.w : 0));
+      const color = el.a["data-stroke"] && isColorValue(el.a["data-stroke"]) ? el.a["data-stroke"] : colorHex(drawn.color)!;
+      stroke = { color, width: widths.every((w) => w === widths[0]) ? widths[0] : widths };
+      if (drawn.style === "dashed") stroke.dash = [drawn.w * 3, drawn.w * 2];
+      if (drawn.style === "dotted") stroke.dash = [drawn.w, drawn.w];
+    }
+
+    const max = Math.min(el.w, el.h) / 2;
+    const corner = (v: string | undefined) => {
+      const first = (v ?? "").split(" ")[0] ?? "";
+      const n = first.endsWith("%") ? (parseFloat(first) / 100) * Math.min(el.w, el.h) : px(first);
+      return r2(Math.min(Math.max(0, n), max));
+    };
+    const corners = ["top-left", "top-right", "bottom-right", "bottom-left"].map((c) => corner(s[`border-${c}-radius`]));
+    const radius = corners.every((c) => c === 0) ? undefined : corners.every((c) => c === corners[0]) ? corners[0] : corners;
+
+    const overflow = [s["overflow-x"], s["overflow-y"]];
+    return {
+      fills,
+      ...(stroke ? { stroke } : {}),
+      ...(radius !== undefined ? { radius } : {}),
+      shadows: parseShadows(s["box-shadow"]),
+      blur: parseBlur(s.filter),
+      backdrop: parseBlur(s["backdrop-filter"]),
+      opacity: s.opacity === undefined || s.opacity === "" ? 1 : parseFloat(s.opacity),
+      clip: overflow.some((o) => o === "hidden" || o === "clip" || o === "auto" || o === "scroll"),
+    };
+  }
+
+  // ---------- phase 2: emit ----------
+
+  private newId(item: Base): string {
+    const htmlId = item.el?.a.id;
+    if (htmlId && /^[A-Za-z][\w-]{0,40}$/.test(htmlId) && !this.used.has(htmlId)) {
+      this.used.add(htmlId);
+      this.ids[htmlId] = htmlId;
+      return htmlId;
+    }
+    let id: string;
+    do id = `n${++this.counter}`;
+    while (this.used.has(id));
+    this.used.add(id);
+    return id;
+  }
+
+  private push(node: Out) {
+    this.nodes.push(node);
+    const max = this.opts.maxNodes ?? DEFAULT_MAX_NODES;
+    if (this.nodes.length > max) {
+      throw new Error(`The HTML produces more than ${max} layers. Render the page in parts (one section per render_html call).`);
+    }
+  }
+
+  private emit(item: Item, parent: Frame, place: Placement) {
+    switch (item.k) {
+      case "box":
+        return this.emitBox(item, parent, place);
+      case "text":
+        return this.emitText(item, parent, place);
+      default:
+        return this.emitLeaf(item, parent, place);
+    }
+  }
+
+  private common(item: Base, parent: Frame | null, place: Placement, fallbackName: string): Out {
+    const out: Out = { id: this.newId(item), name: item.names[0] ?? fallbackName };
+    if (parent) out.parent = parent.id;
+    if (place.absolute) {
+      if (parent?.auto) out.position = "absolute";
+      out.x = r2(place.absolute.x);
+      out.y = r2(place.absolute.y);
+    }
+    return out;
+  }
+
+  private emitBox(item: BoxItem, parent: Frame | null, place: Placement) {
+    const { el, vis } = item;
+    const out = this.common(item, parent, place, layerName(el));
+    const width = bump(place.width, place.extraPad ? place.extraPad[1] + place.extraPad[3] : 0);
+    const height = bump(place.height, place.extraPad ? place.extraPad[0] + place.extraPad[2] : 0);
+    const flow = item.flow;
+
+    const layout = flow.length ? this.direction(item) : null;
+    Object.assign(out, { type: "frame", layout: layout?.dir ?? "none", width, height });
+    applyVisual(out, vis);
+    this.push(out);
+
+    const frame: Frame = { id: out.id as string, auto: !!layout, width, height };
+    if (layout) this.layoutChildren(item, layout, frame, out, place.extraPad);
+
+    const back = item.abs.filter((a) => a.z < 0).sort((a, b) => a.z - b.z);
+    const front = item.abs.filter((a) => a.z >= 0).sort((a, b) => a.z - b.z);
+    // Negative z-index children paint behind the flow: Figma paints children in order.
+    const position = (a: Item): Placement => ({
+      width: a.k === "text" ? (a.lines > 1 ? r2(a.wrapW) : "hug") : r2(a.w),
+      height: r2(a.h),
+      absolute: { x: a.x - item.x, y: a.y - item.y },
+    });
+    if (back.length && layout) {
+      // Emitted after the flow they would end up on top; move them to just after the frame itself.
+      const at = this.nodes.findIndex((n) => n.id === frame.id) + 1;
+      const tail = this.nodes.splice(at);
+      for (const a of back) this.emit(a, frame, position(a));
+      this.nodes.push(...tail);
+    } else for (const a of back) this.emit(a, frame, position(a));
+    for (const a of front) this.emit(a, frame, position(a));
+  }
+
+  /** Flex maps directly; grid, tables and block flow are read from where the children ended up. */
+  private direction(item: BoxItem): { dir: Dir; rows?: Item[][] } {
+    if (item.dir) return { dir: item.dir };
+    const s = item.el.s;
+    const flow = item.flow;
+    if ((s.display ?? "").endsWith("flex")) {
+      const dir: Dir = (s["flex-direction"] ?? "").startsWith("column") ? "vertical" : "horizontal";
+      if (dir === "horizontal" && s["flex-wrap"]?.startsWith("wrap")) {
+        const rows = groupRows(flow);
+        if (rows.length > 1) return { dir: "vertical", rows };
+      }
+      return { dir };
+    }
+    const rows = groupRows(flow);
+    if (rows.length === 1) return { dir: flow.length > 1 ? "horizontal" : "vertical" };
+    if (rows.every((r) => r.length === 1)) return { dir: "vertical" };
+    return { dir: "vertical", rows };
+  }
+
+  private layoutChildren(item: BoxItem, layout: { dir: Dir; rows?: Item[][] }, frame: Frame, out: Out, extraPad?: Pad) {
+    const dir = layout.dir;
+    const pad: Pad = [...item.pad];
+    let flow: Item[] = layout.rows
+      ? layout.rows.map((row) => (row.length === 1 ? row[0]! : this.rowItem(row, item)))
+      : [...item.flow];
+    const main = dir === "vertical" ? "y" : "x";
+    const cross = dir === "vertical" ? "x" : "y";
+    flow.sort((a, b) => start(a, main) - start(b, main) || start(a, cross) - start(b, cross));
+
+    const box = { x0: item.x + pad[3], x1: item.x + item.w - pad[1], y0: item.y + pad[0], y1: item.y + item.h - pad[2] };
+    const c0 = main === "y" ? box.y0 : box.x0;
+    const c1 = main === "y" ? box.y1 : box.x1;
+    const mainSizing = main === "y" ? frame.height : frame.width;
+    const crossSizing = cross === "y" ? frame.height : frame.width;
+
+    // Main axis: alignment and gaps.
+    const s = item.el.s;
+    const flex = (s.display ?? "").endsWith("flex") && !layout.rows;
+    const justify = flex ? s["justify-content"] ?? "normal" : "normal";
+    let mainAlign: "start" | "center" | "end" | "space-between" = "start";
+    if (flow.length > 1 && /space-(between|around|evenly)/.test(justify)) mainAlign = "space-between";
+    else if (justify === "center") mainAlign = "center";
+    else if (/(flex-)?end|right/.test(justify)) mainAlign = "end";
+
+    const gaps = flow.slice(1).map((it, i) => start(it, main) - end(flow[i]!, main));
+    // Equal columns that fill the row (grid tracks, equal flex items) stretch together.
+    if (dir === "horizontal" && flow.length > 1 && mainSizing !== "hug") {
+      const equal = flow.every((f) => Math.abs(f.w - flow[0]!.w) < EPS && f.k !== "text");
+      const used = flow.reduce((sum, f) => sum + f.w, 0) + gaps.reduce((sum, g) => sum + g, 0);
+      if (equal && Math.abs(used - (c1 - c0)) < 2) flow = flow.map((f) => ({ ...f, grow: true }));
+    }
+    const gap = item.gapHint ?? (gaps.length ? Math.min(...gaps) : 0);
+    const lead = start(flow[0]!, main) - c0;
+    const trail = c1 - end(flow.at(-1)!, main);
+    const mainStart = main === "y" ? 0 : 3;
+    const mainEnd = main === "y" ? 2 : 1;
+    if (mainAlign === "start" || mainAlign === "space-between") if (lead > 0.5) pad[mainStart]! += lead;
+    if ((mainSizing === "hug" || mainAlign === "space-between") && trail > 0.5) pad[mainEnd]! += trail;
+    if (mainAlign === "center" && mainSizing === "hug" && Math.abs(lead - trail) < EPS && lead > 0.5) {
+      pad[mainStart]! += lead;
+      pad[mainEnd]! += trail;
+    }
+
+    // Cross axis: per-child alignment; the majority sets the frame's, the rest get a wrapper.
+    const cs0 = cross === "y" ? box.y0 : box.x0;
+    const cs1 = cross === "y" ? box.y1 : box.x1;
+    if (crossSizing === "hug" && flow.length) {
+      const before = Math.min(...flow.map((f) => start(f, cross) - cs0));
+      const after = Math.min(...flow.map((f) => cs1 - end(f, cross)));
+      if (before > 0.5) pad[cross === "y" ? 0 : 3]! += before;
+      if (after > 0.5) pad[cross === "y" ? 2 : 1]! += after;
+    }
+    const inner = {
+      c0: cross === "y" ? item.y + pad[0] : item.x + pad[3],
+      c1: cross === "y" ? item.y + item.h - pad[2] : item.x + item.w - pad[1],
+    };
+    const crossExtent = inner.c1 - inner.c0;
+    const aligns = flow.map((f) => crossAlignOf(f, cross, inner.c0, inner.c1));
+    const votes = new Map<string, number>();
+    for (const a of aligns) if (a !== "stretch" && a !== "any") votes.set(a, (votes.get(a) ?? 0) + 1);
+    let crossAlign: "start" | "center" | "end" = "start";
+    const flexAlign = flex ? s["align-items"] ?? "normal" : "normal";
+    if (flexAlign === "center") crossAlign = "center";
+    else if (/(flex-)?end/.test(flexAlign)) crossAlign = "end";
+    else if (votes.size) crossAlign = [...votes].sort((a, b) => b[1] - a[1])[0]![0] as typeof crossAlign;
+
+    // Space absorbed from the parent's uneven gaps sits outside this box's own geometry.
+    if (extraPad) for (let i = 0; i < 4; i++) pad[i]! += extraPad[i]!;
+    Object.assign(out, {
+      ...(Math.abs(gap) > 0.01 && mainAlign !== "space-between" ? { gap: r2(gap) } : {}),
+      ...(pad.some((p) => p > 0.01) ? { padding: padValue(pad) } : {}),
+      ...(mainAlign !== "start" ? { mainAlign } : {}),
+      ...(crossAlign !== "start" ? { crossAlign } : {}),
+    });
+
+    // Children, with uneven gaps absorbed into plain neighbours or turned into spacers.
+    for (let i = 0; i < flow.length; i++) {
+      const child = flow[i]!;
+      const extra = mainAlign === "start" && i > 0 ? gaps[i - 1]! - gap : 0;
+      let extraPad: Pad | undefined;
+      if (extra > 0.5) {
+        if (child.k === "box" && !hasVisuals(child.vis) && child.flow.length > 0) {
+          extraPad = [0, 0, 0, 0];
+          extraPad[mainStart] = extra;
+        } else this.spacer(frame, dir, extra);
+      }
+      const align = aligns[i]!;
+      const ctx: Fit = { dir, frame, crossExtent, mainSizing, crossSizing };
+      const place = this.placeFor(child, ctx, align === "stretch");
+      if (extraPad) place.extraPad = extraPad;
+      if (align !== "stretch" && align !== "any" && align !== crossAlign && flow.length > 1) {
+        const wrapper = this.alignWrapper(frame, dir, align, child, crossSizing, crossExtent);
+        this.emit(child, wrapper, this.placeFor(child, { ...ctx, frame: wrapper, crossSizing: "hug", dir: dir === "vertical" ? "horizontal" : "vertical" }, false, true));
+      } else this.emit(child, frame, place);
+    }
+  }
+
+  /** Sizing of a child inside an auto-layout frame. */
+  private placeFor(child: Item, f: Fit, stretch: boolean, wrapped = false): Placement {
+    const mainAxis = f.dir === "vertical" ? "y" : "x";
+    const along = (axis: "x" | "y"): Sizing => {
+      const isMain = axis === mainAxis;
+      const parentSizing = isMain ? f.mainSizing : f.crossSizing;
+      const extent = axis === "x" ? child.w : child.h;
+      const auto = axis === "x" ? child.autoW : child.autoH;
+      if (wrapped) {
+        // Inside an alignment wrapper the child keeps its own size.
+        if (child.k === "box" && auto) return "hug";
+        return r2(extent);
+      }
+      if (isMain && child.grow && parentSizing !== "hug") return "fill";
+      if (!isMain && stretch && parentSizing !== "hug") return "fill";
+      // A width-capped box (max-w-*) whose children stretch keeps its width, so they can fill it.
+      if (child.k === "box" && auto && !(axis === "x" && stretchesKids(child))) return "hug";
+      return r2(extent);
+    };
+    if (child.k === "text") {
+      const crossIsX = f.dir === "vertical";
+      let width: Sizing = "hug";
+      if (child.lines > 1 || truncates(child.holder)) {
+        width = crossIsX && stretch && f.crossSizing !== "hug" && !wrapped ? "fill" : r2(Math.max(child.wrapW, child.w));
+        if (!crossIsX && child.grow && f.mainSizing !== "hug") width = "fill";
+      }
+      return { width, height: "hug" };
+    }
+    return { width: along("x"), height: along("y") };
+  }
+
+  private alignWrapper(frame: Frame, dir: Dir, align: string, child: Item, crossSizing: Sizing, crossExtent: number): Frame {
+    const id = this.newId({ ...child, el: undefined });
+    const horizontalWrapper = dir === "vertical";
+    const crossFill: Sizing = crossSizing === "hug" ? r2(crossExtent) : "fill";
+    const node: Out = {
+      id,
+      parent: frame.id,
+      type: "frame",
+      name: "Align",
+      layout: horizontalWrapper ? "horizontal" : "vertical",
+      mainAlign: align,
+      width: horizontalWrapper ? crossFill : "hug",
+      height: horizontalWrapper ? "hug" : crossFill,
+    };
+    this.push(node);
+    return { id, auto: true, width: node.width as Sizing, height: node.height as Sizing };
+  }
+
+  private spacer(frame: Frame, dir: Dir, size: number) {
+    this.push({
+      id: this.newId({ x: 0, y: 0, w: 0, h: 0, grow: false, autoW: false, autoH: false, absolute: false, z: 0, names: [] }),
+      parent: frame.id,
+      type: "frame",
+      name: "Spacer",
+      layout: "none",
+      width: dir === "horizontal" ? r2(size) : 1,
+      height: dir === "vertical" ? r2(size) : 1,
+    });
+  }
+
+  /** Synthetic horizontal frame for one row of a grid or wrapped flow. */
+  private rowItem(row: Item[], parent: BoxItem): BoxItem {
+    const x0 = Math.min(...row.map((r) => r.x));
+    const y0 = Math.min(...row.map((r) => r.y));
+    const x1 = Math.max(...row.map((r) => r.x + r.w));
+    const y1 = Math.max(...row.map((r) => r.y + r.h));
+    const columnGap = px(parent.el.s["column-gap"]);
+    const equal = row.every((r) => Math.abs(r.w - row[0]!.w) < EPS);
+    const contentW = parent.w - parent.pad[1] - parent.pad[3];
+    const fullWidth = Math.abs(x1 - x0 - contentW) < 2;
+    return {
+      x: x0,
+      y: y0,
+      w: x1 - x0,
+      h: y1 - y0,
+      grow: false,
+      autoW: !fullWidth,
+      autoH: true,
+      absolute: false,
+      z: 0,
+      names: ["Row"],
+      k: "box",
+      el: { ...parent.el, a: {}, s: { ...parent.el.s, display: "flex", "flex-direction": "row", "justify-content": "normal", "align-items": "normal" } },
+      vis: { fills: [], shadows: [], blur: 0, backdrop: 0, opacity: 1, clip: false },
+      pad: [0, 0, 0, 0],
+      flow: row.map((r) => (equal && fullWidth ? { ...r, grow: true } : r)),
+      abs: [],
+      dir: "horizontal",
+      ...(columnGap ? { gapHint: columnGap } : {}),
+    };
+  }
+
+  private emitText(item: TextItem, parent: Frame | null, place: Placement) {
+    const built = buildText(item.runs);
+    const out = this.common(item, parent, place, built.text.slice(0, 40) || "Text");
+    Object.assign(out, { type: "text", text: built.text }, built.style);
+    const h = item.holder;
+    const lineHeight = px(h["line-height"]);
+    if (lineHeight) out.lineHeight = r2(lineHeight);
+    const align = h["text-align"];
+    if (align === "center") out.align = "center";
+    else if (align === "right" || align === "end") out.align = "right";
+    const transform = h["text-transform"];
+    if (transform === "uppercase") out.textCase = "upper";
+    else if (transform === "lowercase") out.textCase = "lower";
+    else if (transform === "capitalize") out.textCase = "title";
+    const clamp = parseInt(h["-webkit-line-clamp"] ?? "", 10);
+    if (clamp > 0) out.maxLines = clamp;
+    else if (truncates(h)) out.maxLines = 1;
+    const token = item.attrs["data-color"];
+    if (token && isColorValue(token)) out.color = token;
+    if (built.spans.length) out.spans = built.spans;
+    out.width = place.width;
+    this.push(out);
+  }
+
+  private emitLeaf(item: LeafItem, parent: Frame | null, place: Placement) {
+    const el = item.el;
+    const vis = this.visual(el);
+    const name = item.names[0];
+    switch (item.k) {
+      case "img": {
+        const url = el.src ?? "";
+        const fit = el.s["object-fit"] === "contain" || el.s["object-fit"] === "scale-down" ? "fit" : "fill";
+        const out = this.common(item, parent, place, name ?? el.a.alt ?? "Image");
+        if (!/^https:\/\//.test(url)) {
+          this.note("images must be https URLs (placeholders used)");
+          Object.assign(out, { type: "frame", layout: "none", width: place.width, height: place.height, fill: "#E5E7EB" });
+          applyVisual(out, { ...vis, fills: ["#E5E7EB"] });
+        } else if (vis.stroke || vis.shadows.length || vis.opacity < 1) {
+          Object.assign(out, { type: "frame", layout: "none", width: place.width, height: place.height });
+          applyVisual(out, { ...vis, fills: [{ type: "image", url, fit }], clip: true });
+        } else {
+          Object.assign(out, { type: "image", url, fit, width: place.width, height: place.height });
+          if (vis.radius !== undefined) out.radius = vis.radius;
+        }
+        return this.push(out);
+      }
+      case "svg": {
+        const color = el.a["data-color"] && isColorValue(el.a["data-color"]) ? el.a["data-color"] : colorHex(el.s.color) ?? "#000000";
+        const svg = (el.svg ?? "").replace(/currentColor/g, color.startsWith("#") ? color : "#000000");
+        const out = this.common(item, parent, place, name ?? "Vector");
+        Object.assign(out, { type: "svg", svg, width: r2(item.w), height: r2(item.h) });
+        return this.push(out);
+      }
+      case "icon": {
+        const icon = (el.icon ?? "").trim();
+        if (!/^[a-z0-9-]+:[a-z0-9-]+$/.test(icon)) {
+          this.note(`invalid icon id "${icon}" (use "<set>:<name>", e.g. lucide:check)`);
+          return;
+        }
+        const out = this.common(item, parent, place, name ?? icon.split(":")[1]!);
+        const color = el.a["data-color"] && isColorValue(el.a["data-color"]) ? el.a["data-color"] : colorHex(el.s.color);
+        Object.assign(out, { type: "icon", icon, size: r2(Math.max(1, Math.min(item.w, item.h))) });
+        if (color) out.color = color;
+        if (vis.opacity < 1) out.opacity = vis.opacity;
+        return this.push(out);
+      }
+      case "instance": {
+        const { id: componentId, props } = el.component!;
+        if (!componentId) return void this.note("<figma-instance> needs a component attribute");
+        const out = this.common(item, parent, place, name ?? "Instance");
+        let properties: Record<string, string | boolean> | undefined;
+        if (props) {
+          try {
+            const parsed = JSON.parse(props) as Record<string, unknown>;
+            properties = Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === "string" || typeof v === "boolean")) as Record<string, string | boolean>;
+          } catch {
+            this.note("<figma-instance> props must be JSON");
+          }
+        }
+        Object.assign(out, { type: "instance", componentId, width: place.width });
+        if (!item.autoH) out.height = place.height;
+        if (properties && Object.keys(properties).length) out.properties = properties;
+        return this.push(out);
+      }
+      case "field": {
+        const f = el.field!;
+        const check = f.type === "checkbox" || f.type === "radio";
+        const out = this.common(item, parent, place, name ?? (check ? f.type : "Input"));
+        const multiline = el.tag === "textarea";
+        Object.assign(out, { type: "frame", layout: check ? "none" : "horizontal", width: place.width, height: place.height });
+        applyVisual(out, check && !vis.stroke ? { ...vis, stroke: { color: "#9CA3AF", width: 1 }, radius: f.type === "radio" ? r2(item.w / 2) : 4 } : vis);
+        const pad = pads(el);
+        if (!check && pad.some((p) => p > 0)) out.padding = padValue(pad);
+        if (!check && !multiline) out.crossAlign = "center";
+        this.push(out);
+        if (check || !f.text) return;
+        const runs: RawRun[] = [{ text: f.text, s: { ...el.s, color: f.color, "white-space": multiline ? "pre-wrap" : "nowrap" } }];
+        const built = buildText(runs);
+        const text: Out = { id: this.newId({ ...item, el: undefined }), parent: out.id, name: built.text.slice(0, 40), type: "text", text: built.text, ...built.style };
+        text.width = multiline && place.width !== "hug" ? "fill" : "hug";
+        this.push(text);
+        return;
+      }
+    }
+  }
+}
+
+// ---------- helpers ----------
+
+interface Frame {
+  id: string;
+  auto: boolean;
+  width: Sizing;
+  height: Sizing;
+}
+
+interface Placement {
+  width: Sizing;
+  height: Sizing;
+  absolute?: { x: number; y: number };
+  extraPad?: Pad;
+}
+
+interface Fit {
+  dir: Dir;
+  frame: Frame;
+  crossExtent: number;
+  mainSizing: Sizing;
+  crossSizing: Sizing;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const bump = (s: Sizing, by: number): Sizing => (typeof s === "number" && by ? r2(s + by) : s);
+const start = (r: RawRect, axis: "x" | "y") => (axis === "x" ? r.x : r.y);
+const end = (r: RawRect, axis: "x" | "y") => (axis === "x" ? r.x + r.w : r.y + r.h);
+const sameRect = (a: RawRect, b: RawRect) =>
+  Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
+
+const isColorValue = (v: string) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) || (v.startsWith("$") && v.length > 1);
+
+/** CSS padding + border width (Figma strokes do not take layout space). */
+function pads(el: RawEl): Pad {
+  const side = (n: string) => {
+    const style = el.s[`border-${n}-style`];
+    return px(el.s[`padding-${n}`]) + (style === "none" || style === "hidden" ? 0 : px(el.s[`border-${n}-width`]));
+  };
+  return [side("top"), side("right"), side("bottom"), side("left")];
+}
+
+function padValue(p: Pad): number | number[] {
+  const v = p.map(r2);
+  return v.every((x) => x === v[0]) ? v[0]! : v;
+}
+
+function hasVisuals(v: Visual): boolean {
+  return !!(v.fills.length || v.stroke || v.shadows.length || v.blur || v.backdrop || v.opacity < 0.999 || v.clip);
+}
+
+function applyVisual(out: Out, v: Visual) {
+  if (v.fills.length) out.fill = v.fills.length === 1 ? v.fills[0] : v.fills;
+  if (v.stroke) out.stroke = v.stroke;
+  if (v.radius !== undefined) out.radius = v.radius;
+  if (v.shadows.length) out.shadow = v.shadows.length === 1 ? v.shadows[0] : v.shadows;
+  if (v.blur) out.blur = v.blur;
+  if (v.backdrop) out.backdropBlur = v.backdrop;
+  if (v.opacity < 0.999) out.opacity = r2(v.opacity);
+  if (v.clip) out.clip = true;
+}
+
+/** Does a box have flow children spanning its full content width (blocks, images, wrapped text)? */
+function stretchesKids(item: BoxItem): boolean {
+  const contentW = item.w - item.pad[1] - item.pad[3];
+  return item.flow.some((f) => Math.abs(f.w - contentW) < EPS && !(f.k === "text" && f.lines === 1) && f.k !== "icon");
+}
+
+const truncates = (s: RawStyle) => s["white-space"] === "nowrap" && s["text-overflow"] === "ellipsis";
+
+/** Rows of items, by vertical overlap (reading order). */
+export function groupRows(items: Item[] | RawRect[]): Item[][] {
+  const sorted = [...(items as Item[])].sort((a, b) => a.y - b.y || a.x - b.x);
+  const rows: Item[][] = [];
+  let bottom = -Infinity;
+  for (const it of sorted) {
+    const row = rows.at(-1);
+    if (row && it.y < bottom - EPS) {
+      row.push(it);
+      bottom = Math.max(bottom, it.y + it.h);
+    } else {
+      rows.push([it]);
+      bottom = it.y + it.h;
+    }
+  }
+  for (const row of rows) row.sort((a, b) => a.x - b.x);
+  return rows;
+}
+
+/** Where a child sits on the cross axis of its frame's content box. */
+function crossAlignOf(item: Item, axis: "x" | "y", c0: number, c1: number): "start" | "center" | "end" | "stretch" | "any" {
+  const before = start(item, axis) - c0;
+  const after = c1 - end(item, axis);
+  if (Math.abs(before) < EPS && Math.abs(after) < EPS) {
+    if (item.k === "text" && item.lines === 1) return "any";
+    return "stretch";
+  }
+  if (Math.abs(before - after) < 1.5) return "center";
+  return before < after ? "start" : "end";
+}
+
+function layerName(el: RawEl): string {
+  if (el.a["aria-label"]) return el.a["aria-label"];
+  const names: Record<string, string> = {
+    header: "Header",
+    nav: "Navigation",
+    main: "Main",
+    section: "Section",
+    footer: "Footer",
+    aside: "Sidebar",
+    article: "Article",
+    form: "Form",
+    button: "Button",
+    a: "Link",
+    ul: "List",
+    ol: "List",
+    li: "Item",
+    table: "Table",
+    tr: "Row",
+    td: "Cell",
+    th: "Cell",
+    figure: "Figure",
+    label: "Label",
+  };
+  return names[el.tag] ?? "Frame";
+}
+
+// ---------- text ----------
+
+interface TextStyle {
+  fontFamily: string;
+  fontWeight: number;
+  fontSize: number;
+  italic?: boolean;
+  color: string | Gradient;
+  decoration?: "underline" | "strikethrough";
+  letterSpacing?: number;
+}
+
+function runStyle(s: RawStyle): TextStyle {
+  const clipText = s["background-clip"] === "text" || s["-webkit-background-clip"] === "text";
+  let color: string | Gradient | undefined;
+  if (clipText) {
+    const g = parseBackgroundImage(s["background-image"], { w: 100, h: 100 }).find((l) => l.type === "linear" || l.type === "radial");
+    if (g) color = g as Gradient;
+  }
+  if (!color) {
+    const fill = s["-webkit-text-fill-color"];
+    const parsed = parseColor(fill && fill !== s.color && colorHex(fill) ? fill : s.color ?? "#000");
+    color = parsed ? toHex(parsed) : "#000000";
+  }
+  const style: TextStyle = {
+    fontFamily: primaryFamily(s["font-family"]),
+    fontWeight: Math.min(900, Math.max(100, Math.round((parseInt(s["font-weight"] ?? "400", 10) || 400) / 100) * 100)),
+    fontSize: r2(Math.max(1, px(s["font-size"]) || 16)),
+    color,
+  };
+  if (s["font-style"] === "italic" || s["font-style"]?.startsWith("oblique")) style.italic = true;
+  const deco = s["text-decoration-line"] ?? "";
+  if (deco.includes("underline")) style.decoration = "underline";
+  else if (deco.includes("line-through")) style.decoration = "strikethrough";
+  const ls = px(s["letter-spacing"]);
+  if (ls) style.letterSpacing = r2(ls);
+  return style;
+}
+
+const sameStyle = (a: TextStyle, b: TextStyle) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Runs → text with CSS whitespace collapsing, the dominant style, and spans for the rest. */
+export function buildText(runs: RawRun[]): { text: string; style: Out; spans: Out[] } {
+  const styles: TextStyle[] = [];
+  const chars: { ch: string; st: number; pre: boolean }[] = [];
+  for (const run of runs) {
+    const style = runStyle(run.s);
+    let st = styles.findIndex((s) => sameStyle(s, style));
+    if (st < 0) st = styles.push(style) - 1;
+    const ws = run.s["white-space"] ?? "normal";
+    const pre = ws.startsWith("pre") || ws === "break-spaces";
+    const text = run.br ? "\n" : pre ? run.text.replace(/\r\n?/g, "\n") : run.text.replace(/[\t\n\r\f ]+/g, " ");
+    for (const ch of text) {
+      if (!pre && ch === " " && (!chars.length || chars.at(-1)!.ch === " " || chars.at(-1)!.ch === "\n")) continue;
+      chars.push({ ch, st, pre: pre || !!run.br });
+    }
+  }
+  // Collapsible spaces at line ends and at the end disappear, as in CSS.
+  const kept = chars.filter((c, i) => !(c.ch === " " && !c.pre && (i === chars.length - 1 || chars[i + 1]!.ch === "\n")));
+  while (kept.length && kept.at(-1)!.ch === " " && !kept.at(-1)!.pre) kept.pop();
+  const text = kept.map((c) => c.ch).join("");
+
+  const weight = new Map<number, number>();
+  for (const c of kept) if (c.ch.trim()) weight.set(c.st, (weight.get(c.st) ?? 0) + 1);
+  const mainIdx = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  const main = styles[mainIdx] ?? runStyle({});
+  const spans: Out[] = [];
+  let offset = 0;
+  let i = 0;
+  // Offsets are UTF-16 code units (what Figma's text ranges use).
+  while (i < kept.length) {
+    const st = kept[i]!.st;
+    let j = i;
+    let len = 0;
+    while (j < kept.length && kept[j]!.st === st) len += kept[j++]!.ch.length;
+    if (st !== mainIdx && kept.slice(i, j).some((c) => c.ch.trim())) {
+      const s = styles[st]!;
+      const diff: Out = {};
+      for (const k of ["fontFamily", "fontWeight", "fontSize", "italic", "color", "decoration", "letterSpacing"] as const) {
+        if (JSON.stringify(s[k]) !== JSON.stringify(main[k])) diff[k] = s[k] ?? (k === "italic" ? false : k === "decoration" ? "none" : k === "letterSpacing" ? 0 : undefined);
+      }
+      if (Object.keys(diff).length) spans.push({ start: offset, end: offset + len, ...diff });
+    }
+    offset += len;
+    i = j;
+  }
+  const style: Out = { fontFamily: main.fontFamily, fontWeight: main.fontWeight, fontSize: main.fontSize, color: main.color };
+  if (main.italic) style.italic = true;
+  if (main.decoration) style.decoration = main.decoration;
+  if (main.letterSpacing) style.letterSpacing = main.letterSpacing;
+  return { text, style, spans: spans.slice(0, 200) };
+}

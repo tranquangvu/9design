@@ -6,7 +6,7 @@ description: Marketing and landing pages for desktop web: section structure, her
 
 ## Frame
 - Root: width 1440, height "hug", vertical, gap 0, background fill. Each section is a full-width frame (width "fill") with horizontal padding 120 (content max ≈ 1200) and vertical padding 96–128.
-- Render one section per render call into the root when the page is long: first render the root with the navbar + hero, then use update/replaceId or additional renders for further sections. Keep total nodes per call under ~150.
+- With render_html the whole page fits in one call. With the DSL render tool, keep calls under ~150 nodes: render the navbar + hero first, then add sections with update/replaceId or further renders.
 
 ## Sections (typical order)
 1. **Navbar**: height 72, horizontal, mainAlign "space-between", crossAlign "center". Logo (wordmark text 20px 700 or icon + text), 4–5 links (15px, muted), primary button (height 40, radius 8).

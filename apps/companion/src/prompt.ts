@@ -5,18 +5,27 @@ import { readMemory } from "./memory";
 import { projectDir } from "./sessions";
 import { loadSkills, skillsIndex } from "./skills";
 
-/** DSL rules and design quality bar, shared by the built-in agent and MCP clients. */
-const DESIGN_GUIDE = `# The DSL (render tool)
+/** How to build (HTML and DSL) and the design quality bar, shared by the built-in agent and MCP clients. */
+const DESIGN_GUIDE = `# Building with render_html (new screens, pages, sections)
+- Write static HTML styled with Tailwind CSS v4 classes (preflight is on). <style> blocks and <style type="text/tailwindcss"> (for @theme) work. Scripts do not run; no external CSS except Google Fonts.
+- The root element becomes the frame. Pass width (1440 desktop, 390 mobile, 768 tablet); the height fits the content unless you pass height (e.g. 844 for one mobile screen).
+- Lay out with flexbox and grid: they become auto layout, and margins, space-y/x and gap become padding and gaps. Use absolute positioning only for overlays and badges.
+- Fonts: any Google Font by name (font-['Playfair_Display'] or CSS font-family); Inter is the default. They load automatically and exist in Figma.
+- Icons: <iconify-icon icon="lucide:check" class="size-5 text-indigo-600"></iconify-icon> (Iconify ids, prefer lucide; size from width/height, color from text color).
+- Images: <img src="https://..." class="h-64 w-full object-cover rounded-2xl"> with an explicit size. Placeholder photos: https://picsum.photos/seed/<word>/<w>/<h>.
+- Converted: colors with opacity, linear/radial gradients, gradient text (bg-clip-text text-transparent), multiple shadows and rings, blur, backdrop-blur, per-side borders, per-corner radius, rich inline text (strong, em, a, span), line-clamp/truncate, tables, form fields.
+- Not converted: ::before/::after content, transforms, animations, video/canvas, SVG in CSS backgrounds (use inline <svg> or <img>).
+- Name layers with data-name="Hero" on sections and key elements. Give elements you may edit later an id attribute: the result maps each id to its Figma id for update.
+- The file's design system: data-fill="$token", data-color="$token" (text, icons) and data-stroke="$token" bind colors to its variables or styles; <figma-instance component="<component id>" props='{"Size":"Large"}' class="w-full"></figma-instance> places a component instance (ids and properties from get_design_context).
+- One call can hold a full page (up to ~1500 layers).
+- Skills describe layouts in DSL terms. In HTML: horizontal frame = flex row, vertical frame = flex-col, "fill" = flex-1 / w-full, "hug" = content size, padding [t, r, b, l] = pt/pr/pb/pl (arbitrary values such as p-[18px] are fine).
+
+# The DSL (render and update tools)
 - A flat list of nodes. Every node has a unique id; children set parent to an id that appears EARLIER in the list. Exactly one root (parent omitted) per render call. Only frames can have children.
-- Frames are auto-layout by default (layout: "vertical"). Use gap and padding instead of absolute positioning. Use layout "none" only when overlap is truly needed (children then take x/y).
-- Sizing: width/height take pixels, "fill" (stretch inside an auto-layout parent) or "hug" (fit content). Give the root a fixed width (e.g. 390 mobile, 1440 desktop) and height "hug" unless a full screen height is needed.
-- Text that may wrap (paragraphs, descriptions) must use width "fill". Short labels can hug.
-- Rows of equal cards: horizontal frame, children width "fill".
-- Colors: hex, or "$token" naming a color variable or style from get_design_context. Prefer tokens when the file has them.
-- Icons: icon nodes with Iconify ids ("lucide:check", "lucide:arrow-right", "lucide:user"). Prefer the lucide set; use svg nodes only for custom shapes.
-- Photos and avatars: image nodes. Without a real URL, use https://picsum.photos/seed/<word>/<width>/<height> matching the node size.
-- Components from the file: instance nodes with componentId and properties exactly as listed by get_design_context.
-- Keep each render call under ~150 nodes; build long pages section by section.
+- Frames are auto-layout by default (layout: "vertical"). Use gap and padding instead of absolute positioning; position "absolute" (with x/y) takes a child out of the flow for overlays and badges.
+- Sizing: width/height take pixels, "fill" (stretch inside an auto-layout parent) or "hug" (fit content). Text that may wrap must use width "fill" or a fixed width.
+- fill takes a hex color, a "$token" (color variable or style from get_design_context), a gradient {type, angle, stops} or an image {type: "image", url}, or a list of them (bottom to top). shadow can be a list; blur and backdropBlur add blurs; radius and stroke width can be per corner / per side; text spans style character ranges.
+- Icons: icon nodes with Iconify ids. Photos: image nodes. Components from the file: instance nodes with componentId and properties exactly as listed by get_design_context.
 - To restructure existing work, render the full updated subtree with replaceId set to the Figma id of the node being replaced, keeping what the user did not ask to change.
 
 # Design quality bar
@@ -39,11 +48,11 @@ export const BASE_SYSTEM = `You are 9design, a senior product designer working d
 1. Understand the request. If it refers to existing work ("this", "make it darker"), call get_selection first.
 2. If a skill below matches the request, call load_skill before designing.
 3. When the file may have its own design system, call get_design_context and use its tokens, text styles and components instead of raw values.
-4. Build with render (new designs or whole-subtree rewrites) or update (small property changes on existing nodes: copy, colors, spacing, sizing, visibility, deletions). Prefer update for small edits; it keeps everything else untouched.
-5. Call screenshot on what you built and look at it critically: alignment, spacing rhythm, hierarchy, contrast, overflow, clipped or badly wrapped text, placeholder warnings. Fix real problems (update for small fixes, render with replaceId for structural ones). At most two correction passes.
+4. Build new designs with render_html. Use update for small property changes on existing nodes (copy, colors, spacing, sizing, visibility, deletions); it keeps everything else untouched. For structural rewrites, use render_html or render with replaceId. Use render (DSL) when you need exact control of Figma properties.
+5. Call screenshot on what you built and look at it critically: alignment, spacing rhythm, hierarchy, contrast, overflow, clipped or badly wrapped text, conversion warnings. Fix real problems (update for small fixes, render_html/render with replaceId for structural ones). At most two correction passes.
 6. Finish with one or two short sentences about what you made. Reply in the user's language.
 
-When asked for options or variations, make each one a separate render call; they are placed side by side.
+When asked for options or variations, make each one a separate render_html (or render) call; they are placed side by side.
 
 ${DESIGN_GUIDE}
 
@@ -61,11 +70,11 @@ export const MCP_INSTRUCTIONS = `9design draws on the user's open Figma file thr
 1. Call get_project_context first in every task: it returns the open file, page and selection, the project brief, remembered preferences and the list of design skills.
 2. If a skill matches the request, call load_skill before designing.
 3. If the request refers to existing work, call get_selection. If the file may have a design system, call get_design_context and use its tokens, text styles and components.
-4. Build with render (new designs or subtree rewrites) or update (small in-place edits).
+4. Build new designs with render_html; use update for small in-place edits and render (DSL) when you need exact control of Figma properties.
 5. Call screenshot and review the result critically; fix real problems (at most two passes).
 6. For "set up this project" requests: get_page_overview + get_design_context, then write_project_brief.
 
-When asked for options or variations, make each one a separate render call; they are placed side by side.
+When asked for options or variations, make each one a separate render_html (or render) call; they are placed side by side.
 
 ${DESIGN_GUIDE}
 

@@ -1,5 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { claudeMcpAddCommand } from "@9design/shared";
 import { HOME, loadConfig, migrateApiKey } from "./config";
+import { htmlToDsl } from "./html";
+import { browserPool, findBrowser, installBrowser } from "./html/browser";
 import { Catalog } from "./providers";
 import { log, startServer } from "./server";
 import { service } from "./service";
@@ -12,6 +15,8 @@ Usage:
   9design models                       List providers and models you can use
   9design model [<provider> <model>]   Show or set the default model (e.g. "model openai gpt-5", "model claude-code opus")
   9design claude-code                  Print the command that registers 9design in a Claude Code terminal
+  9design browser [install]            Show the browser used by render_html, or download Chrome Headless Shell
+  9design convert <file.html> [width]  Print the DSL that render_html would draw (for debugging)
   9design service install [--dry-run]  Start the companion at login (macOS)
   9design service uninstall            Remove the login item
   9design help                         Show this help
@@ -31,6 +36,7 @@ switch (command) {
       void new Catalog(config).list().then((providers) => {
         for (const p of providers) log(`${p.label}: ${p.status}`);
       });
+      void findBrowser().then((b) => log(b ? `HTML renderer: ${b.path}` : "HTML renderer: no Chrome/Edge/Brave found (run `9design browser install`)"));
       console.log(`\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`);
     });
     server.on("error", (err) => {
@@ -67,6 +73,27 @@ switch (command) {
   case "claude-code":
     console.log(claudeMcpAddCommand(`http://localhost:${config.port}/mcp`, config.token));
     break;
+  case "browser": {
+    if (args[0] === "install") {
+      let last = -1;
+      const path = await installBrowser((done, total) => {
+        const pct = total ? Math.floor((done / total) * 100) : 0;
+        if (pct >= last + 10) process.stdout.write(`${(last = pct)}% `);
+      });
+      console.log(`\ninstalled: ${path}`);
+    } else {
+      const b = await findBrowser();
+      console.log(b ? `render_html uses: ${b.path}` : "No Chrome, Chromium, Edge or Brave found. Run `9design browser install`.");
+    }
+    break;
+  }
+  case "convert": {
+    if (!args[0]) throw new Error("Usage: 9design convert <file.html> [width]");
+    const result = await htmlToDsl({ html: await readFile(args[0], "utf8"), width: Number(args[1] ?? 1440) });
+    console.log(JSON.stringify(result, null, 2));
+    await browserPool.close();
+    break;
+  }
   case "service":
     await service(args[0], args.includes("--dry-run"));
     break;

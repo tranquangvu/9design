@@ -1,6 +1,8 @@
 import { join } from "node:path";
+import type { ToolName } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
+import { htmlToDsl } from "./html";
 import { addMemory } from "./memory";
 import { projectDir } from "./sessions";
 import { loadSkills } from "./skills";
@@ -13,7 +15,22 @@ export interface LocalToolContext {
   notify(text: string): void;
   /** Tell the plugin the workspace files (brief, memory, skills) changed. */
   workspaceChanged(): void;
+  /** Run a canvas tool in the plugin (render_html ends in a render call). */
+  callTool(name: ToolName, input: unknown): Promise<unknown>;
+  signal?: AbortSignal;
 }
+
+interface RenderResult {
+  rootId: string;
+  created: Record<string, string>;
+  warnings: string[];
+}
+
+export const RENDER_HTML_DESCRIPTION =
+  "Create a design on the Figma canvas from HTML + Tailwind CSS v4, or replace an existing node (replaceId). " +
+  "The page is laid out in a headless browser at the given width and converted to editable auto-layout layers " +
+  "(flex/grid → auto layout, text with rich styles, gradients, shadows, blur, borders, radius, images, icons). " +
+  "Returns the root's Figma id, Figma ids for elements with an id attribute, and conversion warnings.";
 
 interface LocalTool<S extends z.ZodType> {
   description: string;
@@ -24,6 +41,41 @@ interface LocalTool<S extends z.ZodType> {
 const define = <S extends z.ZodType>(t: LocalTool<S>) => t;
 
 export const LOCAL_TOOLS = {
+  render_html: define({
+    description: RENDER_HTML_DESCRIPTION,
+    schema: z.object({
+      html: z
+        .string()
+        .min(1)
+        .max(400_000)
+        .describe("Static HTML (a fragment or a full document) styled with Tailwind classes and/or <style>. No JavaScript (it does not run)"),
+      width: z.number().int().min(160).max(4096).optional().describe("Frame width in px: 1440 desktop (default), 390 mobile, 768 tablet"),
+      height: z
+        .number()
+        .int()
+        .min(100)
+        .max(20_000)
+        .optional()
+        .describe("Fixed frame height (e.g. 844 for one mobile screen). Omit to fit the content"),
+      name: z.string().max(100).optional().describe("Layer name of the root frame"),
+      replaceId: z.string().optional().describe("Figma node id to replace in place (from get_selection or an earlier result)"),
+    }),
+    async run({ html, width = 1440, height, name, replaceId }, ctx) {
+      const converted = await htmlToDsl({ html, width, ...(height ? { height } : {}), ...(name ? { name } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+      const rendered = (await ctx.callTool("render", { nodes: converted.nodes, ...(replaceId ? { replaceId } : {}) })) as RenderResult;
+      const ids = Object.fromEntries(
+        Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
+      );
+      const warnings = [...converted.warnings, ...(rendered.warnings ?? [])];
+      return {
+        rootId: rendered.rootId,
+        layers: converted.nodes.length,
+        ...(Object.keys(ids).length ? { ids } : {}),
+        ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
+      };
+    },
+  }),
+
   load_skill: define({
     description: "Load the full instructions of a skill listed in the system prompt. Call it before designing when a skill matches.",
     schema: z.object({ name: z.string().describe("Skill name from the Skills list") }),
@@ -65,4 +117,4 @@ export const LOCAL_TOOLS = {
 export type LocalToolName = keyof typeof LOCAL_TOOLS;
 
 /** Local tools available on every normal turn. */
-export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["load_skill", "remember"];
+export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = ["render_html", "load_skill", "remember"];

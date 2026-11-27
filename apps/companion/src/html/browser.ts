@@ -1,0 +1,220 @@
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import {
+  Browser as BrowserKind,
+  detectBrowserPlatform,
+  getInstalledBrowsers,
+  install,
+  resolveBuildId,
+} from "@puppeteer/browsers";
+import puppeteer, { type Browser, type HTTPRequest, type Page } from "puppeteer-core";
+import { fetchImage } from "../assets";
+import { HOME } from "../config";
+import { primaryFamily, SYSTEM_FONTS } from "./css";
+import { EXTRACT_SCRIPT, FAMILIES_SCRIPT, LOAD_FONTS_SCRIPT, type RawEl } from "./extract";
+
+/**
+ * Headless Chrome for laying out model-written HTML.
+ *
+ * The page is sandboxed beyond Chrome's own sandbox: a CSP blocks every script,
+ * and request interception answers only the document itself, Google Fonts and
+ * images. Images go through fetchImage (https, public hosts, size and type
+ * limits), so a page can never reach localhost or the user's network.
+ */
+
+const ORIGIN = "https://render.9design.invalid/";
+const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
+const CSP = [
+  "default-src 'none'",
+  "script-src 'none'",
+  "style-src 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com data:",
+  "img-src https: data:",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
+const BROWSERS_DIR = join(HOME, "browsers");
+const IDLE_MS = 3 * 60_000;
+const LOAD_TIMEOUT_MS = 25_000;
+const FONT_TIMEOUT_MS = 5_000;
+const MAX_FONT_FAMILIES = 8;
+
+export interface BrowserInfo {
+  path: string;
+  /** chrome-headless-shell (installed by `9design browser install`). */
+  shell: boolean;
+}
+
+/** System browsers in order of preference: Chrome, Chromium, Edge, Brave. */
+function systemCandidates(): string[] {
+  if (process.platform === "darwin") {
+    const apps = [
+      "Google Chrome.app/Contents/MacOS/Google Chrome",
+      "Chromium.app/Contents/MacOS/Chromium",
+      "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "Brave Browser.app/Contents/MacOS/Brave Browser",
+    ];
+    return [...apps.map((a) => `/Applications/${a}`), ...apps.map((a) => join(homedir(), "Applications", a))];
+  }
+  if (process.platform === "win32") {
+    const roots = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean) as string[];
+    const rel = ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe", "BraveSoftware\\Brave-Browser\\Application\\brave.exe"];
+    return roots.flatMap((r) => rel.map((p) => join(r, p)));
+  }
+  const names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
+  const dirs = (process.env.PATH ?? "").split(":").concat(["/usr/bin", "/usr/local/bin", "/snap/bin"]);
+  return names.flatMap((n) => dirs.map((d) => join(d, n)));
+}
+
+const executable = async (path: string) =>
+  access(path, process.platform === "win32" ? constants.F_OK : constants.X_OK).then(
+    () => true,
+    () => false,
+  );
+
+/** NINEDESIGN_CHROME_BIN, then a browser installed by 9design, then the user's own Chrome/Chromium/Edge/Brave. */
+export async function findBrowser(): Promise<BrowserInfo | null> {
+  const env = process.env.NINEDESIGN_CHROME_BIN;
+  if (env) return (await executable(env)) ? { path: env, shell: /headless.shell/i.test(env) } : null;
+  try {
+    const installed = (await getInstalledBrowsers({ cacheDir: BROWSERS_DIR })).filter(
+      (b) => b.browser === BrowserKind.CHROMEHEADLESSSHELL || b.browser === BrowserKind.CHROME,
+    );
+    const pick = installed.at(-1);
+    if (pick && (await executable(pick.executablePath))) return { path: pick.executablePath, shell: pick.browser === BrowserKind.CHROMEHEADLESSSHELL };
+  } catch {
+    // no cache dir yet
+  }
+  for (const path of systemCandidates()) if (await executable(path)) return { path, shell: false };
+  return null;
+}
+
+/** Download Chrome Headless Shell (~100 MB) into ~/.9design/browsers. */
+export async function installBrowser(onProgress?: (done: number, total: number) => void): Promise<string> {
+  const platform = detectBrowserPlatform();
+  if (!platform) throw new Error("This platform is not supported by Chrome for Testing.");
+  const browser = BrowserKind.CHROMEHEADLESSSHELL;
+  const buildId = await resolveBuildId(browser, platform, "stable");
+  const installed = await install({ browser, buildId, platform, cacheDir: BROWSERS_DIR, ...(onProgress ? { downloadProgressCallback: onProgress } : {}) });
+  return installed.executablePath;
+}
+
+export const BROWSER_MISSING =
+  "render_html needs Google Chrome, Chromium, Microsoft Edge or Brave on this computer, and none was found. " +
+  "Install one, or run `9design browser install` in a terminal. Until then, build the design with the render tool.";
+
+/** One shared browser, started on first use and closed after a few idle minutes. */
+class BrowserPool {
+  private browser?: Promise<Browser>;
+  private idle?: NodeJS.Timeout;
+  private open = 0;
+
+  async page(): Promise<{ page: Page; release: () => Promise<void> }> {
+    clearTimeout(this.idle);
+    this.open++;
+    try {
+      const browser = await (this.browser ??= this.launch());
+      const page = await browser.newPage();
+      return {
+        page,
+        release: async () => {
+          await page.close().catch(() => {});
+          if (--this.open === 0) this.idle = setTimeout(() => void this.close(), IDLE_MS).unref();
+        },
+      };
+    } catch (err) {
+      this.open--;
+      this.browser = undefined;
+      throw err;
+    }
+  }
+
+  private async launch(): Promise<Browser> {
+    const info = await findBrowser();
+    if (!info) throw new Error(BROWSER_MISSING);
+    const browser = await puppeteer.launch({
+      executablePath: info.path,
+      headless: info.shell ? "shell" : true,
+      pipe: true,
+      args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb"],
+    });
+    browser.on("disconnected", () => {
+      this.browser = undefined;
+    });
+    return browser;
+  }
+
+  async close() {
+    const b = this.browser;
+    this.browser = undefined;
+    if (b) await (await b).close().catch(() => {});
+  }
+}
+
+export const browserPool = new BrowserPool();
+
+export interface Snapshot {
+  root: RawEl;
+  warnings: string[];
+}
+
+/** Lay out a full HTML document at the given viewport and read back the box tree. */
+export async function snapshot(document: string, viewport: { width: number; height: number }, signal?: AbortSignal): Promise<Snapshot> {
+  const { page, release } = await browserPool.page();
+  const failedImages = new Set<string>();
+  const onAbort = () => void page.close().catch(() => {});
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    await page.setViewport({ width: viewport.width, height: viewport.height, deviceScaleFactor: 1 });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => void answer(req, document, failedImages));
+    await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+
+    // Web fonts make text measure like it will in Figma. NINEDESIGN_HTML_FONTS=off skips them (tests, offline).
+    if (process.env.NINEDESIGN_HTML_FONTS !== "off") {
+      const stacks = (await page.evaluate(FAMILIES_SCRIPT)) as string[];
+      const families = [...new Set(stacks.map(primaryFamily))].filter((f) => !SYSTEM_FONTS.has(f.toLowerCase())).slice(0, MAX_FONT_FAMILIES);
+      if (families.length) await page.evaluate(LOAD_FONTS_SCRIPT(families.map(fontUrls), FONT_TIMEOUT_MS));
+    }
+
+    const root = (await page.evaluate(EXTRACT_SCRIPT)) as RawEl;
+    if (signal?.aborted) throw new Error("Aborted by the user.");
+    const warnings = failedImages.size ? [`${failedImages.size} image(s) could not be downloaded (only https PNG/JPEG/GIF from public hosts)`] : [];
+    return { root, warnings };
+  } catch (err) {
+    if (signal?.aborted) throw new Error("Aborted by the user.");
+    throw err;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    await release();
+  }
+}
+
+/** Google Fonts CSS URLs to try for a family: variable weights with italics, weights only, then the plain family. */
+function fontUrls(family: string): string[] {
+  const base = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}`;
+  return [`${base}:ital,wght@0,100..900;1,100..900&display=block`, `${base}:wght@100..900&display=block`, `${base}&display=block`];
+}
+
+async function answer(req: HTTPRequest, document: string, failedImages: Set<string>) {
+  try {
+    const url = req.url();
+    if (url === ORIGIN) {
+      return await req.respond({ status: 200, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": CSP }, body: document });
+    }
+    if (req.isNavigationRequest()) return await req.abort("blockedbyclient");
+    const parsed = new URL(url);
+    const type = req.resourceType();
+    if (parsed.protocol === "https:" && FONT_HOSTS.has(parsed.hostname) && (type === "stylesheet" || type === "font")) return await req.continue();
+    if (type === "image" && parsed.protocol === "https:") {
+      const asset = await fetchImage(url);
+      if (asset.kind === "image") return await req.respond({ status: 200, contentType: asset.mime, body: Buffer.from(asset.base64, "base64") });
+      failedImages.add(url);
+    }
+    return await req.abort("blockedbyclient");
+  } catch {
+    // The page was closed or the request already handled.
+  }
+}
