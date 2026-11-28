@@ -54,7 +54,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `providers` | `providers: ProviderInfo[]`, `defaultModel: ModelRef \| null` |
 | `auth_error` | `message` |
 | `api_key_saved` | `provider`, `storage`: `keychain` \| `file` |
-| `session` | `session: { id, title, createdAt, updatedAt, lastModel? }` (current session) |
+| `session` | `session: { id, title, createdAt, updatedAt, lastModel?, turns? }` (current session; `turns` = prompts sent) |
 | `sessions` | `items: SessionSummary[]` (newest first, max 50) |
 | `history` | `sessionId`, `items: ({role: "user", text} \| {role: "assistant", text, model?} \| {role: "tool", name})[]` |
 | `text_delta` | `text` (streamed assistant text) |

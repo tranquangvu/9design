@@ -14,7 +14,7 @@ export function FlowCard({ flow, working, onShow, onContinue }: { flow: Flow; wo
   const done = flow.pages.filter((p) => p.status === "done").length;
   const left = flow.pages.length - done;
   return (
-    <div className="mx-2 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border bg-card p-2.5 shadow-xs">
+    <div className="mx-2.5 mb-1.5 flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2.5 shadow-xs">
       <div className="flex items-center gap-2">
         <WorkflowIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">

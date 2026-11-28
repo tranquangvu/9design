@@ -1,9 +1,38 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CheckIcon, ChevronRightIcon, Loader2Icon, XIcon } from "lucide-react";
-import { foldRepeats } from "./activity";
+import {
+  BookOpenIcon,
+  ChevronRightIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ComponentIcon,
+  CopyIcon,
+  EyeIcon,
+  FolderTreeIcon,
+  HistoryIcon,
+  InfoIcon,
+  LayoutGridIcon,
+  Loader2Icon,
+  MessageSquareTextIcon,
+  MousePointer2Icon,
+  MousePointerClickIcon,
+  NetworkIcon,
+  PaletteIcon,
+  PencilIcon,
+  PenToolIcon,
+  ScanSearchIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  StickyNoteIcon,
+  TypeIcon,
+  WandSparklesIcon,
+  WorkflowIcon,
+  WrenchIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { foldRepeats, summarizeRun, type ToolLine } from "./activity";
 import { cn } from "./lib/utils";
-import { parseMarkdown, type Inline } from "./markdown";
+import { parseMarkdown, type Block, type Inline, type ListBlock } from "./markdown";
 
 /**
  * The chat transcript. A long session has hundreds of rows, and a reply streams in as dozens of
@@ -14,14 +43,17 @@ import { parseMarkdown, type Inline } from "./markdown";
 export type ChatItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string; model?: string }
-  | { kind: "tool"; callId: string; name: string; label: string; state: "running" | "ok" | "error" }
+  | { kind: "tool"; callId: string; name: string; label: string; detail?: string; state: "running" | "ok" | "error" }
   | { kind: "error" | "info"; text: string };
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
-type ChatGroup = { kind: "run"; steps: ToolItem[]; key: number } | { kind: "item"; item: Exclude<ChatItem, { kind: "tool" }>; key: number };
+type ChatGroup =
+  | { kind: "run"; steps: ToolItem[]; key: number }
+  /** showModel: the first reply after a prompt names the model that wrote it. */
+  | { kind: "item"; item: Exclude<ChatItem, { kind: "tool" }>; key: number; showModel?: boolean };
 
-/** Space between rows (the gap-3 of the content around the list). */
-const ROW_GAP = 12;
+/** Space between rows (the gap of the content around the list). */
+const ROW_GAP = 14;
 
 /**
  * `scrollRef`: the element that scrolls (the ScrollArea viewport). The list may have content above
@@ -53,7 +85,7 @@ export function ChatLog({ items, working, scrollRef }: { items: ChatItem[]; work
         const g = rows[v.index]!;
         return (
           <div key={v.key} data-index={v.index} ref={virtualizer.measureElement} className="absolute top-0 left-0 flex w-full flex-col" style={{ transform: `translateY(${v.start - scrollMargin}px)` }}>
-            {g.kind === "run" ? <ToolRun steps={g.steps} live={working && v.index === rows.length - 1} /> : <ChatRow item={g.item} />}
+            {g.kind === "run" ? <ToolRun steps={g.steps} live={working && v.index === rows.length - 1} /> : <ChatRow item={g.item} showModel={!!g.showModel} />}
           </div>
         );
       })}
@@ -127,100 +159,230 @@ export function useStickToBottom(scrollRef: RefObject<HTMLDivElement | null>): (
 function InlineText({ parts }: { parts: Inline[] }) {
   return (
     <>
-      {parts.map((p, i) =>
-        p.t === "bold" ? <strong key={i} className="font-semibold">{p.v}</strong> : p.t === "code" ? <code key={i} className="rounded bg-muted px-1 font-mono text-[12px]">{p.v}</code> : <span key={i}>{p.v}</span>,
-      )}
+      {parts.map((p, i) => {
+        switch (p.t) {
+          case "bold":
+            return <strong key={i} className="font-semibold">{p.v}</strong>;
+          case "italic":
+            return <em key={i}>{p.v}</em>;
+          case "strike":
+            return <s key={i} className="text-muted-foreground">{p.v}</s>;
+          case "code":
+            return <code key={i} className="rounded-[4px] bg-muted px-[0.3em] py-px font-mono text-[0.9em]">{p.v}</code>;
+          case "link":
+            // Shown, not followed: links come from model text.
+            return <span key={i} title={p.href} className="underline decoration-muted-foreground/50 underline-offset-2">{p.v}</span>;
+          default:
+            return <span key={i}>{p.v}</span>;
+        }
+      })}
     </>
   );
 }
 
-/** Assistant replies: the Markdown subset models use (see markdown.ts), as React elements. */
+function List({ list }: { list: ListBlock }) {
+  const Tag = list.ordered ? "ol" : "ul";
+  return (
+    <Tag
+      start={list.ordered && list.start !== 1 ? list.start : undefined}
+      className={cn("flex flex-col gap-1 pl-[1.3em] marker:text-muted-foreground", list.ordered ? "list-decimal" : "list-disc [&_ul]:list-[circle]")}
+    >
+      {list.items.map((item, i) => (
+        <li key={i} className="pl-0.5 whitespace-pre-line">
+          <InlineText parts={item.inline} />
+          {item.children.map((c, j) => (
+            <div key={j} className="mt-1">
+              <List list={c} />
+            </div>
+          ))}
+        </li>
+      ))}
+    </Tag>
+  );
+}
+
+const HEADING_CLASS = ["", "text-[15px]", "text-[14px]", "text-[13px]", "text-[13px]", "text-[12px]", "text-[12px]"];
+
+function MarkdownBlock({ b }: { b: Block }) {
+  switch (b.k) {
+    case "heading":
+      return <p role="heading" aria-level={b.level} className={cn("mt-1.5 font-semibold leading-snug first:mt-0", HEADING_CLASS[b.level])}><InlineText parts={b.inline} /></p>;
+    case "list":
+      return <List list={b} />;
+    case "quote":
+      return <blockquote className="border-l-2 pl-3 whitespace-pre-line text-muted-foreground"><InlineText parts={b.inline} /></blockquote>;
+    case "rule":
+      return <hr className="my-1 border-border" />;
+    case "code":
+      return <pre className="overflow-x-auto rounded-lg border bg-muted/50 px-3 py-2.5 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap">{b.v}</pre>;
+    case "table":
+      return (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full border-collapse text-[12px]">
+            <thead className="bg-muted/50">
+              <tr>{b.head.map((c, j) => <th key={j} className="border-b px-2 py-1.5 text-left font-medium"><InlineText parts={c} /></th>)}</tr>
+            </thead>
+            <tbody>
+              {b.rows.map((r, j) => <tr key={j} className="[&:not(:last-child)>td]:border-b">{r.map((c, k) => <td key={k} className="px-2 py-1.5 align-top"><InlineText parts={c} /></td>)}</tr>)}
+            </tbody>
+          </table>
+        </div>
+      );
+    default:
+      return <p className="whitespace-pre-line"><InlineText parts={b.inline} /></p>;
+  }
+}
+
+/** Assistant replies: the Markdown models write (see markdown.ts), as React elements. */
 const Markdown = memo(function Markdown({ text }: { text: string }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
   return (
-    <>
-      {blocks.map((b, i) =>
-        b.k === "code" ? (
-          <pre key={i} className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{b.v}</pre>
-        ) : b.k === "table" ? (
-          <div key={i} className="overflow-x-auto">
-            <table className="w-full border-collapse text-[12px]">
-              <thead>
-                <tr>{b.head.map((c, j) => <th key={j} className="border-b px-1.5 py-1 text-left font-medium"><InlineText parts={c} /></th>)}</tr>
-              </thead>
-              <tbody>
-                {b.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="border-b px-1.5 py-1 align-top"><InlineText parts={c} /></td>)}</tr>)}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p key={i} className="whitespace-pre-wrap"><InlineText parts={b.inline} /></p>
-        ),
-      )}
-    </>
+    <div className="flex flex-col gap-2.5">
+      {blocks.map((b, i) => (
+        <MarkdownBlock key={i} b={b} />
+      ))}
+    </div>
   );
 });
 
 /** One message. Memoized: while a reply streams, only the row that grows renders again. */
-const ChatRow = memo(function ChatRow({ item }: { item: Exclude<ChatItem, { kind: "tool" }> }) {
+const ChatRow = memo(function ChatRow({ item, showModel }: { item: Exclude<ChatItem, { kind: "tool" }>; showModel: boolean }) {
   switch (item.kind) {
     case "user":
-      return <div className="max-w-[85%] self-end rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{item.text}</div>;
+      return <div className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-secondary px-3 py-2 text-[13px] leading-normal whitespace-pre-wrap break-words">{item.text}</div>;
     case "assistant":
       return (
-        <div className="flex flex-col gap-1 text-sm break-words">
-          {item.model && <span className="text-[11px] text-muted-foreground">{item.model}</span>}
+        <div className="flex flex-col gap-1.5 text-[13px] leading-[1.6] break-words">
+          {showModel && item.model && (
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+              <SparklesIcon className="size-3" />
+              {item.model}
+            </span>
+          )}
           <Markdown text={item.text} />
         </div>
       );
     case "error":
-      return <div className="text-sm whitespace-pre-wrap text-destructive-foreground">{item.text}</div>;
+      return (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12.5px] whitespace-pre-wrap text-destructive-foreground">
+          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{item.text}</span>
+        </div>
+      );
     case "info":
-      return <div className="text-xs whitespace-pre-wrap text-muted-foreground">{item.text}</div>;
+      return (
+        <div className="flex items-start gap-2 text-xs whitespace-pre-wrap text-muted-foreground">
+          <InfoIcon className="mt-px size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{item.text}</span>
+        </div>
+      );
   }
 });
 
-/** A run of tool steps: plain-language lines, repeats folded, a finished run collapsed to one line. */
-const ToolRun = memo(
-  function ToolRun({ steps, live }: { steps: ToolItem[]; live: boolean }) {
-  const [open, setOpen] = useState(false);
-  const lines = foldRepeats(steps.map((t) => ({ label: t.label, name: t.name, state: t.state })));
-  const failed = steps.filter((t) => t.state === "error").length;
-  const running = steps.some((t) => t.state === "running");
-  // Long finished runs fold into one line; the live one stays open so the user sees progress.
-  if (!live && !running && lines.length > 3 && !open)
-    return (
-      <button className="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
-        <CheckIcon className="size-3 text-success" />
-        {steps.length} steps{failed ? ` · ${failed} failed` : ""}
-        <ChevronRightIcon className="size-3" />
-      </button>
-    );
-  const shown = live && lines.length > 6 && !open ? lines.slice(-6) : lines;
+const TOOL_ICONS: Record<string, LucideIcon> = {
+  render: PenToolIcon,
+  update: PencilIcon,
+  get_selection: MousePointer2Icon,
+  screenshot: EyeIcon,
+  check_design: ScanSearchIcon,
+  get_texts: TypeIcon,
+  get_design_context: PaletteIcon,
+  apply_design_system: PaletteIcon,
+  get_page_overview: LayoutGridIcon,
+  duplicate: CopyIcon,
+  annotate: MessageSquareTextIcon,
+  prototype: WorkflowIcon,
+  link_flow: WorkflowIcon,
+  motion: SparklesIcon,
+  organize: FolderTreeIcon,
+  save_version: HistoryIcon,
+  audit_design_system: ShieldCheckIcon,
+  componentize: ComponentIcon,
+  wire_states: MousePointerClickIcon,
+  sticky_notes: StickyNoteIcon,
+  figjam_diagram: NetworkIcon,
+  load_skill: WandSparklesIcon,
+  read_skill_file: BookOpenIcon,
+};
+
+/** How many steps a live run shows before "earlier steps" (the newest stay in view). */
+const LIVE_STEPS = 12;
+
+/**
+ * Step lines under a thin guide line: the tool's icon (a spinner while it runs), what it does, and
+ * what it worked on. `bare`: a run of one or two steps, without the line.
+ */
+function Steps({ lines, bare }: { lines: ToolLine[]; bare?: boolean }) {
   return (
-    <div className="flex flex-col gap-1">
-      {shown.length < lines.length && (
-        <button className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
-          {lines.length - shown.length} earlier steps
-        </button>
-      )}
-      {shown.map((l, i) => (
-        <div key={i} title={l.name} className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", l.state === "error" && "text-destructive-foreground")}>
-          {l.state === "running" ? <Loader2Icon className="size-3 animate-spin" /> : l.state === "ok" ? <CheckIcon className="size-3 text-success" /> : <XIcon className="size-3" />}
-          <span className="truncate">
-            {l.label}
-            {l.count > 1 && <span className="text-muted-foreground/70"> ×{l.count}</span>}
-          </span>
-        </div>
-      ))}
-      {!live && !running && lines.length > 3 && open && (
-        <button className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(false)}>
-          Hide steps
-        </button>
-      )}
+    <div className={cn("flex flex-col gap-1", !bare && "ml-[7px] border-l py-0.5 pl-3")}>
+      {lines.map((l, i) => {
+        const Icon = l.state === "running" ? Loader2Icon : l.state === "error" ? CircleAlertIcon : (TOOL_ICONS[l.name] ?? WrenchIcon);
+        return (
+          <div key={i} title={l.name} className="flex min-w-0 items-center gap-2 text-[12px] leading-5">
+            <span className="flex size-[15px] shrink-0 items-center justify-center">
+              <Icon className={cn("size-3.5 text-muted-foreground", l.state === "running" && "animate-spin text-foreground", l.state === "error" && "text-destructive-foreground")} />
+            </span>
+            <span className={cn("min-w-0 truncate", l.state === "error" ? "text-destructive-foreground" : l.state === "running" ? "text-foreground" : "text-foreground/85")}>
+              {l.label}
+              {l.detail && <span className="text-muted-foreground"> · {l.detail}</span>}
+              {l.count > 1 && <span className="text-muted-foreground"> ×{l.count}</span>}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
-},
+}
+
+/**
+ * A run of tool steps. Open while the turn works on it, so the user sees each step as it happens;
+ * once done it folds into one line saying what was done, which opens again on a click.
+ */
+const ToolRun = memo(
+  function ToolRun({ steps, live }: { steps: ToolItem[]; live: boolean }) {
+    // null: follow the run (open while live); a click pins it open or closed.
+    const [open, setOpen] = useState<boolean | null>(null);
+    const [all, setAll] = useState(false);
+    const lines = foldRepeats(steps.map((t) => ({ label: t.label, ...(t.detail ? { detail: t.detail } : {}), name: t.name, state: t.state })));
+    const failed = steps.filter((t) => t.state === "error").length;
+    const active = live || steps.some((t) => t.state === "running");
+    if (lines.length <= 2 && !failed) return <Steps lines={lines} bare />;
+    const expanded = open ?? active;
+    const shown = active && !all && lines.length > LIVE_STEPS ? lines.slice(-LIVE_STEPS) : lines;
+    const done = steps.filter((t) => t.state !== "running").map((t) => t.name);
+    return (
+      <div className="flex flex-col">
+        <button
+          className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-expanded={expanded}
+          onClick={() => setOpen(!expanded)}
+        >
+          {active ? (
+            <Loader2Icon className="size-[15px] shrink-0 animate-spin text-foreground" />
+          ) : failed ? (
+            <CircleAlertIcon className="size-[15px] shrink-0 text-destructive-foreground" />
+          ) : (
+            <CircleCheckIcon className="size-[15px] shrink-0 text-success" />
+          )}
+          <span className={cn("min-w-0 flex-1 truncate", active && "text-foreground")}>{done.length ? summarizeRun(done) : "Getting started"}</span>
+          <span className="shrink-0 text-[11px] tabular-nums">
+            {steps.length} steps{failed ? ` · ${failed} failed` : ""}
+          </span>
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")} />
+        </button>
+        {expanded && (
+          <div className="flex flex-col pt-1">
+            {shown.length < lines.length && (
+              <button className="mb-1 ml-[20px] self-start text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => setAll(true)}>
+                Show {lines.length - shown.length} earlier steps
+              </button>
+            )}
+            <Steps lines={shown} />
+          </div>
+        )}
+      </div>
+    );
+  },
   // Grouping makes a new array on every change of the chat; the steps inside are the same objects unless one changed.
   (a, b) => a.live === b.live && a.steps.length === b.steps.length && a.steps.every((s, i) => s === b.steps[i]),
 );
@@ -228,12 +390,18 @@ const ToolRun = memo(
 /** Chat items with consecutive tool steps grouped into runs. */
 export function groupItems(items: ChatItem[]): ChatGroup[] {
   const out: ChatGroup[] = [];
+  let named = false;
   items.forEach((it, i) => {
     const last = out[out.length - 1];
     if (it.kind === "tool") {
       if (last?.kind === "run") last.steps.push(it);
       else out.push({ kind: "run", steps: [it], key: i });
-    } else out.push({ kind: "item", item: it, key: i });
+      return;
+    }
+    if (it.kind === "user") named = false;
+    const showModel = it.kind === "assistant" && !named;
+    if (showModel) named = true;
+    out.push({ kind: "item", item: it, key: i, ...(showModel ? { showModel } : {}) });
   });
   return out;
 }

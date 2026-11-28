@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { CpuIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, PlusIcon, SparklesIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
+import { CpuIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, SparklesIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -23,14 +23,13 @@ import type { MainToUi, UiToMain } from "../messages";
 import { CopyCommand } from "./ClaudeCode";
 import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "./components/ui/select";
 import { ScrollArea } from "./components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { CompanionConnection, type ConnStatus } from "./connection";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
 import type { TextFile } from "./attachments";
-import { activityLabel, isHiddenTool } from "./activity";
+import { activityDetail, activityLabel, isHiddenTool } from "./activity";
 import { ChatLog, useStickToBottom, type ChatItem } from "./ChatLog";
 import { Composer } from "./Composer";
 import { GettingStarted } from "./GettingStarted";
@@ -39,6 +38,7 @@ import { cn } from "./lib/utils";
 import { ModelPicker, ModelsPanel, modelLabel } from "./Models";
 import { Panel } from "./Panel";
 import { ProjectPanel } from "./ProjectPanel";
+import { SessionsMenu } from "./Sessions";
 import { Pairing, WaitingForCompanion } from "./Setup";
 import { SkillsPanel } from "./Skills";
 
@@ -65,9 +65,6 @@ const COMMANDS = [
   { name: "/help", help: "List commands" },
 ];
 
-
-
-const NEW_SESSION = "__new__";
 
 const toMain = (msg: UiToMain) => parent.postMessage({ pluginMessage: msg }, "*");
 
@@ -228,8 +225,9 @@ export function App() {
                   : { kind: "user", text: h.text },
             ),
         );
-        // The undo step belongs to the turn just run in another session.
+        // The undo step and the token count belong to the turn just run in another session.
         setUndoAvailable(false);
+        setUsage(null);
         // Another conversation: show its end, wherever the previous one was scrolled to.
         stick();
         break;
@@ -287,7 +285,10 @@ export function App() {
   function handleToolCall(callId: string, name: string, input: unknown, assets: AssetMap) {
     const schema = TOOL_INPUTS[name as ToolName] ?? INTERNAL_TOOL_INPUTS[name as keyof typeof INTERNAL_TOOL_INPUTS];
     if (quietRef.current) setQuiet((q) => ({ done: (q?.done ?? 0) + 1, label: activityLabel(name, input) }));
-    else if (!isHiddenTool(name)) push({ kind: "tool", callId, name, label: activityLabel(name, input), state: "running" });
+    else if (!isHiddenTool(name)) {
+      const detail = activityDetail(name, input);
+      push({ kind: "tool", callId, name, label: activityLabel(name, input), ...(detail ? { detail } : {}), state: "running" });
+    }
     const parsed = schema?.safeParse(input);
     if (!parsed?.success) {
       updateTool(callId, "error");
@@ -430,39 +431,23 @@ export function App() {
   else
     screen = (
       <div className="flex h-full flex-col">
-        <header className="flex h-11 shrink-0 items-center gap-1.5 border-b px-2">
-          <span className="size-2 shrink-0 rounded-full bg-success" title={`Connected · ${modelLabel(providers, model)}`} />
-          <Select
-            value={session?.id ?? NEW_SESSION}
-            disabled={working}
-            onValueChange={(id) => {
-              if (typeof id !== "string") return;
+        <header className="flex h-11 shrink-0 items-center gap-0.5 border-b px-2">
+          <SessionsMenu
+            sessions={sessions}
+            current={session?.id ?? null}
+            disabled={!!working}
+            onNew={newSession}
+            onOpen={(id) => {
               setUndoAvailable(false);
-              if (id === NEW_SESSION) newSession();
-              else send({ type: "load_session", sessionId: id });
+              send({ type: "load_session", sessionId: id });
             }}
-          >
-            <SelectTrigger
-              size="sm"
-              title={session?.title ?? "New session"}
-              className="max-w-[60%] min-w-0 flex-initial justify-start gap-1 border-transparent px-2 shadow-none hover:bg-accent dark:bg-transparent dark:hover:bg-accent"
-            >
-              <SelectValue className="flex-initial">{(id: string) => sessions.find((s) => s.id === id)?.title ?? "New session"}</SelectValue>
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              <SelectItem value={NEW_SESSION}>New session</SelectItem>
-              {sessions.length > 0 && <SelectSeparator />}
-              {sessions.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex-1" />
-          <IconButton label="New session" onClick={newSession} disabled={working}>
-            <PlusIcon />
-          </IconButton>
+          />
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+            <span className="size-1.5 shrink-0 rounded-full bg-success" title={`Connected · ${modelLabel(providers, model)}`} />
+            <span className="truncate text-[12.5px] font-medium" title={session?.title ?? "New chat"}>
+              {session?.title ?? "New chat"}
+            </span>
+          </div>
           <IconButton label="Models: API keys and signed-in CLIs" onClick={() => setShowModels(true)}>
             <CpuIcon />
           </IconButton>
@@ -502,10 +487,19 @@ export function App() {
           )}
           <ChatLog items={items} working={!!working} scrollRef={logRef} />
           {working && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2Icon className="size-3.5 animate-spin" />
-              {quiet ? `Self-test · ${quiet.done} checks · ${quiet.label}` : draft ? "Drafting… (preview, not in Figma yet)" : "Working…"}
-            </div>
+            <WorkingLine
+              label={
+                quiet
+                  ? `Self-test · ${quiet.done} checks · ${quiet.label}`
+                  : draft
+                    ? "Drafting · preview, not in Figma yet"
+                    : review?.status === "reviewing"
+                      ? "Reviewing with fresh eyes"
+                      : review?.status === "fixing"
+                        ? "Fixing what the review found"
+                        : "Working"
+              }
+            />
           )}
           {working && draft && (
             <button className="group relative block w-full cursor-zoom-in overflow-hidden rounded-md border" title="Click to enlarge" onClick={() => setDraftOpen(true)}>
@@ -521,9 +515,14 @@ export function App() {
             </button>
           )}
           {usage && (
-            <div className="text-right text-[11px] text-muted-foreground">
-              {usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens} in ({usage.cacheReadTokens} cached) · {usage.outputTokens} out
-              {usage.costUsd !== undefined && ` · ≈ $${usage.costUsd < 0.01 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(2)}`}
+            <div
+              className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground tabular-nums"
+              title={`${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens} input tokens (${usage.cacheReadTokens} from cache) · ${usage.outputTokens} output tokens`}
+            >
+              <span>{compact(usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens)} in</span>
+              {usage.cacheReadTokens > 0 && <span>· {compact(usage.cacheReadTokens)} cached</span>}
+              <span>· {compact(usage.outputTokens)} out</span>
+              {usage.costUsd !== undefined && <span>· ≈ ${usage.costUsd < 0.01 ? usage.costUsd.toFixed(4) : usage.costUsd.toFixed(2)}</span>}
             </div>
           )}
         </div>
@@ -538,7 +537,7 @@ export function App() {
           />
         )}
         {undoAvailable && !working && (
-          <div className="mx-2 mb-2 flex shrink-0 items-center justify-between gap-2 rounded-md border border-dashed px-2.5 py-1.5 text-xs text-muted-foreground">
+          <div className="mx-2.5 mb-1.5 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-dashed px-3 py-1.5 text-xs text-muted-foreground">
             <span>Not what you wanted?</span>
             <Button variant="outline" size="xs" onClick={() => toMain({ type: "undo_turn" })}>
               <Undo2Icon /> Undo AI changes
@@ -570,6 +569,30 @@ export function App() {
       {toastView}
       <ResizeGrip />
     </TooltipProvider>
+  );
+}
+
+/** 379314 → "379k", 4563 → "4.6k". */
+const compact = (n: number) => (n < 1000 ? String(n) : n < 1_000_000 ? `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k` : `${(n / 1_000_000).toFixed(1)}M`);
+
+/** What the agent is doing now, and for how long. */
+function WorkingLine({ label }: { label: string }) {
+  const [start] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = Math.floor((Date.now() - start) / 1000);
+  return (
+    <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+      <span className="relative flex size-[15px] shrink-0 items-center justify-center">
+        <span className="absolute size-2.5 animate-ping rounded-full bg-primary/40" />
+        <span className="size-1.5 rounded-full bg-primary" />
+      </span>
+      <span className="min-w-0 truncate text-foreground/85">{label}…</span>
+      <span className="shrink-0 tabular-nums">{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</span>
+    </div>
   );
 }
 

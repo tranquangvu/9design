@@ -224,7 +224,8 @@ export async function listSessions(projectId: string, limit = 50): Promise<Sessi
     const mtimeMs = (await stat(join(dir, f)).catch(() => null))?.mtimeMs;
     if (mtimeMs === undefined) continue;
     const known = index[id];
-    if (known && known.mtimeMs === mtimeMs) {
+    // Summaries indexed before `turns` existed are read again once.
+    if (known && known.mtimeMs === mtimeMs && known.summary.turns !== undefined) {
       next[id] = known;
       continue;
     }
@@ -248,6 +249,7 @@ export const summary = (s: Session): SessionSummary => ({
   createdAt: s.createdAt,
   updatedAt: s.updatedAt,
   ...(s.lastModel ? { lastModel: s.lastModel } : {}),
+  turns: s.log.filter((h) => h.role === "user").length,
 });
 
 // ---------- older formats ----------

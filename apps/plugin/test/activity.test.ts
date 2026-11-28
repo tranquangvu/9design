@@ -1,14 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { activityLabel, foldRepeats, isHiddenTool } from "../src/ui/activity";
+import { activityDetail, activityLabel, foldRepeats, isHiddenTool, summarizeRun } from "../src/ui/activity";
 
 describe("activity lines", () => {
   it("says what the agent does in plain words", () => {
-    expect(activityLabel("render", { nodes: [{ name: "Hero" }, {}, {}] })).toBe('Drawing "Hero" (3 layers)');
+    expect(activityLabel("render", { nodes: [{ name: "Hero" }, {}, {}] })).toBe('Drawing "Hero"');
     expect(activityLabel("update", { changes: [{}, {}], delete: [{}] })).toBe("Editing 2 layers, removing 1");
     expect(activityLabel("screenshot")).toBe("Looking at the result");
     expect(activityLabel("load_skill", { name: "landing-page" })).toBe("Using the landing-page skill");
     expect(activityLabel("render")).toBe("Drawing"); // replayed from history: no input
     expect(activityLabel("brand_new_tool")).toBe("brand new tool");
+  });
+
+  it("adds what a step worked on", () => {
+    expect(activityDetail("render", { nodes: [{ name: "Hero" }, { type: "text" }, {}], page: "Screens" })).toBe("3 layers · 1 text · on Screens");
+    expect(activityDetail("update", { changes: [{ id: "1", set: { fills: [], padding: 4 } }, { id: "2", set: { text: "a", fills: [] } }] })).toBe("fills, padding, text");
+    expect(activityDetail("screenshot", {})).toBe("latest design");
+    expect(activityDetail("screenshot", { nodeId: "1:2" })).toBe("");
+    expect(activityDetail("render")).toBe(""); // replayed from history
+  });
+
+  it("sums up a finished run in one line", () => {
+    expect(summarizeRun(["get_selection", "render", "screenshot", "check_design", "screenshot", "render", "get_texts"])).toBe(
+      "Drew 2 designs, checked the design, looked at the result 2×, read the file",
+    );
+    expect(summarizeRun(["update"])).toBe("Made an edit");
+    expect(summarizeRun(["brand_new_tool"])).toBe("Brand new tool");
   });
 
   it("hides bookkeeping tools", () => {

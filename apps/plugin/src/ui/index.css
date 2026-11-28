@@ -68,7 +68,12 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: Inter, system-ui, -apple-system, sans-serif;
+  /*
+   * Figma's own UI is set in Inter, but Figma hands plugins only color variables (themeColors), not
+   * its fonts, and this UI loads no web fonts. So: Inter wherever the system has it, then the
+   * platform's UI font.
+   */
+  --font-sans: Inter, "Inter Variable", "Inter Display", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 

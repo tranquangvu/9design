@@ -8,8 +8,13 @@ const HIDDEN = new Set(["inspect_node", "nodes_exist", "node_info", "kit_read", 
 export const isHiddenTool = (name: string) => HIDDEN.has(name);
 
 type Input = {
-  nodes?: { name?: string }[];
-  changes?: unknown[];
+  nodes?: { name?: string; type?: string }[];
+  replaceId?: string;
+  page?: string;
+  section?: string;
+  ids?: string[];
+  nodeId?: string;
+  changes?: { set?: Record<string, unknown> }[];
   delete?: unknown[];
   name?: string;
   interactions?: unknown[];
@@ -27,8 +32,7 @@ export function activityLabel(name: string, input?: unknown): string {
   switch (name) {
     case "render": {
       const root = i.nodes?.[0]?.name;
-      const count = i.nodes?.length;
-      return `Drawing${root ? ` "${root}"` : ""}${count ? ` (${plural(count, "layer")})` : ""}`;
+      return `Drawing${root ? ` "${root}"` : ""}`;
     }
     case "update": {
       const n = i.changes?.length ?? 0;
@@ -82,8 +86,85 @@ export function activityLabel(name: string, input?: unknown): string {
   }
 }
 
+/**
+ * The second, quieter half of a step line: what the call worked on ("12 layers · page Screens"),
+ * from its input. Empty when there is nothing to add (or for calls replayed from history).
+ */
+export function activityDetail(name: string, input?: unknown): string {
+  const i = (input ?? {}) as Input;
+  const parts: (string | false | undefined)[] = [];
+  switch (name) {
+    case "render": {
+      const n = i.nodes?.length ?? 0;
+      const texts = i.nodes?.filter((x) => x.type === "text").length ?? 0;
+      parts.push(n > 0 && plural(n, "layer"), texts > 0 && plural(texts, "text"), i.replaceId && "replacing the selection", i.section && `in ${i.section}`, i.page && `on ${i.page}`);
+      break;
+    }
+    case "update": {
+      // Which properties change, by name: "fills, padding, text".
+      const keys = new Set<string>();
+      for (const c of i.changes ?? []) for (const k of Object.keys(c?.set ?? {})) keys.add(k);
+      const list = [...keys];
+      parts.push(list.length > 0 && list.slice(0, 4).join(", ") + (list.length > 4 ? ` +${list.length - 4}` : ""));
+      break;
+    }
+    case "get_selection":
+      parts.push(!!i.ids?.length && plural(i.ids.length, "layer"));
+      break;
+    case "duplicate":
+    case "screenshot":
+    case "check_design":
+      parts.push(!i.nodeId && name !== "duplicate" && "latest design");
+      break;
+    case "organize":
+      parts.push(!!i.pages?.length && plural(i.pages.length, "page"));
+      break;
+  }
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** Past-tense phrases for a finished run of steps, most telling first. */
+const DONE: Record<string, [one: string, many: (n: number) => string]> = {
+  render: ["drew a design", (n) => `drew ${n} designs`],
+  update: ["made an edit", (n) => `made ${n} edits`],
+  check_design: ["checked the design", (n) => `checked the design ${n}×`],
+  screenshot: ["looked at the result", (n) => `looked at the result ${n}×`],
+  duplicate: ["made a copy", (n) => `made ${n} copies`],
+  annotate: ["added notes", () => "added notes"],
+  prototype: ["linked the prototype", () => "linked the prototype"],
+  link_flow: ["linked the flow", () => "linked the flow"],
+  motion: ["added animation", () => "added animation"],
+  componentize: ["made components", () => "made components"],
+  apply_design_system: ["applied the design system", () => "applied the design system"],
+  audit_design_system: ["audited the design system", () => "audited the design system"],
+  organize: ["organized pages", () => "organized pages"],
+  save_version: ["saved a version", () => "saved a version"],
+  wire_states: ["wired states", () => "wired states"],
+  sticky_notes: ["added sticky notes", () => "added sticky notes"],
+  figjam_diagram: ["drew a diagram", (n) => `drew ${n} diagrams`],
+};
+const READS = new Set(["get_selection", "get_texts", "get_design_context", "get_page_overview", "load_skill"]);
+
+/** One line for a run of steps: "Drew 3 designs, checked the design 2×, read the file". */
+export function summarizeRun(names: string[]): string {
+  const counts = new Map<string, number>();
+  for (const n of names) counts.set(READS.has(n) ? "read" : n, (counts.get(READS.has(n) ? "read" : n) ?? 0) + 1);
+  const order = [...Object.keys(DONE), "read"];
+  const phrases = [...counts.keys()]
+    .sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99))
+    .map((k) => {
+      const n = counts.get(k)!;
+      if (k === "read") return "read the file";
+      const d = DONE[k];
+      return d ? (n === 1 ? d[0] : d[1](n)) : activityLabel(k).toLowerCase();
+    });
+  const text = phrases.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export interface ToolLine {
   label: string;
+  detail?: string;
   /** The raw tool name, for a tooltip. */
   name: string;
   state: "running" | "ok" | "error";
@@ -91,11 +172,11 @@ export interface ToolLine {
 }
 
 /** Consecutive lines with the same label and outcome fold into one ("Looking at the result ×3"). */
-export function foldRepeats(lines: { label: string; name: string; state: ToolLine["state"] }[]): ToolLine[] {
+export function foldRepeats(lines: { label: string; detail?: string; name: string; state: ToolLine["state"] }[]): ToolLine[] {
   const out: ToolLine[] = [];
   for (const l of lines) {
     const last = out[out.length - 1];
-    if (last && last.label === l.label && last.state === l.state && l.state !== "running") last.count++;
+    if (last && last.label === l.label && (last.detail ?? "") === (l.detail ?? "") && last.state === l.state && l.state !== "running") last.count++;
     else out.push({ ...l, count: 1 });
   }
   return out;

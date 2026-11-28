@@ -78,6 +78,8 @@ export interface SessionSummary {
   updatedAt: string;
   /** Model used for the latest turn. */
   lastModel?: ModelRef;
+  /** Prompts sent in this session (absent in summaries written by older companions). */
+  turns?: number;
 }
 
 export interface Usage {

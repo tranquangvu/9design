@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpIcon, FileTextIcon, FolderIcon, PaperclipIcon, PlusIcon, SlashIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, FileIcon, FileTextIcon, FolderIcon, FrameIcon, PaperclipIcon, PlusIcon, SlashIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
 import type { Attachment, PromptContext, SkillSummary } from "@9design/shared";
 import { filesFromDrop, readAttached, type TextFile } from "./attachments";
 import { Button } from "./components/ui/button";
@@ -140,13 +140,13 @@ export function Composer({
   const removeGroup = (top: string) => setFiles((prev) => prev.filter((f) => (top.endsWith("/") ? !f.path.startsWith(top) : f.path !== top)));
 
   return (
-    <footer className="flex shrink-0 flex-col gap-2 border-t p-2">
+    <footer className="flex shrink-0 flex-col gap-2 px-2.5 pt-1 pb-2.5">
       {suggestions.length > 0 && (
-        <div className="flex flex-col rounded-md border bg-popover p-1 shadow-md">
+        <div className="flex flex-col rounded-xl border bg-popover p-1 shadow-md">
           {suggestions.map((c) => (
             <button
               key={c.name}
-              className="flex items-baseline gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+              className="flex items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
               onClick={() => insert(c.name === "/remember" || c.help.startsWith("Skill") ? `${c.name} ` : c.name)}
             >
               <span className="shrink-0 font-medium">{c.name}</span>
@@ -155,40 +155,51 @@ export function Composer({
           ))}
         </div>
       )}
-      <div className="truncate text-xs text-muted-foreground">
-        {sel.length ? (
-          <>
-            Editing <span className="font-medium text-foreground">{sel.map((s) => s.name).join(", ")}</span> · only the selection changes
-          </>
-        ) : (
-          `Page: ${context.pageName} · select a layer to edit it`
-        )}
-      </div>
       {sel.length > 0 && !text && !busy && (
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <div className="-mx-2.5 flex gap-1.5 overflow-x-auto px-2.5 pb-0.5 [scrollbar-width:none]">
           {SELECTION_SUGGESTIONS.map((s) => (
-            <Button key={s} variant="outline" size="xs" className="rounded-full font-normal" onClick={() => insert(s)}>
+            <Button key={s} variant="outline" size="xs" className="rounded-full font-normal text-muted-foreground hover:text-foreground" onClick={() => insert(s)}>
               {s}
             </Button>
           ))}
         </div>
       )}
-      <div className="relative flex flex-col rounded-xl border shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+      <div
+        className={cn(
+          "relative flex flex-col rounded-2xl border bg-background shadow-sm transition-[border-color,box-shadow] dark:bg-secondary/50",
+          "focus-within:border-ring/70 focus-within:ring-[3px] focus-within:ring-ring/20",
+        )}
+      >
         {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium">
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-sm font-medium">
             Drop images, files or folders to attach
           </div>
         )}
+        {/* What the prompt acts on: the selection, or the page. */}
+        <div className="flex min-w-0 items-center gap-1.5 px-3 pt-2.5 text-[11.5px] text-muted-foreground" title={sel.length ? "Only the selected layers change" : undefined}>
+          {sel.length ? <FrameIcon className="size-3.5 shrink-0" /> : <FileIcon className="size-3.5 shrink-0" />}
+          <span className="min-w-0 truncate">
+            {sel.length ? (
+              <>
+                Editing <span className="font-medium text-foreground">{sel.map((s) => s.name).join(", ")}</span> · only the selection changes
+              </>
+            ) : (
+              <>
+                <span className="font-medium text-foreground">{context.pageName || "This page"}</span> · select a layer to edit it
+              </>
+            )}
+          </span>
+        </div>
         {(images.length > 0 || groups.size > 0) && (
-          <div className="flex flex-wrap gap-2 px-2 pt-2">
+          <div className="flex flex-wrap gap-2 px-3 pt-2">
             {images.map((a, i) => (
               <div key={`i${i}`} className="relative">
-                <img src={`data:${a.mediaType};base64,${a.data}`} alt={a.name ?? "attachment"} className="size-12 rounded-md border object-cover" />
+                <img src={`data:${a.mediaType};base64,${a.data}`} alt={a.name ?? "attachment"} className="size-12 rounded-lg border object-cover" />
                 <RemoveChip label="Remove image" onClick={() => setImages(images.filter((_, j) => j !== i))} />
               </div>
             ))}
             {[...groups].map(([top, count]) => (
-              <div key={top} className="relative flex h-12 max-w-48 items-center gap-2 rounded-md border px-2.5 text-xs">
+              <div key={top} className="relative flex h-12 max-w-48 items-center gap-2 rounded-lg border bg-background px-2.5 text-xs">
                 {top.endsWith("/") ? <FolderIcon className="size-4 shrink-0 text-muted-foreground" /> : <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />}
                 <span className="min-w-0 truncate">
                   {top}
@@ -199,9 +210,30 @@ export function Composer({
             ))}
           </div>
         )}
-        <div className="flex items-start gap-1 pt-1.5 pl-1.5">
+        <Textarea
+          ref={textarea}
+          value={text}
+          rows={1}
+          className="max-h-48 min-h-11 rounded-none border-0 bg-transparent px-3 pt-1.5 pb-1 text-[13px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
+          placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const pasted = Array.from(e.clipboardData.files);
+            if (pasted.length) {
+              e.preventDefault();
+              void add(pasted);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="mt-0.5 rounded-full" aria-label="Add files, folders, commands or skills" />}>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="size-7 rounded-full text-muted-foreground hover:text-foreground" aria-label="Add files, folders, commands or skills" />}>
               <PlusIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" className="w-60">
@@ -230,35 +262,12 @@ export function Composer({
               </DropdownMenuSub>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Textarea
-            ref={textarea}
-            value={text}
-            rows={3}
-            className="min-h-16 flex-1 border-0 px-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
-            placeholder={sel.length ? "Describe changes to the selection… (/ for commands)" : "Describe what to design… (/ for commands)"}
-            onChange={(e) => setText(e.target.value)}
-            onPaste={(e) => {
-              const pasted = Array.from(e.clipboardData.files);
-              if (pasted.length) {
-                e.preventDefault();
-                void add(pasted);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-          />
-        </div>
-        <div className="flex items-center gap-1 px-1.5 pb-1.5">
-          {picker}
-          <span className="text-muted-foreground/50">·</span>
+          <div className="flex-1" />
+          <div className="flex min-w-0 items-center">{picker}</div>
           <Tooltip>
             <TooltipTrigger
               render={
-                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground">
+                <label className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
                   <Switch size="sm" checked={autoReview} onCheckedChange={(v) => onAutoReview(v)} />
                   Review
                 </label>
@@ -266,13 +275,12 @@ export function Composer({
             />
             <TooltipContent>Review each new design with fresh eyes, then fix what the reviewer finds (uses more tokens)</TooltipContent>
           </Tooltip>
-          <div className="flex-1" />
           {busy ? (
-            <Button variant="destructive" size="icon-sm" className="rounded-full" aria-label="Stop" onClick={onStop}>
-              <SquareIcon className="size-3 fill-current" />
+            <Button size="icon-sm" className="ml-0.5 size-7 rounded-full bg-foreground text-background hover:bg-foreground/85" aria-label="Stop" title="Stop" onClick={onStop}>
+              <SquareIcon className="size-2.5 fill-current" />
             </Button>
           ) : (
-            <Button size="icon-sm" className="rounded-full" aria-label="Send" onClick={submit} disabled={!text.trim()}>
+            <Button size="icon-sm" className="ml-0.5 size-7 rounded-full" aria-label="Send" title="Send (Enter)" onClick={submit} disabled={!text.trim()}>
               <ArrowUpIcon />
             </Button>
           )}
