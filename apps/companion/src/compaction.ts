@@ -8,8 +8,13 @@ import OpenAI from "openai";
  * or between two steps of a long turn. Agent CLIs compact their own sessions.
  */
 
-/** Used when the provider does not report the model's window (OpenAI, most compatible endpoints). */
-export const FALLBACK_COMPACT_AT = 150_000;
+/**
+ * Used when the provider does not report the model's window (OpenAI, most compatible endpoints).
+ * Sized for the large current models (OpenAI's hold about a million tokens), which a low limit
+ * would compact long before they are full. A model that holds less refuses the request once; the
+ * thread then follows what fit (`Catalog.noteOverflow`).
+ */
+export const FALLBACK_COMPACT_AT = 500_000;
 /** Room kept free below the window: a full reply (the Anthropic adapter asks for up to 64k) plus one step's tool results. */
 const RESERVE = 80_000;
 /** Above this share of the window a thread counts as nearly full. */

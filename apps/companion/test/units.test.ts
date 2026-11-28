@@ -260,6 +260,8 @@ describe("compaction", () => {
     expect(compactLimit(32_000)).toBe(16_000);
     // No window reported.
     expect(compactLimit(undefined)).toBe(FALLBACK_COMPACT_AT);
+    expect(FALLBACK_COMPACT_AT).toBe(500_000);
+    expect(compactLimit(undefined, 250_000)).toBe(250_000);
     // The user's own limit only lowers it; 0 switches compaction off.
     expect(compactLimit(1_000_000, 250_000)).toBe(250_000);
     expect(compactLimit(200_000, 250_000)).toBe(120_000);
