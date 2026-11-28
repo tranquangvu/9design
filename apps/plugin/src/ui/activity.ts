@@ -22,9 +22,27 @@ type Input = {
   styles?: unknown[];
   notes?: unknown[];
   pages?: unknown[];
+  // Companion-side tools.
+  title?: string;
+  type?: string;
+  format?: string;
+  index?: number;
+  path?: string;
+  url?: string;
+  action?: string;
+  find?: string;
+  skill?: string;
+  scope?: string;
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const host = (url?: string) => {
+  try {
+    return url ? new URL(url).hostname.replace(/^www\./, "") : "";
+  } catch {
+    return "";
+  }
+};
 
 /** A short sentence for a tool call; `input` is absent for calls replayed from history. */
 export function activityLabel(name: string, input?: unknown): string {
@@ -81,6 +99,59 @@ export function activityLabel(name: string, input?: unknown): string {
       return "Drawing a diagram";
     case "submit_review":
       return "Submit review";
+    case "submit_usability":
+      return "Submit usability findings";
+    case "render_html":
+      return i.name ? `Laying out "${i.name}"` : "Laying out the design";
+    case "plan_flow":
+      return "Planning the flow";
+    case "plan_variants":
+      return "Planning variations";
+    case "export_code":
+      return i.format === "html" ? "Exporting HTML" : i.format === "react" ? "Exporting React code" : "Exporting code";
+    case "draw_diagram":
+      return i.title ? `Drawing the "${i.title}" diagram` : "Drawing a diagram";
+    case "make_chart":
+      return i.type ? `Making a ${i.type.replace(/-/g, " ")} chart` : "Making a chart";
+    case "reply_comment":
+      return "Replying to a comment";
+    case "view_attachment":
+      return i.index ? `Looking at attachment ${i.index}` : "Looking at an attachment";
+    case "read_attachment":
+      return i.path ? `Reading ${i.path}` : "Reading an attached file";
+    case "brand_from_url":
+      return host(i.url) ? `Reading the brand from ${host(i.url)}` : "Reading the brand from its website";
+    case "browse_reference": {
+      const site = host(i.url);
+      switch (i.action) {
+        case "search":
+          return i.find ? `Searching references for "${i.find}"` : "Searching references";
+        case "open":
+          return site ? `Opening ${site}` : "Opening a reference";
+        case "click":
+          return "Clicking through a reference";
+        case "scroll":
+          return "Scrolling a reference";
+        case "back":
+          return "Going back a page";
+        case "read":
+          return "Reading a reference";
+        case "watch":
+          return "Watching a reference move";
+        default:
+          return "Browsing references";
+      }
+    }
+    case "set_design_system":
+      return "Setting up the design system";
+    case "read_skill_file":
+      return i.skill ? `Reading the ${i.skill} skill` : "Reading a skill file";
+    case "remember":
+      return i.scope === "user" ? "Remembering your preference" : i.scope === "project" ? "Remembering for this project" : "Remembering";
+    case "write_project_brief":
+      return "Writing the project brief";
+    case "get_project_context":
+      return "Reading the project";
     case "load_skill":
       return i.name ? `Using the ${i.name} skill` : "Using a skill";
     default:

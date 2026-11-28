@@ -1,16 +1,26 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  BookmarkIcon,
+  BoxIcon,
+  ChartColumnIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CodeXmlIcon,
+  CompassIcon,
   ComponentIcon,
   CopyIcon,
+  FileTextIcon,
   FolderTreeIcon,
+  GlobeIcon,
   HistoryIcon,
+  ImageIcon,
   InfoIcon,
   LayoutGridIcon,
+  LayoutTemplateIcon,
   Loader2Icon,
+  MessageSquareReplyIcon,
   MessageSquareTextIcon,
   MousePointer2Icon,
   MousePointerClickIcon,
@@ -20,9 +30,11 @@ import {
   PenToolIcon,
   PuzzleIcon,
   RadarIcon,
+  RouteIcon,
   SendHorizontalIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  SplitIcon,
   SquareMousePointerIcon,
   StickyNoteIcon,
   TypeIcon,
@@ -279,7 +291,8 @@ const ChatRow = memo(function ChatRow({ item, showModel }: { item: Exclude<ChatI
   }
 });
 
-const TOOL_ICONS: Record<string, LucideIcon> = {
+/** One icon per kind of step (exported for the test that every tool has one). */
+export const TOOL_ICONS: Record<string, LucideIcon> = {
   render: PenToolIcon,
   update: PencilIcon,
   get_selection: MousePointer2Icon,
@@ -304,6 +317,22 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   load_skill: PuzzleIcon,
   read_skill_file: PuzzleIcon,
   submit_review: SendHorizontalIcon,
+  submit_usability: SendHorizontalIcon,
+  render_html: LayoutTemplateIcon,
+  plan_flow: RouteIcon,
+  plan_variants: SplitIcon,
+  export_code: CodeXmlIcon,
+  draw_diagram: NetworkIcon,
+  make_chart: ChartColumnIcon,
+  reply_comment: MessageSquareReplyIcon,
+  view_attachment: ImageIcon,
+  read_attachment: FileTextIcon,
+  brand_from_url: GlobeIcon,
+  browse_reference: CompassIcon,
+  set_design_system: PaintbrushIcon,
+  remember: BookmarkIcon,
+  write_project_brief: BoxIcon,
+  get_project_context: BoxIcon,
 };
 
 /** How many steps a live run shows before "earlier steps" (the newest stay in view). */
