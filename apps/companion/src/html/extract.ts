@@ -23,6 +23,8 @@ export interface RawRun {
   text: string;
   br?: true;
   s: RawStyle;
+  /** The text-* classes of the run's element and its ancestors, outermost first: which token a color class names. */
+  c?: string;
 }
 
 export interface RawText extends RawRect {
@@ -173,6 +175,14 @@ export const EXTRACT_SCRIPT = `(() => {
   const sx = window.scrollX, sy = window.scrollY;
 
   const pick = (cs, keys) => { const o = {}; for (const k of keys) o[k] = cs.getPropertyValue(k); return o; };
+  const textClasses = (el) => {
+    const found = [];
+    for (let e = el, depth = 0; e && e !== document.documentElement && depth < 12; e = e.parentElement, depth++) {
+      const own = [...e.classList].filter((c) => c.startsWith("text-"));
+      if (own.length) found.unshift(own.join(" "));
+    }
+    return found.join(" ");
+  };
   const rect = (r) => ({ x: r.left + sx, y: r.top + sy, w: r.width, h: r.height });
 
   // Inline-level content that flows as text: text nodes, <br> and inline elements holding only such content.
@@ -194,7 +204,7 @@ export const EXTRACT_SCRIPT = `(() => {
 
   const collectRuns = (n, runs) => {
     if (n.nodeType === 3) {
-      if (n.textContent && n.parentElement) runs.push({ text: n.textContent, s: pick(getComputedStyle(n.parentElement), RUN) });
+      if (n.textContent && n.parentElement) runs.push({ text: n.textContent, s: pick(getComputedStyle(n.parentElement), RUN), c: textClasses(n.parentElement) });
       return;
     }
     if (n.nodeType !== 1) return;

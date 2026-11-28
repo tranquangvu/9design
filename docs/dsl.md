@@ -20,9 +20,11 @@ Why flat (`id` + `parent`) instead of nested?
 A color is either hex (`#RGB`, `#RRGGBB`, `#RRGGBBAA`) or a **token**: `$` + the name of a local color variable or color style, exactly as `get_design_context` lists it (e.g. `"$color/brand/primary"`, `"$Neutral/100"`). Matching ignores case. Variables win over styles with the same name.
 
 - Variables are bound to the paint (`setBoundVariableForPaint`), so modes and theming keep working.
+- `$name/NN` (e.g. `"$primary/10"`) is Tailwind's opacity modifier: the paint is bound to the variable and gets an opacity of NN%. A variable whose own name ends in `/NN` wins. Reading the design back gives the same form.
 - Styles are applied with `setFillStyleIdAsync` / `setStrokeStyleIdAsync`.
 - Unknown tokens leave the paint empty and add a warning.
-- Shadow, gradient stop and icon/svg colors must be hex.
+- Icon and svg `color` takes a token too: every painted vector is bound to it, so icons follow the theme.
+- Shadow and gradient stop colors must be hex.
 
 ## Paints
 

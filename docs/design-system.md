@@ -134,7 +134,7 @@ How they are made: `components.ts` writes the sheet as HTML with `data-component
 | `ds-tabs`, `ds-tab` (+ `-active`) | tabs |
 | `ds-alert` (+ `-destructive`), `ds-avatar`, `ds-separator`, `ds-kbd` | feedback and misc |
 
-- **Binding:** converted colors that equal a theme token become `$token` fills, strokes and text colors, so they are bound to the `Theme` variables. A class that names the token (`bg-card`, `border-input`) or a kit class (`ds-card` → card) decides between tokens that share a value. Otherwise each use has a preferred order: fills prefer background, strokes prefer border, text prefers foreground. Text whose font, weight, size and line height match a text style gets that style. `data-text-style` forces one.
+- **Binding:** converted colors that equal a theme token become `$token` fills, strokes and text colors, so they are bound to the `Theme` variables. A theme color at a lower alpha (an opacity modifier such as `bg-primary/10`) becomes `$primary/10`: bound to the variable, with that paint opacity. A class that names the token (`bg-card`, `border-input`) or a kit class (`ds-card` → card) decides between tokens that share a value. Otherwise each use has a preferred order: fills prefer background, strokes prefer border, text prefers foreground. Text whose font, weight, size and line height match a text style gets that style. `data-text-style` forces one.
 - **Appearance:** once applied, `render_html` renders with `mode: "Light"` or `"Dark"`, so frames use that mode of the collection.
 
 ## Not yet

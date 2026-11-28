@@ -16,7 +16,7 @@ import {
 import { applyMode, usePage } from "./design";
 import { nodeImage, placeBeside } from "./canvas";
 import { LINK_KEY, placeInSection } from "./flow";
-import { Tokens } from "./tokens";
+import { setPaints, Tokens } from "./tokens";
 
 /** Marks an image layer drawn as a gray placeholder because its image could not be downloaded. */
 export const PLACEHOLDER_KEY = "9design:placeholder";
@@ -220,12 +220,12 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
       break;
     }
     case "svg":
-      node = createSvg(spec.svg, spec.width, spec.height, spec.color, spec.id, ctx);
+      node = await createSvg(spec.svg, spec.width, spec.height, spec.color, spec.id, ctx);
       break;
     case "icon": {
       const size = spec.size ?? 24;
       const asset = ctx.assets[iconAssetKey(spec.icon)];
-      if (asset?.kind === "svg") node = createSvg(asset.svg, size, size, spec.color, spec.id, ctx);
+      if (asset?.kind === "svg") node = await createSvg(asset.svg, size, size, spec.color, spec.id, ctx);
       else {
         ctx.warnings.push(`Icon "${spec.icon}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
         const r = figma.createRectangle();
@@ -257,7 +257,7 @@ async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<
   return inst;
 }
 
-function createSvg(markup: string, width: number | undefined, height: number | undefined, color: string | undefined, id: string, ctx: Ctx): SceneNode {
+async function createSvg(markup: string, width: number | undefined, height: number | undefined, color: string | undefined, id: string, ctx: Ctx): Promise<SceneNode> {
   let node: FrameNode;
   try {
     node = figma.createNodeFromSvg(markup);
@@ -269,12 +269,19 @@ function createSvg(markup: string, width: number | undefined, height: number | u
   }
   node.fills = [];
   if (color) {
-    const paint = color.startsWith("#") ? solid(color) : null;
-    if (!paint) ctx.warnings.push(`"${id}": icon/svg color must be hex`);
-    else {
-      for (const v of node.findAll((n) => "fills" in n) as (SceneNode & GeometryMixin)[]) {
-        if (Array.isArray(v.fills) && v.fills.length) v.fills = [paint];
-        if (v.strokes.length) v.strokes = [paint];
+    // A token binds every painted vector to the variable (or style), so icons follow the theme like text does.
+    const resolved = await ctx.tokens.color(color, ctx.warnings, id);
+    const paints = "paints" in resolved ? resolved.paints : null;
+    if (!paints || paints.length) {
+      for (const v of node.findAll((n) => "fills" in n) as (SceneNode & GeometryMixin & MinimalFillsMixin & MinimalStrokesMixin)[]) {
+        if (Array.isArray(v.fills) && v.fills.length) {
+          if (paints) setPaints(v, "fills", paints);
+          else await v.setFillStyleIdAsync((resolved as { styleId: string }).styleId);
+        }
+        if (v.strokes.length) {
+          if (paints) setPaints(v, "strokes", paints);
+          else await v.setStrokeStyleIdAsync((resolved as { styleId: string }).styleId);
+        }
       }
     }
   }

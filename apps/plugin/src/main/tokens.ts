@@ -41,10 +41,16 @@ export class Tokens {
     }
     await this.loadColors();
     const key = normalize(value.slice(1));
-    const variable = this.variables!.get(key);
+    // "$primary/10": the token at 10% (Tailwind's opacity modifier), unless a token is named that way.
+    const modifier = /^(.+)\/(\d{1,3})$/.exec(key);
+    const opacity = modifier && Number(modifier[2]) <= 100 ? Number(modifier[2]) / 100 : undefined;
+    const variable = this.variables!.get(key) ?? (opacity !== undefined ? this.variables!.get(modifier![1]!) : undefined);
     if (variable) {
+      const exact = this.variables!.get(key) === variable;
       const base: SolidPaint = { type: "SOLID", color: { r: 0, g: 0, b: 0 } };
-      return { paints: [figma.variables.setBoundVariableForPaint(base, "color", variable)] };
+      const bound = figma.variables.setBoundVariableForPaint(base, "color", variable);
+      // The paint carries the opacity; assign it with setPaints, which keeps it on the node.
+      return { paints: [!exact && opacity !== undefined ? { ...bound, opacity } : bound] };
     }
     const style = this.paintStyles!.get(key);
     if (style) return { styleId: style.id };
@@ -83,6 +89,26 @@ export async function applyColor(
     if (field === "fills") await node.setFillStyleIdAsync(resolved.styleId);
     else await node.setStrokeStyleIdAsync(resolved.styleId);
   } else {
-    node[field] = resolved.paints;
+    setPaints(node, field, resolved.paints);
   }
 }
+
+/**
+ * Assign paints that may be bound to variables. Figma resets a bound paint's opacity to 1 when it is
+ * assigned ("$primary/10"), but keeps it when set again on the paints the node already has.
+ */
+export function setPaints(node: MinimalFillsMixin & MinimalStrokesMixin, field: "fills" | "strokes", paints: Paint[]) {
+  node[field] = paints;
+  const now = node[field];
+  if (Array.isArray(now) && lostOpacity(now, paints)) node[field] = withOpacity(now, paints);
+}
+
+/** setRangeFills with the same opacity fix, for text spans. */
+export function setRangePaints(t: TextNode, start: number, end: number, paints: Paint[]) {
+  t.setRangeFills(start, end, paints);
+  const now = t.getRangeFills(start, end);
+  if (Array.isArray(now) && lostOpacity(now, paints)) t.setRangeFills(start, end, withOpacity(now, paints));
+}
+
+const lostOpacity = (now: readonly Paint[], wanted: Paint[]) => wanted.some((p, i) => Math.abs((now[i]?.opacity ?? 1) - (p.opacity ?? 1)) > 0.001);
+const withOpacity = (now: readonly Paint[], wanted: Paint[]) => now.map((p, i) => ({ ...p, opacity: wanted[i]?.opacity ?? p.opacity ?? 1 }));

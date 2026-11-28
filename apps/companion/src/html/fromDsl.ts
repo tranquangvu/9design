@@ -31,7 +31,8 @@ const spacing = (prefix: string, v: number) => {
 const px = (v: number) => `${Math.round(v * 100) / 100}px`;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const isToken = (v: unknown): v is string => typeof v === "string" && v.startsWith("$");
-const themeToken = (v: string) => (THEME_TOKENS as readonly string[]).includes(v.slice(1));
+/** A theme color, alone or with Tailwind's opacity modifier ("$primary/10"). */
+const themeToken = (v: string) => (THEME_TOKENS as readonly string[]).includes(v.slice(1).replace(/\/\d{1,3}$/, ""));
 
 /** Colors: theme tokens as classes, other tokens as data attributes, hex as arbitrary values. */
 function color(prefix: "bg" | "text" | "border" | "ring", value: string, attrs: Record<string, string>, attr: string): string {

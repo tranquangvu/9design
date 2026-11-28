@@ -2,7 +2,7 @@ import type { AssetMap, Fill, Shadow, TextFill, UpdateProps } from "@9design/sha
 import { nodeImage } from "./canvas";
 import { gradientPaint, parseHex, solid } from "./color";
 import { isItalic, loadNodeFonts, resolveFont, weightOf } from "./fonts";
-import { applyColor, type Tokens } from "./tokens";
+import { applyColor, setPaints, setRangePaints, type Tokens } from "./tokens";
 
 /**
  * Applying DSL properties to Figma nodes. Shared by render (new nodes,
@@ -107,7 +107,7 @@ export async function applyFills(node: SceneNode & MinimalFillsMixin & MinimalSt
   if (typeof value === "string") return applyColor(node, "fills", value, ctx.tokens, ctx.warnings);
   const paints: Paint[] = [];
   for (const fill of Array.isArray(value) ? value : [value]) paints.push(...(await paintsFor(fill, ctx, label)));
-  node.fills = paints;
+  setPaints(node, "fills", paints);
 }
 
 async function paintsFor(fill: Fill, ctx: Ctx, label: string): Promise<Paint[]> {
@@ -136,7 +136,7 @@ async function paintsFor(fill: Fill, ctx: Ctx, label: string): Promise<Paint[]> 
 /** Text fill: a color (or token) or a gradient. */
 async function applyTextFill(t: TextNode, value: TextFill, ctx: Ctx, label: string) {
   if (typeof value === "string") return applyColor(t, "fills", value, ctx.tokens, ctx.warnings);
-  t.fills = await paintsFor(value, ctx, label);
+  setPaints(t, "fills", await paintsFor(value, ctx, label));
 }
 
 /** Shadows, layer blur and background blur. Effect kinds that are not given are kept (update). */
@@ -315,8 +315,8 @@ async function applySpans(t: TextNode, spans: Span[], ctx: Ctx, label: string) {
         if (typeof s.color === "string") {
           const resolved = await ctx.tokens.color(s.color, ctx.warnings, label);
           if ("styleId" in resolved) await t.setRangeFillStyleIdAsync(start, end, resolved.styleId);
-          else t.setRangeFills(start, end, resolved.paints);
-        } else t.setRangeFills(start, end, await paintsFor(s.color, ctx, label));
+          else setRangePaints(t, start, end, resolved.paints);
+        } else setRangePaints(t, start, end, await paintsFor(s.color, ctx, label));
       }
     });
   }

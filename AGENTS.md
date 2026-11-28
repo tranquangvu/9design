@@ -98,6 +98,7 @@ Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible cha
 - Load fonts before touching text: `resolveFont` for new fonts, `loadNodeFonts` before editing existing text.
 - Set `layoutSizingHorizontal/Vertical` only **after** a node is attached to its auto-layout parent (`applyLayoutPlacement`).
 - Prefer warnings over exceptions for individual properties (`attempt` in `props.ts`). One bad property should not fail a whole render.
+- Figma resets the opacity of a variable-bound paint to 100% when the paint is assigned and when a variable mode is switched above it. Assign paints that may be bound with `setPaints` / `setRangePaints` (`tokens.ts`), and switch modes with `applyMode`, which keeps them. Otherwise `$primary/10` turns solid.
 - The bundle targets ES2017. There is no `crypto`, `fetch` or DOM in the sandbox.
 
 ### Model providers (`apps/companion/src/providers`, `cli`)

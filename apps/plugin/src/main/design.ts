@@ -195,6 +195,9 @@ export function shadowEffects(shadows: { color: string; x: number; y: number; bl
 /** Render roots in a named mode of every collection that has it (e.g. "Dark"). */
 export async function applyMode(node: SceneNode, mode: string, warnings: string[]) {
   if (!("setExplicitVariableModeForCollection" in node)) return;
+  // Switching modes resets the opacity of every variable-bound paint below the node to 100%
+  // ("$primary/10" would turn solid), so it is noted first and set again afterwards.
+  const keep = boundOpacities(node);
   let applied = false;
   for (const c of await figma.variables.getLocalVariableCollectionsAsync()) {
     const m = c.modes.find((x) => x.name.toLowerCase() === mode.toLowerCase());
@@ -207,6 +210,33 @@ export async function applyMode(node: SceneNode, mode: string, warnings: string[
     }
   }
   if (!applied) warnings.push(`No variable collection has a "${mode}" mode.`);
+  restoreOpacities(keep);
+}
+
+type Painted = SceneNode & MinimalFillsMixin & MinimalStrokesMixin;
+type Kept = { node: Painted; field: "fills" | "strokes"; opacities: number[] };
+
+/** Fills and strokes in the subtree that are bound to a variable and not fully opaque. */
+function boundOpacities(root: SceneNode): Kept[] {
+  const kept: Kept[] = [];
+  const nodes = [root, ...("findAll" in root ? (root as FrameNode).findAll(() => true) : [])];
+  for (const node of nodes) {
+    for (const field of ["fills", "strokes"] as const) {
+      const paints = (node as Partial<Painted>)[field];
+      if (!Array.isArray(paints)) continue;
+      if (paints.some((p: Paint) => p.type === "SOLID" && p.boundVariables?.color && (p.opacity ?? 1) < 1)) {
+        kept.push({ node: node as Painted, field, opacities: paints.map((p: Paint) => p.opacity ?? 1) });
+      }
+    }
+  }
+  return kept;
+}
+
+function restoreOpacities(kept: Kept[]) {
+  for (const { node, field, opacities } of kept) {
+    const now = node[field];
+    if (Array.isArray(now) && now.length === opacities.length) node[field] = now.map((p, i) => ({ ...p, opacity: opacities[i] }));
+  }
 }
 
 /** Switch to a page by name, creating it when missing. */

@@ -16,7 +16,7 @@ export const Color = z
     message: "Expected #RGB/#RRGGBB/#RRGGBBAA or $<token name>",
   })
   .describe(
-    "Hex color (#RGB, #RRGGBB, #RRGGBBAA) or a token reference '$<name>' naming a color variable or color style from get_design_context, e.g. '$color/brand/primary'",
+    "Hex color (#RGB, #RRGGBB, #RRGGBBAA) or a token reference '$<name>' naming a color variable or color style from get_design_context, e.g. '$color/brand/primary'; '$primary/10' is the variable at 10% opacity",
   );
 
 export const Size = z

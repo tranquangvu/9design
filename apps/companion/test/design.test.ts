@@ -199,6 +199,38 @@ describe("design system: binding converted layers to tokens", () => {
     expect(nodes.find((n) => n.name === "Btn")).toMatchObject({ fill: "$primary" });
     expect(nodes.find((n) => n.type === "text")).toMatchObject({ color: "$primary-foreground", textStyle: "Label" });
   });
+
+  it("binds text to the token its text-* class names, even when another token has the same color", () => {
+    // In light mode primary and secondary-foreground share #171717; in dark mode they differ.
+    const tokens = { background: "#FFFFFF", foreground: "#0A0A0A", primary: "#171717", "secondary-foreground": "#171717" };
+    const run = (c?: string) => ({ ...text("rgb(23, 23, 23)"), runs: [{ text: "Save", s: { color: "rgb(23, 23, 23)", "font-family": "Inter", "font-size": "14px", "font-weight": "500" }, ...(c ? { c } : {}) }] });
+    const body = el(S({ "background-color": "rgb(255, 255, 255)" }), {}, [
+      el(S({}), { "data-name": "Named" }, [run("text-xs text-muted-foreground text-primary")], 0),
+      el(S({}), { "data-name": "Guessed" }, [run()], 50),
+    ]);
+    body.h = 100;
+    const { nodes } = convert(body, { width: 200, tokens });
+    const color = (parent: string) => (nodes.find((n) => n.type === "text" && n.parent === nodes.find((p) => p.name === parent)?.id) as any)?.color;
+    expect(color("Named")).toBe("$primary");
+    expect(color("Guessed")).toBe("$secondary-foreground");
+  });
+
+  it("keeps opacity modifiers on the token (bg-primary/10 → $primary/10), not as hex", () => {
+    const tokens = { background: "#FFFFFF", primary: "#171717", secondary: "#F5F5F5", border: "#FFFFFF1A" };
+    const body = el(S({ "background-color": "rgb(255, 255, 255)" }), {}, [
+      el(S({ "background-color": "rgba(23, 23, 23, 0.1)" }), { class: "bg-primary/10", "data-name": "Tint" }, [], 0),
+      el(S({ "background-color": "rgba(245, 245, 245, 0.5)" }), { class: "bg-secondary/50", "data-name": "Half" }, [], 20),
+      // A token that itself has alpha matches exactly, without a modifier.
+      el(S({ "background-color": "rgba(255, 255, 255, 0.1)" }), { "data-name": "Border" }, [], 40),
+      el(S({ "background-color": "rgba(0, 0, 0, 0)" }), { "data-name": "Clear" }, [], 60),
+    ]);
+    body.h = 100;
+    const { nodes } = convert(body, { width: 200, tokens });
+    expect(nodes.find((n) => n.name === "Tint")).toMatchObject({ fill: "$primary/10" });
+    expect(nodes.find((n) => n.name === "Half")).toMatchObject({ fill: "$secondary/50" });
+    expect(nodes.find((n) => n.name === "Border")).toMatchObject({ fill: "$border" });
+    expect(String((nodes.find((n) => n.name === "Clear") as any)?.fill ?? "")).not.toMatch(/^\$/);
+  });
 });
 
 const browser = await findBrowser();

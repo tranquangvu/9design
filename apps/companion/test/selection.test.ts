@@ -29,6 +29,12 @@ describe("selection → HTML (for editing in the format models write best)", () 
     expect(html).toContain('data-fill="$color/brand/500"');
   });
 
+  it("writes theme tokens with an opacity modifier back as the Tailwind class", () => {
+    const [tinted] = dslToHtml([{ id: "2:1", parent: null, name: "Badge", type: "frame", layout: "horizontal", width: "hug", height: "hug", fill: "$primary/10", stroke: { color: "$foreground/10", width: 1 }, strokeInLayout: true }]);
+    expect(tinted!.html).toContain("bg-primary/10");
+    expect(tinted!.html).toContain("border-foreground/10");
+  });
+
   it("turns kit component instances back into kit markup and marks what cannot be re-created", () => {
     expect(html).toContain('<button class="ds-btn ds-btn-outline ds-btn-sm w-fit" data-figma-id="1:5" data-name="Button">Compare</button>');
     expect(html).toContain('data-unsupported="VECTOR"');

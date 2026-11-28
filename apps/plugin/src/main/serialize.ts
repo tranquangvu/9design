@@ -166,7 +166,10 @@ async function tokenOf(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin
   const bound = (node.boundVariables as Record<string, VariableAlias[] | undefined> | undefined)?.[field]?.[0];
   if (bound) {
     const variable = await figma.variables.getVariableByIdAsync(bound.id);
-    if (variable) return `$${variable.name}`;
+    // A paint opacity under 1 is Tailwind's opacity modifier: "$primary/10".
+    const paint = (node[field] as Paint[] | PluginAPI["mixed"])?.[0 as never] as Paint | undefined;
+    const opacity = paint && paint.opacity !== undefined && paint.opacity < 0.995 ? `/${Math.round(paint.opacity * 100)}` : "";
+    if (variable) return `$${variable.name}${opacity}`;
   }
   return undefined;
 }

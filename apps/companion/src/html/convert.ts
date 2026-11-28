@@ -717,7 +717,7 @@ class Converter {
   }
 
   private emitText(item: TextItem, parent: Frame | null, place: Placement) {
-    const built = buildText(item.runs, (hex) => this.binder.bind(hex, "text"));
+    const built = buildText(item.runs, (hex, classes) => this.binder.bind(hex, "text", classes));
     const out = this.common(item, parent, place, built.text.slice(0, 40) || "Text");
     Object.assign(out, { type: "text", text: built.text }, built.style);
     const h = item.holder;
@@ -836,8 +836,8 @@ class Converter {
         markComponent(out, el);
         this.push(out);
         if (check || !f.text) return;
-        const runs: RawRun[] = [{ text: f.text, s: { ...el.s, color: f.color, "white-space": multiline ? "pre-wrap" : "nowrap" } }];
-        const built = buildText(runs, (hex) => this.binder.bind(hex, "text"));
+        const runs: RawRun[] = [{ text: f.text, s: { ...el.s, color: f.color, "white-space": multiline ? "pre-wrap" : "nowrap" }, ...(el.a.class ? { c: el.a.class } : {}) }];
+        const built = buildText(runs, (hex, classes) => this.binder.bind(hex, "text", classes));
         const text: Out = { id: this.newId({ ...item, el: undefined }), parent: out.id, name: built.text.slice(0, 40), type: "text", text: built.text, ...built.style };
         text.width = multiline && place.width !== "hug" ? "fill" : "hug";
         if (el.a["data-component"]) text.property = "Text";
@@ -872,16 +872,24 @@ class Binder {
   }
 
   bind(hex: string, use: "fill" | "text" | "stroke", classes?: string): string {
-    const names = this.byHex.get(hex.toUpperCase());
+    const key = hex.toUpperCase();
+    let names = this.byHex.get(key);
+    // An opacity modifier (bg-primary/10) keeps the token's color at a lower alpha: "$primary/10" binds the
+    // variable with that paint opacity. Fully transparent colors stay plain (nothing to bind).
+    let alpha = "";
+    if (!names && key.length === 9 && !key.endsWith("00")) {
+      names = this.byHex.get(key.slice(0, 7)) ?? this.byHex.get(`${key.slice(0, 7)}FF`);
+      alpha = `/${Math.round((parseInt(key.slice(7), 16) / 255) * 100)}`;
+    }
     if (!names) return hex;
     // A class naming the token wins (bg-card, border-input, or a kit class); later classes override earlier ones.
     let fromClass: string | undefined;
     const prefix = use === "fill" ? "bg-" : use === "stroke" ? "border-" : "text-";
     for (const c of (classes ?? "").split(/\s+/)) {
-      const named = c.startsWith(prefix) ? c.slice(prefix.length) : use === "fill" ? this.classTokens[c] : undefined;
+      const named = c.startsWith(prefix) ? c.slice(prefix.length).replace(/\/\d+$/, "") : use === "fill" ? this.classTokens[c] : undefined;
       if (named && names.includes(named)) fromClass = named;
     }
-    return `$${fromClass ?? ORDER[use].find((t) => names.includes(t)) ?? names[0]}`;
+    return `$${fromClass ?? ORDER[use].find((t) => names.includes(t)) ?? names[0]}${alpha}`;
   }
 }
 
@@ -1087,7 +1095,7 @@ interface TextStyle {
   letterSpacing?: number;
 }
 
-function runStyle(s: RawStyle, bind: (hex: string) => string = (h) => h): TextStyle {
+function runStyle(s: RawStyle, bind: (hex: string, classes?: string) => string = (h) => h, classes?: string): TextStyle {
   const clipText = s["background-clip"] === "text" || s["-webkit-background-clip"] === "text";
   let color: string | Gradient | undefined;
   if (clipText) {
@@ -1097,7 +1105,7 @@ function runStyle(s: RawStyle, bind: (hex: string) => string = (h) => h): TextSt
   if (!color) {
     const fill = s["-webkit-text-fill-color"];
     const parsed = parseColor(fill && fill !== s.color && colorHex(fill) ? fill : s.color ?? "#000");
-    color = bind(parsed ? toHex(parsed) : "#000000");
+    color = bind(parsed ? toHex(parsed) : "#000000", classes);
   }
   const style: TextStyle = {
     fontFamily: primaryFamily(s["font-family"]),
@@ -1117,11 +1125,11 @@ function runStyle(s: RawStyle, bind: (hex: string) => string = (h) => h): TextSt
 const sameStyle = (a: TextStyle, b: TextStyle) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Runs → text with CSS whitespace collapsing, the dominant style, and spans for the rest. */
-export function buildText(runs: RawRun[], bind?: (hex: string) => string): { text: string; style: Out; spans: Out[] } {
+export function buildText(runs: RawRun[], bind?: (hex: string, classes?: string) => string): { text: string; style: Out; spans: Out[] } {
   const styles: TextStyle[] = [];
   const chars: { ch: string; st: number; pre: boolean }[] = [];
   for (const run of runs) {
-    const style = runStyle(run.s, bind);
+    const style = runStyle(run.s, bind, run.c);
     let st = styles.findIndex((s) => sameStyle(s, style));
     if (st < 0) st = styles.push(style) - 1;
     const ws = run.s["white-space"] ?? "normal";
