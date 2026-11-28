@@ -37,6 +37,8 @@ export interface Config {
   figmaToken?: string;
   /** Fallback storage for photo service keys (no keychain). */
   photoKeys?: Partial<Record<PhotoProvider, string>>;
+  /** Keep the reference library fresh in the background (a weekly walk of the reference sites' listing pages). Default on. */
+  referenceSync?: boolean;
   /** Legacy (v0.4), migrated to defaultModel on load. */
   engine?: "api" | "claude-code";
   claudeCodeModel?: string;

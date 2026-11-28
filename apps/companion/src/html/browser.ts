@@ -9,7 +9,7 @@ import {
   install,
   resolveBuildId,
 } from "@puppeteer/browsers";
-import puppeteer, { type Browser, type HTTPRequest, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type BrowserContext, type HTTPRequest, type Page } from "puppeteer-core";
 import { fetchImage } from "../assets";
 import { HOME } from "../config";
 import { primaryFamily, SYSTEM_FONTS } from "./css";
@@ -121,6 +121,35 @@ class BrowserPool {
         page,
         release: async () => {
           await page.close().catch(() => {});
+          if (--this.open === 0) this.idle = setTimeout(() => void this.close(), IDLE_MS).unref();
+        },
+      };
+    } catch (err) {
+      this.open--;
+      this.browser = undefined;
+      throw err;
+    }
+  }
+
+  /**
+   * An isolated (incognito) context for pages that are not ours (the reference browser): no cookies,
+   * cache or storage shared with render pages, nothing kept once it closes, and every connection
+   * through the given proxy.
+   */
+  async context(proxyServer: string): Promise<{ context: BrowserContext; release: () => Promise<void> }> {
+    clearTimeout(this.idle);
+    this.open++;
+    try {
+      const browser = await (this.browser ??= this.launch());
+      // "<-loopback>": Chrome skips the proxy for localhost unless told otherwise, and the proxy is what keeps pages off it.
+      const context = await browser.createBrowserContext({ proxyServer, proxyBypassList: ["<-loopback>"] });
+      let released = false;
+      return {
+        context,
+        release: async () => {
+          if (released) return;
+          released = true;
+          await context.close().catch(() => {});
           if (--this.open === 0) this.idle = setTimeout(() => void this.close(), IDLE_MS).unref();
         },
       };

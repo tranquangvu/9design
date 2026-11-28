@@ -35,6 +35,11 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `save_brief` | `text` | Writes `PROJECT.md`. Replies `workspace` |
 | `save_instructions` | `text` | Writes `~/.9design/INSTRUCTIONS.md`. Replies `workspace` |
 | `delete_memory` | `scope` (`user` \| `project`), `index` | Replies `workspace` |
+| `add_reference` | `url`, `note?` | Saves a design reference link (https, a public website; all projects). Replies `notice` and `workspace`, or `error` when the link is refused |
+| `remove_reference` | `index` | Replies `workspace` |
+| `clear_reference_cache` | — | Forgets the cached reference pages. Replies `notice` and `workspace` |
+| `set_reference_sync` | `enabled` | Weekly background refresh of the reference library on or off. Replies `workspace` |
+| `sync_references` | — | Refresh the reference library now, in the background. Replies `workspace` at once (`library.running`), then `notice` and `workspace` when it is done |
 | `focus` | `context` | Sent on connect and whenever selection or page changes. Routes MCP tool calls to this file |
 | `set_default_model` | `model: {provider, model}` | Saved in `config.json`. Replies `providers` |
 | `refresh_providers` | — | Re-checks CLIs (install, sign-in) and reloads model lists. Replies `providers` |
@@ -55,7 +60,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `text_delta` | `text` (streamed assistant text) |
 | `tool_call` | `callId`, `name`, `input` (validated), `assets?` (downloaded icons/images), `source` (`agent` \| `mcp`) |
 | `turn_end` | `stopReason`, `usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`, `model?` |
-| `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths }` |
+| `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths, references: { builtin: [{host, about}], links: [{url, note?}], cached, library: {enabled, running, syncedAt, pages, items, newItems} } }` |
 | `notice` | `text`: user-visible notification (memory saved, brief written). One line: a toast; several lines (a report such as `/selftest`): kept in the chat |
 | `draft_preview` | `image` (JPEG base64) or `null`, `width`, `height`: a picture of the `render_html` HTML the model is still writing (Claude Code and the Claude API); `null` when the call is complete. Plugins that do not know it ignore it |
 | `error` | `message` |

@@ -208,6 +208,7 @@ describe("agent turn", () => {
       "view_attachment",
       "read_attachment",
       "brand_from_url",
+      "browse_reference",
       "set_design_system",
       "load_skill",
       "read_skill_file",
@@ -911,6 +912,46 @@ describe("commands and workspace", () => {
     p.close();
   });
 
+  it("keeps the user's reference links: the panel list, the system prompt, and what browse_reference may open", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-refs");
+    p.send({ type: "get_workspace" });
+    const first = (await p.next("workspace")).workspace.references;
+    expect(first.links).toEqual([]);
+    expect(first.builtin.map((b) => b.host)).toEqual(["shadcnspace.com", "shadcnblocks.com", "motionsites.ai"]);
+
+    p.send({ type: "add_reference", url: "http://192.168.0.1/admin" });
+    expect((await p.next("error")).message).toMatch(/cannot be a reference/);
+    p.send({ type: "add_reference", url: "mobbin.com/browse/ios/apps", note: "app screens" });
+    expect((await p.next("notice")).text).toBe("Reference added: mobbin.com");
+    expect((await p.next("workspace")).workspace.references.links).toEqual([{ url: "https://mobbin.com/browse/ios/apps", note: "app screens" }]);
+
+    // The model learns about the saved link, and a site the user links in the chat opens too.
+    // The refusal (no browser is started for it) lists what is allowed.
+    api.script({ blocks: [{ type: "tool_use", name: "browse_reference", input: { action: "open", url: "https://elsewhere.example/" } }] }, { blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("Make the pricing page feel like https://linear.app/pricing");
+    await p.next("turn_end");
+    expect(api.requests.at(-1)!.system[1].text).toContain("# Reference sites (added by the user)\n");
+    expect(api.requests.at(-1)!.system[1].text).toContain("- https://mobbin.com/browse/ios/apps (app screens)");
+    const refused = api.requests.at(-1)!.messages.at(-1).content[0];
+    expect(refused.is_error).toBe(true);
+    expect(refused.content).toMatch(/elsewhere\.example is not a reference site \(allowed: shadcnspace\.com, shadcnblocks\.com, motionsites\.ai, mobbin\.com, linear\.app;/);
+
+    p.send({ type: "remove_reference", index: 0 });
+    expect((await p.next("workspace")).workspace.references.links).toEqual([]);
+    p.send({ type: "clear_reference_cache" });
+    expect((await p.next("notice")).text).toMatch(/cached reference page|No reference pages were cached/);
+    const refs = (await p.next("workspace")).workspace.references;
+    expect(refs.cached).toBe(0);
+    // The library: nothing collected in tests (the background sync is off), weekly refresh on by default.
+    expect(refs.library).toEqual({ enabled: true, running: false, syncedAt: null, pages: 0, items: 0, newItems: 0 });
+    p.send({ type: "set_reference_sync", enabled: false });
+    expect((await p.next("workspace")).workspace.references.library.enabled).toBe(false);
+    p.send({ type: "set_reference_sync", enabled: true });
+    await p.next("workspace");
+    p.close();
+  });
+
   it("/init exposes write_project_brief and saves PROJECT.md", async () => {
     const p = new FakePlugin("null", () => ({ pages: [] }));
     await p.pair("proj-init");
@@ -996,7 +1037,7 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     const client = await mcpClient();
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names).toEqual(
-      expect.arrayContaining(["render", "render_html", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief"]),
+      expect.arrayContaining(["render", "render_html", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief", "browse_reference"]),
     );
     expect(names).not.toContain("apply_design_system");
     expect(client.getInstructions()).toContain("get_project_context");

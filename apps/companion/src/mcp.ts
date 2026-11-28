@@ -192,6 +192,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           replyComment: (id, message) => c.replyCommentFromTool(id, message),
           ...(c.usabilityContext() ? { usability: c.usabilityContext()! } : {}),
           setDesignSystem: (system) => c.setDesignSystemFromTool(system),
+          referenceHosts: () => c.referenceHosts(),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
       }),
@@ -222,7 +223,7 @@ function toResult(result: unknown): CallToolResult {
     return {
       content: [
         { type: "image", data: shot.base64, mimeType: shot.mediaType },
-        { type: "text", text: `Screenshot ${shot.width}x${shot.height}px` },
+        { type: "text", text: shot.text ?? `Screenshot ${shot.width}x${shot.height}px` },
       ],
     };
   }

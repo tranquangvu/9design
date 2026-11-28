@@ -16,6 +16,8 @@ Settle these five, in this order. Keep them as two or three lines of notes and n
 4. **Type.** The families and the two ends of the scale (how big the biggest text is, how small the smallest).
 5. **Color and surface.** The dominant surface, the accent, and where the page flips to the opposite (a dark band on a light page, a color block).
 
+The first version of a design comes from these decisions and your own imagination: do not look at other sites before drawing it. References are a second step, for a design that a review or the user found weak (`design-references` skill).
+
 What is yours to decide:
 - **No design system in the project:** all five.
 - **A design system is set** (the "Design system" section of your instructions): its colors, fonts, radius and components are fixed. Use only its tokens and kit classes. The direction then lives in everything the system leaves open: composition, scale contrast, density, section rhythm, which surface each section sits on (`bg-background`, `bg-muted`, `bg-primary text-primary-foreground`, `bg-foreground text-background`), imagery and the signature. Two pages in the same system can still look nothing alike.

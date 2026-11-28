@@ -18,6 +18,7 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 - **Every screen, every size, every state.** `/responsive` rebuilds selected screens for phone, tablet and desktop (not scaled copies). `/states` adds the states a screen really has: empty, loading, error, success, long content and permissions. `/dark` checks dark mode. `/explore` puts 3 genuinely different directions side by side.
 - **A real component library.** 20 shadcn-style component sets with variants. Buttons, tabs, chips, nav, menu and pagination items have hover and pressed states wired as interactive components. `/audit` binds stray values to tokens and finds drift.
 - **From reference to handoff.**
+  - A second opinion when a design falls short: the first version is always the agent's own idea. When the reviewer finds the structure weak, or you say it is not good enough (or ask for references), the agent opens galleries of shadcn/ui blocks, pages and templates (and animated sites for motion) in a headless browser, compares the weak blocks with them, and rebuilds each as the better of its own idea, the reference or a combination. The reply lists what it chose and which references it used. Add your own galleries or pages under Project → Reference sites, or paste a link in the chat ("like https://…"). A catalog of those galleries is kept on your computer and refreshed weekly in the background (listing pages only, robots.txt honored; switch it off under Project → Reference sites), so the agent finds a design by title without a browser, and pages it has seen are cached for two weeks. It only looks; it never signs in or copies their content.
   - Start from a screenshot (paste it in the chat), a brand's website (`/brand https://…`) or discovery (`/discovery`: brief, personas, sitemap and flow diagrams).
   - Sketch in `/wireframe` first if you like.
   - Finish with `/handoff`: Dev Mode annotations, React/HTML export with your theme, a spec page and a version checkpoint.
@@ -163,7 +164,7 @@ Files the agent reads (all optional, plain Markdown, editable by hand or from th
 - `~/.9design/skills/<name>/SKILL.md`: your own skills.
 - `~/.9design/projects/<id>/PROJECT.md`, `MEMORY.md`, `skills/`: the same, for one Figma file.
 
-Environment overrides: `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, `NINEDESIGN_KEYCHAIN=off` (always use the config file), `NINEDESIGN_CHROME_BIN` (browser for `render_html`) and `NINEDESIGN_HTML_FONTS=off` (skip Google Fonts while measuring).
+Environment overrides: `NINEDESIGN_REFERENCE_SYNC=off` (no background sync of the reference library), `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, `NINEDESIGN_KEYCHAIN=off` (always use the config file), `NINEDESIGN_CHROME_BIN` (browser for `render_html`) and `NINEDESIGN_HTML_FONTS=off` (skip Google Fonts while measuring).
 
 ## Scripts
 

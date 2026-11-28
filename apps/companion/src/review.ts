@@ -106,15 +106,40 @@ ${rubric}
 </skill>`;
 }
 
-/** The designer's prompt for one fix round. */
-export function fixPrompt(review: Review): string {
+/** Criteria a reference can teach: how a block is built. Spacing, color or copy are fixed from the issue itself. */
+const STRUCTURAL = new Set(["hierarchy", "layout"]);
+const WEAK_SCORE = 2;
+const WEAK_TOTAL = 0.6;
+
+/**
+ * Whether the review calls the design weak in its structure, not just its details: the point
+ * where the designer stops patching its own idea and looks at references. Returns the numbers
+ * (as listed in the fix prompt) of the issues about structure, or null when the design holds up.
+ */
+export function structuralWeakness(review: Review): number[] | null {
+  const open = openIssues(review);
+  const numbers = open.flatMap((i, k) => (i.criterion && STRUCTURAL.has(i.criterion) && (i.severity === "P0" || i.severity === "P1") ? [k + 1] : []));
+  const lowScore = [...STRUCTURAL].some((c) => typeof review.scores?.[c] === "number" && (review.scores[c] as number) <= WEAK_SCORE);
+  const lowTotal = !!review.maxScore && (review.score ?? 0) / review.maxScore < WEAK_TOTAL;
+  return review.disposition === "rebuild" || numbers.length || lowScore || lowTotal ? numbers : null;
+}
+
+/**
+ * The designer's prompt for one fix round. `references`: the design-references skill is on, so a
+ * design the review finds weak in structure is compared with real examples before it is rebuilt.
+ */
+export function fixPrompt(review: Review, opts: { references?: boolean } = {}): string {
   const open = openIssues(review);
   const blocking = open.filter((i) => BLOCKING.has(i.severity));
+  const weak = opts.references ? structuralWeakness(review) : null;
+  const lookUp = weak
+    ? `\nThe review finds the structure of this design weak, so do not patch it from the same idea alone. For ${weak.length ? `the blocks behind issue${weak.length > 1 ? "s" : ""} ${weak.join(", ")}` : "the weakest blocks"}, load the design-references skill, look at how good sites solved the same block (browse_reference), compare that with what you drew, and rebuild each one as whichever is better: your version improved, the reference's structure, or the two combined. Blocks the review did not fault stay as they are.`
+    : "";
   return `A design review of ${review.names.map((n) => `"${n}"`).join(", ")} (round ${review.round}, score ${review.score}/${review.maxScore}, ${review.disposition}) found these issues:
 ${open.map((i, k) => issueLine(i, k + 1)).join("\n")}
 
 ${review.disposition === "rebuild" ? "The reviewer says the structure does not work: rebuild the named sections (render_html with replaceId), keeping what works." : `Fix ${blocking.length ? "every P0-P2 issue, and P3 ones when they are cheap" : "the P3 issues that are cheap to fix"}.`}
-Use update for small changes (text, sizes, colors, spacing, fill/hug) and render_html with replaceId = the section's or layer's id for layout changes (keep its content and design language). Do not redesign what works. Keep: ${review.keep ?? "the overall direction"}.
+Use update for small changes (text, sizes, colors, spacing, fill/hug) and render_html with replaceId = the section's or layer's id for layout changes (keep its content and design language). Do not redesign what works. Keep: ${review.keep ?? "the overall direction"}.${lookUp}
 Check the result with one screenshot, then reply with one short sentence.`;
 }
 

@@ -21,6 +21,8 @@ export default defineConfig({
       // No team kit sync (kit_read/kit_write calls) in tests.
       NINEDESIGN_KIT: "off",
       NINEDESIGN_UPDATE_CHECK: "off",
+      // No background walk of the reference sites.
+      NINEDESIGN_REFERENCE_SYNC: "off",
     },
     testTimeout: 20_000,
   },

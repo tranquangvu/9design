@@ -7,6 +7,9 @@
 ```
 ~/.9design/                         mode 0700
 ├── config.json                     mode 0600: token, model, effort, port (+ apiKey only without a keychain)
+├── references.json                 the user's design reference links: { "links": [{ "url", "note?" }] }
+├── reference-library.json          catalog of the reference sites (designs by title and address), refreshed weekly in the background
+├── reference-cache/<hash>.json     reference pages the agent has seen (screenshot, text, outline): kept two weeks, 1200 at most
 ├── INSTRUCTIONS.md                 your preferences for every project   (≈ ~/.claude/CLAUDE.md)
 ├── MEMORY.md                       what the agent remembered about you
 ├── skills/<name>/SKILL.md          your skills, available in every project

@@ -104,7 +104,7 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
     const result = local
       ? await (local.run as (input: unknown, c: LocalToolContext) => Promise<unknown>)(parsed.data, { ...ctx.local, signal: ctx.signal })
       : await ctx.callTool(name as ToolName, parsed.data);
-    if (isScreenshot(result)) return { ok: true, text: `Screenshot ${result.width}x${result.height}px`, image: result };
+    if (isScreenshot(result)) return { ok: true, text: result.text ?? `Screenshot ${result.width}x${result.height}px`, image: result };
     return { ok: true, text: typeof result === "string" ? result : JSON.stringify(result) };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

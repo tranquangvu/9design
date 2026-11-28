@@ -675,4 +675,6 @@ export interface ScreenshotResult {
   base64: string;
   width: number;
   height: number;
+  /** Text that goes to the model with the image (companion tools that return a picture and a description). */
+  text?: string;
 }

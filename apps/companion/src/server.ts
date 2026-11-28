@@ -72,6 +72,9 @@ import {
 } from "./sessions";
 import { handleMcpRequest, PluginHub } from "./mcp";
 import { installSkills, removeSkill } from "./skillInstall";
+import { addReferenceLink, cleanHosts, closeReferences, linkHosts, loadReferenceLinks, promptHosts, REFERENCE_SITES, removeReferenceLink } from "./reference";
+import { clearReferenceCache, referenceCacheCount } from "./referenceCache";
+import { libraryStatus, startReferenceSync, syncReferences } from "./referenceLibrary";
 import { loadSkills, setSkillEnabled, skillBriefing } from "./skills";
 import { toolSpecs } from "./tools";
 
@@ -122,6 +125,9 @@ export function startServer(config: Config): Server {
   // this process owns the port: another live companion sharing the data dir keeps its files.
   http.once("listening", () => void rm(join(HOME, "run"), { recursive: true, force: true }).catch(() => undefined));
   http.listen(config.port, "127.0.0.1");
+  // The companion runs in the background (login item): this is where the reference library is kept fresh.
+  const stopSync = startReferenceSync({ enabled: () => config.referenceSync !== false, links: loadReferenceLinks, log });
+  http.once("close", stopSync);
   return http;
 }
 
@@ -273,6 +279,7 @@ export class Connection {
       this.turn?.abort();
       this.rejectPending("The Figma plugin disconnected");
       this.hub.remove(this);
+      if (this.projectId) void closeReferences(this.projectId).catch(() => {});
     });
   }
 
@@ -434,6 +441,34 @@ export class Connection {
       case "delete_memory":
         await deleteMemory(checkScope(msg.scope), this.projectId, msg.index);
         return this.sendWorkspace();
+      case "add_reference":
+        try {
+          const link = await addReferenceLink(String(msg.url ?? ""), typeof msg.note === "string" ? msg.note : undefined);
+          this.send({ type: "notice", text: `Reference added: ${new URL(link.url).hostname}` });
+        } catch (err) {
+          return this.send({ type: "error", message: errorMessage(err) });
+        }
+        return this.sendWorkspace();
+      case "remove_reference":
+        await removeReferenceLink(Number(msg.index));
+        return this.sendWorkspace();
+      case "set_reference_sync":
+        this.config.referenceSync = msg.enabled === true;
+        await saveConfig(this.config);
+        return this.sendWorkspace();
+      case "sync_references": {
+        // Not awaited: a sync takes minutes. The panel gets the status now and again when it is done.
+        void syncReferences({ links: await loadReferenceLinks(), log })
+          .then((status) => this.send({ type: "notice", text: `Reference library updated: ${status.items} designs${status.newItems ? `, ${status.newItems} new` : ""}.` }))
+          .catch((err) => this.send({ type: "error", message: `Reference sync failed: ${errorMessage(err)}` }))
+          .finally(() => void this.sendWorkspace().catch(() => {}));
+        return this.sendWorkspace();
+      }
+      case "clear_reference_cache": {
+        const count = await clearReferenceCache();
+        this.send({ type: "notice", text: count ? `Cleared ${count} cached reference page${count === 1 ? "" : "s"}.` : "No reference pages were cached." });
+        return this.sendWorkspace();
+      }
       case "set_design_system":
         return this.setDesignSystem(msg.system, msg.apply === true);
       case "install_skill":
@@ -640,6 +675,8 @@ export class Connection {
       return endWith("busy");
     }
     const trimmed = text.trim();
+    // Only what the user typed counts: attached files and canvas content never open a site.
+    this.linkedHosts = [...new Set([...this.linkedHosts, ...promptHosts(trimmed)])].slice(-20);
     if (!trimmed.startsWith("/")) {
       const attached = this.attachments.length && this.attachmentsFresh ? `\n\n<attachments>The user attached ${this.attachments.length} image(s) to this message (${this.attachments.map((a, i) => `${i + 1}: ${a.width}×${a.height}`).join(", ")}). Look at them with view_attachment before designing; use them as the reference the user means (recreate, take inspiration from, or follow the sketch, as they ask).</attachments>` : "";
       this.attachmentsFresh = false;
@@ -1474,7 +1511,9 @@ export class Connection {
         }
         review.status = "fixing";
         this.sendReview();
-        const fix = await this.modelTurn(sessionId, `Fixing review issues · round ${review.round}`, fixPrompt(review), this.context, DEFAULT_LOCAL_TOOLS, model, false);
+        // References come in only here (or when the user asks): the first version is the model's own idea.
+        const references = (await loadSkills(this.projectId)).some((s) => s.name === "design-references");
+        const fix = await this.modelTurn(sessionId, `Fixing review issues · round ${review.round}`, fixPrompt(review, { references }), this.context, DEFAULT_LOCAL_TOOLS, model, false);
         this.send(fix);
         if (this.reviewStop || ["aborted", "error", "busy"].includes(fix.stopReason)) {
           review.status = "stopped";
@@ -1500,6 +1539,14 @@ export class Connection {
     this.renderedRoots = this.renderedRoots.map((id) => (id === oldId ? newId : id));
   }
 
+  /** Sites the user linked in their own messages while this plugin was open: naming one lets the model look at it. */
+  private linkedHosts: string[] = [];
+
+  /** Hosts the model may browse besides the built-in reference sites: the user's saved links and the ones they linked in chat. */
+  async referenceHosts(): Promise<readonly string[]> {
+    return cleanHosts([...linkHosts(await loadReferenceLinks()), ...this.linkedHosts]);
+  }
+
   private localContext(): LocalToolContext {
     return {
       flow: this.flowHooks(true),
@@ -1512,6 +1559,7 @@ export class Connection {
       replyComment: (id, message) => this.replyComment(id, message),
       ...(this.usabilityHooks ? { usability: this.usabilityHooks } : {}),
       setDesignSystem: (system) => this.setDesignSystemFromTool(system),
+      referenceHosts: () => this.referenceHosts(),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
@@ -1778,6 +1826,7 @@ export class Connection {
       fastModel: this.config.fastModel ?? null,
       figma: { token: !!(await resolveFigmaToken(this.config)), fileKey: await projectFileKey(this.projectId) },
       photos: await this.photoStatus(),
+      references: { builtin: REFERENCE_SITES, links: await loadReferenceLinks(), cached: await referenceCacheCount(), library: { enabled: this.config.referenceSync !== false, ...(await libraryStatus()) } },
     };
     this.send({ type: "workspace", workspace });
     this.schedulePushKit();

@@ -102,6 +102,25 @@ export interface SkillSummary {
   origin?: { url: string; repo?: string; installedAt?: string };
 }
 
+/** A site or page the user lets the agent look at for design references. */
+export interface ReferenceLink {
+  url: string;
+  /** What it is good for, in the user's words ("mobile app screens"). */
+  note?: string;
+}
+
+/** The catalog of the reference sites kept on this computer and refreshed weekly in the background. */
+export interface ReferenceLibraryStatus {
+  /** Weekly background sync on. */
+  enabled: boolean;
+  running: boolean;
+  syncedAt: string | null;
+  pages: number;
+  items: number;
+  /** Designs the latest sync saw for the first time. */
+  newItems: number;
+}
+
 /** Everything the "Project" panel shows: the Claude Code-style per-project files. */
 export interface Workspace {
   projectId: string;
@@ -122,6 +141,8 @@ export interface Workspace {
   fastModel: ModelRef | null;
   /** Figma comments: whether a token is set (it stays in the companion) and this project's file key. */
   figma: { token: boolean; fileKey: string | null };
+  /** Where the agent may look for design references: the built-in sites and the user's own links (all projects). */
+  references: { builtin: { host: string; about: string }[]; links: ReferenceLink[]; /** Reference pages kept on disk so they open without a browser. */ cached: number; library: ReferenceLibraryStatus };
 }
 
 /** Stock photo services the companion searches for <img data-photo> (with the user's own key). */
@@ -254,6 +275,15 @@ export type ClientMessage =
   | { type: "save_brief"; text: string }
   | { type: "save_instructions"; text: string }
   | { type: "delete_memory"; scope: MemoryScope; index: number }
+  /** Add a site or page to the user's design references (https, public). Replies `workspace`, or `error` when the link is refused. */
+  | { type: "add_reference"; url: string; note?: string }
+  | { type: "remove_reference"; index: number }
+  /** Forget the cached reference pages. Replies `notice` and `workspace`. */
+  | { type: "clear_reference_cache" }
+  /** Turn the weekly background sync of the reference library on or off. Replies `workspace`. */
+  | { type: "set_reference_sync"; enabled: boolean }
+  /** Refresh the reference library now (runs in the background). Replies `workspace` at the start and at the end. */
+  | { type: "sync_references" }
   /** The user is working in this file (selection/page changed). Routes MCP tool calls here. */
   | { type: "focus"; context: PromptContext }
   /** Save the default model. Replies `providers`. */

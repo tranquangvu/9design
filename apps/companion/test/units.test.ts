@@ -67,7 +67,7 @@ describe("skills", () => {
 
   it("loads the built-in skills", async () => {
     const names = (await loadSkills("proj-skills")).map((s) => s.name);
-    expect(names).toEqual(expect.arrayContaining(["dashboard", "forms", "landing-page", "mobile-app", "visual-design"]));
+    expect(names).toEqual(expect.arrayContaining(["dashboard", "design-references", "forms", "landing-page", "mobile-app", "visual-design"]));
   });
 
   it("ships every reference file a built-in skill points to, and descriptions that fit the index", async () => {

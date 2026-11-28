@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySubmission, fixPrompt, newReview, reviewPrompt, type SubmitReviewInput } from "../src/review";
+import { applySubmission, fixPrompt, newReview, reviewPrompt, structuralWeakness, type SubmitReviewInput } from "../src/review";
 
 const target = { id: "1:2", name: "Home", width: 393, height: 852 };
 const scores = { hierarchy: 3, layout: 3, spacing: 3, typography: 3, color: 3, imagery: 3, consistency: 3, content: 3 };
@@ -30,5 +30,45 @@ describe("review prompt", () => {
     const review = newReview([target], 3);
     expect(reviewPrompt(review, [target], "a landing page", "rubric", { placeholderPhotos: true })).toMatch(/random placeholders/);
     expect(reviewPrompt(review, [target], "a landing page", "rubric")).not.toMatch(/placeholders/);
+  });
+});
+
+describe("references after a weak review", () => {
+  const reviewed = (over: Partial<SubmitReviewInput>) => {
+    const review = newReview([target], 3);
+    applySubmission(review, submission(over));
+    return review;
+  };
+
+  it("leaves a design that holds up to the designer's own fixes", () => {
+    // Details (spacing, a P2 on layout) are fixed from the issue; nothing to look up.
+    const review = reviewed({ issues: [issue("tight spacing"), { severity: "P2", criterion: "layout", problem: "cards uneven", fix: "equal heights" }] });
+    expect(structuralWeakness(review)).toBeNull();
+    expect(fixPrompt(review, { references: true })).not.toMatch(/design-references/);
+  });
+
+  it("sends the designer to references when the structure is weak, naming the issues", () => {
+    const review = reviewed({
+      issues: [issue("tight spacing"), { severity: "P1", criterion: "hierarchy", problem: "no focal point in the hero", fix: "make one thing lead" }],
+    });
+    expect(structuralWeakness(review)).toEqual([2]);
+    const prompt = fixPrompt(review, { references: true });
+    expect(prompt).toMatch(/blocks behind issue 2, load the design-references skill/);
+    expect(prompt).toMatch(/your version improved, the reference's structure, or the two combined/);
+  });
+
+  it("also does so for a low layout or hierarchy score, a low total, and a rebuild", () => {
+    expect(structuralWeakness(reviewed({ scores: { ...scores, layout: 2 } }))).toEqual([]);
+    expect(structuralWeakness(reviewed({ scores: { ...scores, spacing: 1 } }))).toBeNull();
+    expect(structuralWeakness(reviewed({ scores: { hierarchy: 3, layout: 3, spacing: 2, typography: 2, color: 2, imagery: 2, consistency: 2, content: 2 } }))).toEqual([]);
+    const rebuild = reviewed({ disposition: "rebuild" });
+    expect(structuralWeakness(rebuild)).toEqual([]);
+    expect(fixPrompt(rebuild, { references: true })).toMatch(/For the weakest blocks, load the design-references skill/);
+  });
+
+  it("never mentions references when the skill is off", () => {
+    const review = reviewed({ disposition: "rebuild" });
+    expect(fixPrompt(review)).not.toMatch(/design-references|browse_reference/);
+    expect(fixPrompt(review, { references: false })).not.toMatch(/design-references|browse_reference/);
   });
 });
