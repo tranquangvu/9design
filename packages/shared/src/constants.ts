@@ -17,4 +17,4 @@ export type Asset =
 export type AssetMap = Record<string, Asset>;
 export const iconAssetKey = (icon: string) => `icon:${icon}`;
 
-export { TAILWIND_SPACING, snapSpacing } from "./spacing";
+export { TAILWIND_SPACING, snapSpacing, spacingVariable } from "./spacing";

@@ -43,6 +43,12 @@ export const TAILWIND_SPACING: Record<string, number> = {
   "96": 384,
 };
 
+/**
+ * The Figma variable for a step. Figma refuses "." in variable names, so the fractional steps
+ * (p-0.5, gap-1.5, …) are spacing/0_5, spacing/1_5, …; their code syntax and description keep the class.
+ */
+export const spacingVariable = (step: string) => `spacing/${step.replace(".", "_")}`;
+
 const VALUES = [...new Set(Object.values(TAILWIND_SPACING))].sort((a, b) => a - b);
 
 /** Nearest value on the Tailwind scale (negative values snap symmetrically; beyond the scale they are rounded to 4px). */

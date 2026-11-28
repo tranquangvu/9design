@@ -56,7 +56,9 @@ describe("design system: choices and tokens", () => {
     expect([0, 1, 3, 5, 13, 18, 22, 30, 45, 70, 90, 500, -9].map(snapSpacing)).toEqual([0, 1, 2, 4, 12, 16, 20, 28, 44, 64, 96, 500, -8]);
     const payload = applyPayload(ds());
     expect(payload.numbers.find((n) => n.name === "spacing/4")).toMatchObject({ name: "spacing/4", value: 16 });
-    expect(payload.numbers.find((n) => n.name === "spacing/0.5")).toMatchObject({ name: "spacing/0.5", value: 2 });
+    // Figma refuses "." in variable names: fractional steps use "_", their code syntax keeps the class.
+    expect(payload.numbers.find((n) => n.name === "spacing/0_5")).toMatchObject({ value: 2, codeSyntax: "--spacing(0.5)", description: expect.stringContaining("p-0.5") });
+    expect(payload.numbers.every((n) => !n.name.includes("."))).toBe(true);
   });
 
   it("names every token like its Tailwind class, with the CSS variable as Dev Mode code syntax", () => {

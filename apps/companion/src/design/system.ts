@@ -11,6 +11,7 @@ import {
   TAILWIND_FONT_WEIGHT,
   TAILWIND_SHADOW,
   TAILWIND_SPACING,
+  spacingVariable,
   TAILWIND_TEXT,
   TAILWIND_TRACKING,
   snapSpacing,
@@ -219,7 +220,7 @@ export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
     numbers: [
       ...Object.entries(TAILWIND_SPACING)
         .filter(([, v]) => v > 0)
-        .map(([k, v]) => ({ name: `spacing/${k}`, value: v, codeSyntax: `--spacing(${k === "px" ? "1px" : k})`, description: `p-${k} · m-${k} · gap-${k} · ${v}px` })),
+        .map(([k, v]) => ({ name: spacingVariable(k), value: v, codeSyntax: `--spacing(${k === "px" ? "1px" : k})`, description: `p-${k} · m-${k} · gap-${k} · ${v}px` })),
       ...Object.entries(radius).map(([k, v]) => ({ name: `rounded/${k}`, value: v, codeSyntax: `var(--radius-${k})`, description: `rounded-${k} · ${v}px` })),
       ...Object.entries(TAILWIND_TEXT).map(([k, [size, lh]]) => ({
         name: `text/${k}`,
@@ -397,8 +398,8 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
     <div class="flex flex-col gap-2">${["0.5", "1", "1.5", "2", "3", "4", "5", "6", "8", "10", "12", "16", "20", "24"]
       .map(
         (k) => `
-      <div class="flex items-center gap-4" data-name="spacing/${k}">
-        <span class="w-56 shrink-0 text-xs text-muted-foreground font-mono">spacing/${k} · p-${k} · ${TAILWIND_SPACING[k]}px</span>
+      <div class="flex items-center gap-4" data-name="${spacingVariable(k)}">
+        <span class="w-56 shrink-0 text-xs text-muted-foreground font-mono">${spacingVariable(k)} · p-${k} · ${TAILWIND_SPACING[k]}px</span>
         <div class="h-4 rounded-sm bg-primary" style="width:${TAILWIND_SPACING[k]}px"></div>
       </div>`,
       )

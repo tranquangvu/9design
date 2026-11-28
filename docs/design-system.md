@@ -112,7 +112,7 @@ How they are made: `components.ts` writes the sheet as HTML with `data-component
 
 ## Spacing
 
-- Tailwind's spacing scale (`TAILWIND_SPACING` in `packages/shared/src/spacing.ts`: px, 0.5 = 2px … 96 = 384px) is written as `spacing/<step>` variables, scoped to gaps.
+- Tailwind's spacing scale (`TAILWIND_SPACING` in `packages/shared/src/spacing.ts`: px, 0.5 = 2px … 96 = 384px) is written as `spacing/<step>` variables, scoped to gaps. Figma refuses "." in variable names, so the fractional steps are `spacing/0_5`, `spacing/1_5`, `spacing/2_5`, `spacing/3_5` (`spacingVariable`); their code syntax (`--spacing(0.5)`) and description (`p-0.5`) keep the class.
 - Borders become inside strokes with `strokesIncludedInLayout`, so padding is exactly the CSS padding (no border added).
 - In a project with a design system:
   - `render_html` snaps gaps, padding and spacers to the scale;
