@@ -38,6 +38,8 @@ export interface ModelInfo {
   label: string;
   /** Short hint shown in the picker ("best quality", "fast", …). */
   note?: string;
+  /** Input tokens the model accepts, when the provider reports it. */
+  contextWindow?: number;
 }
 
 /** Local agent CLI as seen by the companion. Never includes account details. */

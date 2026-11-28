@@ -55,6 +55,13 @@ async function listen(cfg: Config): Promise<Server> {
 }
 
 /** A scripted plugin: records every message and answers tool calls with `onTool`. */
+/** A reply long enough to count as a compaction summary. */
+const SUMMARY = `**Goal**: a landing page for a note-taking app for students, desktop 1440. The user wants it "calm, not corporate".
+**Canvas**: Frame 12:40 Hero (done), Frame 12:88 Pricing (done, three plans).
+**Design decisions**: warm neutral palette, one serif for headings, 8px radius. A dark hero was tried and rejected.
+**Feedback**: none open.
+**Latest**: pricing was added and accepted.`;
+
 class FakePlugin {
   ws: WebSocket;
   received: ServerMessage[] = [];
@@ -952,6 +959,176 @@ describe("commands and workspace", () => {
     p.close();
   });
 
+  it("compacts a nearly full thread before a prompt: the model's own summary opens a new thread, in the same session", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-long");
+    api.script({ blocks: [{ type: "text", text: "Made a hero section." }] });
+    p.prompt("hero section");
+    const first = (await p.next("session")).session;
+    await p.next("turn_end");
+    api.script({ blocks: [{ type: "text", text: "Added pricing." }] });
+    p.prompt("add pricing", first.id);
+    await p.next("turn_end");
+    // Still one growing transcript: both prompts and the first reply.
+    expect(api.requests.at(-1)!.messages).toHaveLength(3);
+    const turnTools = api.requests.at(-1)!.tools.length;
+
+    // The mock reports 160 tokens of context per request.
+    process.env.NINEDESIGN_COMPACT_AT = "150";
+    try {
+      api.script({ blocks: [{ type: "text", text: SUMMARY }] }, { blocks: [{ type: "text", text: "Added a footer." }] });
+      p.prompt("add a footer", first.id);
+      expect((await p.next("notice")).text).toMatch(/Compacting the conversation: it is close to what .* can hold/);
+      expect((await p.next("session")).session.id).toBe(first.id);
+      const end = await p.next("turn_end");
+      // The summary request: the whole thread plus the request, same tools (cached prefix), a small reply budget.
+      const summary = api.requests.at(-2)!;
+      expect(summary.messages).toHaveLength(5);
+      expect(summary.messages.at(-1).content).toContain("<compaction>");
+      expect(summary.messages.at(-1).content).toContain("**Latest**");
+      expect(summary.tools).toHaveLength(turnTools);
+      expect(summary.max_tokens).toBe(16000);
+      // The prompt itself: a new thread that opens with the summary.
+      const messages = api.requests.at(-1)!.messages;
+      expect(messages).toHaveLength(1);
+      const sent = messages[0].content as string;
+      expect(sent).toContain("<conversation_summary>");
+      expect(sent).toContain("Frame 12:40 Hero");
+      expect(sent).not.toContain("<conversation_so_far>");
+      expect(sent).not.toContain("<continue>");
+      expect(sent).toContain("add a footer");
+      // Both requests are paid for.
+      expect(end.usage.inputTokens).toBe(200);
+    } finally {
+      delete process.env.NINEDESIGN_COMPACT_AT;
+    }
+    // The next prompt goes on in the new thread, without the summary again.
+    api.script({ blocks: [{ type: "text", text: "Made it blue." }] });
+    p.prompt("make it blue", first.id);
+    await p.next("turn_end");
+    const messages = api.requests.at(-1)!.messages;
+    expect(messages).toHaveLength(3);
+    expect(messages[2].content).not.toContain("<conversation_summary>");
+    // The chat keeps the whole conversation, and the summary is not part of it.
+    p.send({ type: "load_session", sessionId: first.id });
+    const items = (await p.next("history")).items;
+    expect(items.filter((i) => i.role === "user")).toHaveLength(4);
+    expect(JSON.stringify(items)).not.toContain("Frame 12:40 Hero");
+    p.close();
+  });
+
+  it("compaction without a usable summary starts the new thread from the chat's text", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-long-recap");
+    api.script({ blocks: [{ type: "text", text: "Made a hero section." }] });
+    p.prompt("hero section");
+    const first = (await p.next("session")).session;
+    await p.next("turn_end");
+    process.env.NINEDESIGN_COMPACT_AT = "150";
+    try {
+      api.script({ blocks: [{ type: "text", text: "ok" }] }, { blocks: [{ type: "text", text: "Added a footer." }] });
+      p.prompt("add a footer", first.id);
+      await p.next("turn_end");
+      const messages = api.requests.at(-1)!.messages;
+      expect(messages).toHaveLength(1);
+      expect(messages[0].content).toContain("<conversation_so_far>");
+      expect(messages[0].content).toContain("User: hero section");
+      expect(messages[0].content).not.toContain("<conversation_summary>");
+    } finally {
+      delete process.env.NINEDESIGN_COMPACT_AT;
+    }
+    p.close();
+  });
+
+  it("compacts between two steps of a turn and lets the model finish the request", async () => {
+    const tools: string[] = [];
+    const p = new FakePlugin("null", (name) => {
+      tools.push(name);
+      return { pages: [] };
+    });
+    await p.pair("proj-long-mid");
+    process.env.NINEDESIGN_COMPACT_AT = "150";
+    try {
+      api.script(
+        { blocks: [{ type: "tool_use", name: "get_page_overview", input: {} }] },
+        // A tool call in the summary request is refused, not run.
+        { blocks: [{ type: "tool_use", name: "get_page_overview", input: {} }] },
+        { blocks: [{ type: "text", text: SUMMARY }] },
+        { blocks: [{ type: "text", text: "The page is empty, so I drew the hero." }] },
+      );
+      p.prompt("look at the page and draw a hero");
+      expect((await p.next("notice")).text).toMatch(/Compacting the conversation/);
+      const end = await p.next("turn_end");
+      expect(end.stopReason).toBe("end_turn");
+      expect(tools).toEqual(["get_page_overview"]);
+      const [, refused, summary, resumed] = api.requests.slice(-4);
+      expect(refused!.messages.at(-1).content).toContain("**In progress**");
+      expect(JSON.stringify(summary!.messages.at(-1).content)).toContain("No tools now");
+      // The turn goes on in a new thread: summary, a note that the work is under way, the request again.
+      expect(resumed!.messages).toHaveLength(1);
+      const sent = resumed!.messages[0].content as string;
+      expect(sent.indexOf("<conversation_summary>")).toBeGreaterThanOrEqual(0);
+      expect(sent.indexOf("<continue>")).toBeGreaterThan(sent.indexOf("<conversation_summary>"));
+      expect(sent.indexOf("look at the page and draw a hero")).toBeGreaterThan(sent.indexOf("<continue>"));
+      expect(end.usage.inputTokens).toBe(400);
+    } finally {
+      delete process.env.NINEDESIGN_COMPACT_AT;
+    }
+    p.close();
+  });
+
+  it("a request the provider refuses as too long is retried on a new thread, from the chat's text", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-long-overflow");
+    api.script({ blocks: [{ type: "text", text: "Made a hero section." }] });
+    p.prompt("hero section");
+    const first = (await p.next("session")).session;
+    await p.next("turn_end");
+    api.script({ blocks: [], error: { status: 400, message: "prompt is too long: 210000 tokens > 200000 maximum" } }, { blocks: [{ type: "text", text: "Added a footer." }] });
+    p.prompt("add a footer", first.id);
+    expect((await p.next("notice")).text).toMatch(/no longer fits/);
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    const messages = api.requests.at(-1)!.messages;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].content).toContain("<conversation_so_far>");
+    expect(messages[0].content).toContain("Made a hero section.");
+    expect(messages[0].content).toContain("add a footer");
+
+    // A request that does not fit on a thread of its own is an error, not a loop.
+    const q = new FakePlugin();
+    await q.pair("proj-long-overflow-2");
+    const before = api.requests.length;
+    api.script({ blocks: [], error: { status: 400, message: "prompt is too long: 210000 tokens > 200000 maximum" } });
+    q.prompt("hero section");
+    expect((await q.next("error")).message).toMatch(/prompt is too long/);
+    await q.next("turn_end");
+    expect(api.requests.length).toBe(before + 1);
+    p.close();
+    q.close();
+  });
+
+  it("the limit follows the context window the provider reports for the model", async () => {
+    const p = new FakePlugin();
+    await p.pair("proj-long-window");
+    const model = { provider: "anthropic" as const, model: "claude-window-test" };
+    // Half of a 300-token window is 150; a request holds 160.
+    api.maxInputTokens = 300;
+    try {
+      api.script({ blocks: [{ type: "text", text: "Made a hero section." }] });
+      p.prompt("hero section", null, model);
+      const first = (await p.next("session")).session;
+      await p.next("turn_end");
+      api.script({ blocks: [{ type: "text", text: SUMMARY }] }, { blocks: [{ type: "text", text: "Added a footer." }] });
+      p.prompt("add a footer", first.id, model);
+      expect((await p.next("notice")).text).toMatch(/Compacting the conversation/);
+      await p.next("turn_end");
+      expect(api.requests.at(-1)!.messages[0].content).toContain("<conversation_summary>");
+    } finally {
+      delete api.maxInputTokens;
+    }
+    p.close();
+  });
+
   it("/init exposes write_project_brief and saves PROJECT.md", async () => {
     const p = new FakePlugin("null", () => ({ pages: [] }));
     await p.pair("proj-init");
@@ -1127,10 +1304,12 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     expect(await p.next("api_key_saved")).toMatchObject({ provider: "openai", storage: "file" });
     let providers = (await p.next("providers")).providers;
     expect(providers.find((x) => x.id === "openai")).toMatchObject({ ready: true, models: [{ id: "gpt-test-2" }, { id: "gpt-test-1" }] });
+    // Context windows, where the endpoint lists them (compaction follows them).
+    expect(providers.find((x) => x.id === "openai")!.models.map((m) => m.contextWindow)).toEqual([undefined, 131072]);
     p.send({ type: "set_api_key", provider: "gemini", key: "gemini-test-key" });
     await p.next("api_key_saved");
     providers = (await p.next("providers")).providers;
-    expect(providers.find((x) => x.id === "gemini")!.models.map((m) => m.id)).toEqual(["gemini-test-pro"]);
+    expect(providers.find((x) => x.id === "gemini")!.models).toMatchObject([{ id: "gemini-test-pro", contextWindow: 1048576 }]);
     p.send({ type: "set_api_key", provider: "compatible", key: "sk-openai-test", baseUrl: `${compatible.url}/` });
     await p.next("api_key_saved");
     providers = (await p.next("providers")).providers;
@@ -1203,6 +1382,42 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     const after = await p.next("providers");
     expect(after.providers.find((x) => x.id === "gemini")!.ready).toBe(false);
     expect(after.defaultModel?.provider).not.toBe("gemini");
+    p.close();
+  });
+
+  it("compacts between two steps on OpenAI and Gemini too", async () => {
+    const p = new FakePlugin("null", () => ({ pages: [] }));
+    await p.pair("proj-multi-compact");
+    p.send({ type: "set_api_key", provider: "gemini", key: "gemini-test-key" });
+    await p.next("api_key_saved");
+    // The mocks report 57 (OpenAI) and 34 (Gemini) tokens per request.
+    process.env.NINEDESIGN_COMPACT_AT = "30";
+    try {
+      openai.script({ tool: { name: "get_page_overview", args: {} } }, { text: SUMMARY }, { text: "GPT finished." });
+      p.prompt("Tidy the page", null, { provider: "openai", model: "gpt-test-1" });
+      expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+      const [summary, resumed] = openai.requests.slice(-2);
+      expect(summary!.messages.map((m: any) => m.role)).toEqual(["system", "user", "assistant", "tool", "user"]);
+      expect(summary!.messages[4].content).toContain("<compaction>");
+      expect(resumed!.messages.map((m: any) => m.role)).toEqual(["system", "user"]);
+      expect(resumed!.messages[1].content).toContain("<conversation_summary>");
+      expect(resumed!.messages[1].content).toContain("<continue>");
+      expect(resumed!.messages[1].content).toContain("Tidy the page");
+
+      gemini.script({ tool: { name: "get_page_overview", args: {} } }, { text: SUMMARY }, { text: "Gemini finished." });
+      p.prompt("Tidy it again", null, { provider: "gemini", model: "gemini-test-pro" });
+      expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+      const [g1, g2] = gemini.requests.slice(-2);
+      expect(g1!.contents).toHaveLength(4);
+      expect(g1!.contents[3].parts[0].text).toContain("<compaction>");
+      expect(g2!.contents).toHaveLength(1);
+      expect(g2!.contents[0].parts[0].text).toContain("<conversation_summary>");
+      expect(g2!.contents[0].parts[0].text).toContain("Tidy it again");
+    } finally {
+      delete process.env.NINEDESIGN_COMPACT_AT;
+    }
+    p.send({ type: "remove_api_key", provider: "gemini" });
+    await p.next("providers");
     p.close();
   });
 

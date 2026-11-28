@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { isApiProvider, type HistoryItem, type ModelRef, type ProviderId, type SessionSummary, type Flow } from "@9design/shared";
@@ -17,6 +17,11 @@ import { HOME } from "./config";
  *    CLI (CLIs can switch models inside their own session).
  *  - When a thread missed turns that other models answered, the next prompt
  *    carries a recap of those turns (`threadRecap`).
+ *
+ * Long sessions stay cheap to save and list: the large strings of a transcript
+ * (screenshots, the HTML of every render) are stored once each under
+ * sessions/blobs/ and referenced from the session file, and sessions/.index.json
+ * holds the summaries, so listing does not parse every session.
  */
 
 export interface Thread {
@@ -28,6 +33,10 @@ export interface Thread {
   cliSessionId?: string;
   /** How much of `log` this thread has seen. */
   logIndex: number;
+  /** API providers: how many tokens the latest request held (prompt and reply), to know when the thread nears the model's window. */
+  contextTokens?: number;
+  /** The model's summary of the thread this one replaced (compaction). It opens the thread's first message. */
+  summary?: string;
 }
 
 export interface Session extends SessionSummary {
@@ -72,9 +81,10 @@ const RECAP_CHARS = 12_000;
  * Turns this thread has not seen (answered by other models, or carried over
  * by /compact), as text for the next prompt. Tool payloads are not included:
  * the canvas holds the result, and the model can re-read it with tools.
+ * `upTo` leaves out the end of the log (the prompt being sent).
  */
-export function threadRecap(session: Session, thread: Thread): string {
-  const missed = session.log.slice(thread.logIndex);
+export function threadRecap(session: Session, thread: Thread, upTo = session.log.length): string {
+  const missed = session.log.slice(thread.logIndex, upTo);
   if (!missed.length) return "";
   const lines = missed.map((item) =>
     item.role === "user" ? `User: ${item.text}` : item.role === "assistant" ? `Assistant${item.model ? ` (${item.model})` : ""}: ${item.text}` : `[tool: ${item.name}]`,
@@ -84,10 +94,74 @@ export function threadRecap(session: Session, thread: Thread): string {
   return `<conversation_so_far>\nEarlier in this session (possibly with other models). The canvas reflects the result; re-read it with tools when needed.\n${text}\n</conversation_so_far>`;
 }
 
+// ---------- storage ----------
+
+/** Strings this long are kept as files of their own (a screenshot is 50-500 KB of base64). */
+const BLOB_MIN = 16_384;
+const BLOB_REF = /^9design-blob:([a-f0-9]{64})$/;
+const blobsDir = (projectId: string) => join(sessionsDir(projectId), "blobs");
+/** Content already stored in this run, so an unchanged transcript is neither hashed nor written again. */
+const stored = new Map<string, string>();
+
+/** A copy of `value` with every large string replaced by a reference to its blob (written if new). */
+async function externalize(value: unknown, dir: string): Promise<unknown> {
+  if (typeof value === "string") {
+    if (value.length < BLOB_MIN) return value;
+    let hash = stored.get(value);
+    if (!hash) {
+      hash = createHash("sha256").update(value).digest("hex");
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      // "wx": the name is the content's hash, so an existing file already holds it.
+      await writeFile(join(dir, hash), value, { mode: 0o600, flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== "EEXIST") throw err;
+      });
+      if (stored.size > 4000) stored.clear();
+      stored.set(value, hash);
+    }
+    return `9design-blob:${hash}`;
+  }
+  if (Array.isArray(value)) return Promise.all(value.map((v) => externalize(v, dir)));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = await externalize(v, dir);
+    return out;
+  }
+  return value;
+}
+
+/** The inverse: references back to their content, in place. Throws when a blob is missing. */
+async function rehydrate(value: unknown, dir: string): Promise<unknown> {
+  if (typeof value === "string") {
+    const ref = BLOB_REF.exec(value);
+    if (!ref) return value;
+    const content = await readFile(join(dir, ref[1]!), "utf8");
+    stored.set(content, ref[1]!);
+    return content;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) value[i] = await rehydrate(value[i], dir);
+    return value;
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const k of Object.keys(record)) record[k] = await rehydrate(record[k], dir);
+  }
+  return value;
+}
+
 export async function loadSession(projectId: string, sessionId: string): Promise<Session | null> {
   if (!isSafeId(sessionId)) return null;
   try {
-    return migrate(JSON.parse(await readFile(join(sessionsDir(projectId), `${sessionId}.json`), "utf8")));
+    const session = migrate(JSON.parse(await readFile(join(sessionsDir(projectId), `${sessionId}.json`), "utf8")));
+    for (const [key, thread] of Object.entries(session.threads)) {
+      try {
+        await rehydrate(thread.messages, blobsDir(projectId));
+      } catch {
+        // A transcript with a hole cannot be sent again. Without the thread the model continues from the recap of the log.
+        delete session.threads[key];
+      }
+    }
+    return session;
   } catch {
     return null;
   }
@@ -99,23 +173,73 @@ export async function saveSession(session: Session): Promise<void> {
   session.updatedAt = new Date().toISOString();
   const file = join(dir, `${session.id}.json`);
   const tmp = `${file}.tmp`;
-  await writeFile(tmp, JSON.stringify(session), { mode: 0o600 });
+  const threads: Record<string, Thread> = {};
+  for (const [key, thread] of Object.entries(session.threads)) {
+    threads[key] = { ...thread, messages: (await externalize(thread.messages, blobsDir(session.projectId))) as unknown[] };
+  }
+  await writeFile(tmp, JSON.stringify({ ...session, threads }), { mode: 0o600 });
   await rename(tmp, file); // atomic replace so a crash never leaves a half-written session
+  const index = await readIndex(dir);
+  index[session.id] = { mtimeMs: (await stat(file)).mtimeMs, summary: summary(session) };
+  await writeIndex(dir, index);
 }
 
+/** Summaries by session id, with the file's modification time they were read at. */
+type Index = Record<string, { mtimeMs: number; summary: SessionSummary }>;
+const INDEX = ".index.json";
+
+async function readIndex(dir: string): Promise<Index> {
+  try {
+    const index = JSON.parse(await readFile(join(dir, INDEX), "utf8")) as Index;
+    return index && typeof index === "object" ? index : {};
+  } catch {
+    return {};
+  }
+}
+
+async function writeIndex(dir: string, index: Index) {
+  const tmp = join(dir, `${INDEX}.tmp`);
+  await writeFile(tmp, JSON.stringify(index), { mode: 0o600 });
+  await rename(tmp, join(dir, INDEX));
+}
+
+/**
+ * The project's sessions, newest first. Summaries come from the index; only a session file that
+ * is new or changed since (written by an older version, edited by hand) is opened, and never its blobs.
+ */
 export async function listSessions(projectId: string, limit = 50): Promise<SessionSummary[]> {
+  const dir = sessionsDir(projectId);
   let files: string[];
   try {
-    files = (await readdir(sessionsDir(projectId))).filter((f) => f.endsWith(".json"));
+    files = (await readdir(dir)).filter((f) => f.endsWith(".json") && !f.startsWith("."));
   } catch {
     return [];
   }
-  const items: SessionSummary[] = [];
+  const index = await readIndex(dir);
+  const next: Index = {};
+  let changed = Object.keys(index).length !== files.length;
   for (const f of files) {
-    const s = await loadSession(projectId, f.slice(0, -5));
-    if (s) items.push(summary(s));
+    const id = f.slice(0, -5);
+    if (!isSafeId(id)) continue;
+    const mtimeMs = (await stat(join(dir, f)).catch(() => null))?.mtimeMs;
+    if (mtimeMs === undefined) continue;
+    const known = index[id];
+    if (known && known.mtimeMs === mtimeMs) {
+      next[id] = known;
+      continue;
+    }
+    changed = true;
+    try {
+      next[id] = { mtimeMs, summary: summary(migrate(JSON.parse(await readFile(join(dir, f), "utf8")))) };
+    } catch {
+      // not a session file
+    }
   }
-  return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
+  if (changed) await writeIndex(dir, next).catch(() => {});
+  return Object.values(next)
+    .map((e) => e.summary)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, limit);
 }
 
 export const summary = (s: Session): SessionSummary => ({

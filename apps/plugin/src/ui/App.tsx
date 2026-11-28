@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { CheckIcon, ChevronRightIcon, CpuIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, PlusIcon, SparklesIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
+import { CpuIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, PlusIcon, SparklesIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -27,11 +27,11 @@ import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, Sele
 import { ScrollArea } from "./components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
 import { CompanionConnection, type ConnStatus } from "./connection";
-import { parseMarkdown, type Inline } from "./markdown";
 import { DesignSystemPanel } from "./DesignSystem";
 import { FlowCard } from "./Flow";
 import type { TextFile } from "./attachments";
-import { activityLabel, foldRepeats, isHiddenTool } from "./activity";
+import { activityLabel, isHiddenTool } from "./activity";
+import { ChatLog, useStickToBottom, type ChatItem } from "./ChatLog";
 import { Composer } from "./Composer";
 import { GettingStarted } from "./GettingStarted";
 import { ReviewCard } from "./Review";
@@ -41,12 +41,6 @@ import { Panel } from "./Panel";
 import { ProjectPanel } from "./ProjectPanel";
 import { Pairing, WaitingForCompanion } from "./Setup";
 import { SkillsPanel } from "./Skills";
-
-type ChatItem =
-  | { kind: "user"; text: string }
-  | { kind: "assistant"; text: string; model?: string }
-  | { kind: "tool"; callId: string; name: string; label: string; state: "running" | "ok" | "error" }
-  | { kind: "error" | "info"; text: string };
 
 const COMMANDS = [
   { name: "/init", help: "Inspect the file and write the project brief" },
@@ -156,9 +150,8 @@ export function App() {
     return () => c.close();
   }, [ready, token, projectId, connectKey]);
 
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [items]);
+  // Follows new content while the user is at the bottom; stays put once they scroll up to read.
+  const stick = useStickToBottom(logRef);
 
   useEffect(() => {
     if (!toast) return;
@@ -166,10 +159,33 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const push = (item: ChatItem) => setItems((prev) => [...prev, item]);
+  // Streamed text arrives in many small pieces: collect them and update the chat a few times a second
+  // at most (a timer, not an animation frame, so a hidden plugin window does not hold the text back).
+  const pendingText = useRef("");
+  const flushTimer = useRef<number | undefined>(undefined);
+  const flushText = () => {
+    window.clearTimeout(flushTimer.current);
+    flushTimer.current = undefined;
+    const text = pendingText.current;
+    if (!text) return;
+    pendingText.current = "";
+    setItems((prev) => {
+      const last = prev[prev.length - 1];
+      if (last?.kind === "assistant") return [...prev.slice(0, -1), { ...last, text: last.text + text }];
+      return [...prev, { kind: "assistant", text, model: modelLabel(providers, model) }];
+    });
+  };
+  useEffect(() => () => window.clearTimeout(flushTimer.current), []);
+
+  const push = (item: ChatItem) => {
+    flushText();
+    setItems((prev) => [...prev, item]);
+  };
 
   // The connection outlives renders, so route messages through a ref to the latest handler.
   handler.current = (msg: ServerMessage) => {
+    // Anything else must land after the text that came before it.
+    if (msg.type !== "text_delta") flushText();
     switch (msg.type) {
       case "hello_ok":
         setUpdate(msg.update ?? "");
@@ -214,13 +230,12 @@ export function App() {
         );
         // The undo step belongs to the turn just run in another session.
         setUndoAvailable(false);
+        // Another conversation: show its end, wherever the previous one was scrolled to.
+        stick();
         break;
       case "text_delta":
-        setItems((prev) => {
-          const last = prev[prev.length - 1];
-          if (last?.kind === "assistant") return [...prev.slice(0, -1), { ...last, text: last.text + msg.text }];
-          return [...prev, { kind: "assistant", text: msg.text, model: modelLabel(providers, model) }];
-        });
+        pendingText.current += msg.text;
+        flushTimer.current ??= window.setTimeout(flushText, 40);
         break;
       case "tool_call":
         if (msg.source === "mcp") {
@@ -296,6 +311,7 @@ export function App() {
   }
 
   function newSession() {
+    pendingText.current = "";
     setUndoAvailable(false);
     setSession(null);
     setItems([]);
@@ -339,6 +355,7 @@ export function App() {
     toMain({ type: "turn_boundary", end: false });
     const attached = [attachments.length && `${attachments.length} image${attachments.length > 1 ? "s" : ""}`, files.length && `${files.length} file${files.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
     push({ kind: "user", text: attached ? `${text}\n📎 ${attached}` : text });
+    stick();
     quietRef.current = command === "/selftest";
     setQuiet(quietRef.current ? { done: 0, label: "Starting" } : null);
     setBusy(true);
@@ -461,7 +478,7 @@ export function App() {
         </header>
 
         <ScrollArea className="flex-1" viewportRef={logRef}>
-        <div className="flex flex-col gap-3 p-3">
+        <div className="relative flex flex-col gap-3 p-3">
           {update && (
             <Alert>
               <SparklesIcon />
@@ -483,9 +500,7 @@ export function App() {
               onSend={(text) => sendPrompt(text)}
             />
           )}
-          {groupItems(items).map((g, gi, all) =>
-            g.kind === "run" ? <ToolRun key={g.key} steps={g.steps} live={working && gi === all.length - 1} /> : <ChatRow key={g.key} item={g.item} />,
-          )}
+          <ChatLog items={items} working={!!working} scrollRef={logRef} />
           {working && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2Icon className="size-3.5 animate-spin" />
@@ -565,114 +580,6 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
       <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );
-}
-
-function InlineText({ parts }: { parts: Inline[] }) {
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.t === "bold" ? <strong key={i} className="font-semibold">{p.v}</strong> : p.t === "code" ? <code key={i} className="rounded bg-muted px-1 font-mono text-[12px]">{p.v}</code> : <span key={i}>{p.v}</span>,
-      )}
-    </>
-  );
-}
-
-/** Assistant replies: the Markdown subset models use (see markdown.ts), as React elements. */
-function Markdown({ text }: { text: string }) {
-  return (
-    <>
-      {parseMarkdown(text).map((b, i) =>
-        b.k === "code" ? (
-          <pre key={i} className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">{b.v}</pre>
-        ) : b.k === "table" ? (
-          <div key={i} className="overflow-x-auto">
-            <table className="w-full border-collapse text-[12px]">
-              <thead>
-                <tr>{b.head.map((c, j) => <th key={j} className="border-b px-1.5 py-1 text-left font-medium"><InlineText parts={c} /></th>)}</tr>
-              </thead>
-              <tbody>
-                {b.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="border-b px-1.5 py-1 align-top"><InlineText parts={c} /></td>)}</tr>)}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p key={i} className="whitespace-pre-wrap"><InlineText parts={b.inline} /></p>
-        ),
-      )}
-    </>
-  );
-}
-
-function ChatRow({ item }: { item: Exclude<ChatItem, { kind: "tool" }> }) {
-  switch (item.kind) {
-    case "user":
-      return <div className="max-w-[85%] self-end rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap break-words">{item.text}</div>;
-    case "assistant":
-      return (
-        <div className="flex flex-col gap-1 text-sm break-words">
-          {item.model && <span className="text-[11px] text-muted-foreground">{item.model}</span>}
-          <Markdown text={item.text} />
-        </div>
-      );
-    case "error":
-      return <div className="text-sm whitespace-pre-wrap text-destructive-foreground">{item.text}</div>;
-    case "info":
-      return <div className="text-xs whitespace-pre-wrap text-muted-foreground">{item.text}</div>;
-  }
-}
-
-/** A run of tool steps: plain-language lines, repeats folded, a finished run collapsed to one line. */
-function ToolRun({ steps, live }: { steps: Extract<ChatItem, { kind: "tool" }>[]; live: boolean }) {
-  const [open, setOpen] = useState(false);
-  const lines = foldRepeats(steps.map((t) => ({ label: t.label, name: t.name, state: t.state })));
-  const failed = steps.filter((t) => t.state === "error").length;
-  const running = steps.some((t) => t.state === "running");
-  // Long finished runs fold into one line; the live one stays open so the user sees progress.
-  if (!live && !running && lines.length > 3 && !open)
-    return (
-      <button className="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
-        <CheckIcon className="size-3 text-success" />
-        {steps.length} steps{failed ? ` · ${failed} failed` : ""}
-        <ChevronRightIcon className="size-3" />
-      </button>
-    );
-  const shown = live && lines.length > 6 && !open ? lines.slice(-6) : lines;
-  return (
-    <div className="flex flex-col gap-1">
-      {shown.length < lines.length && (
-        <button className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)}>
-          {lines.length - shown.length} earlier steps
-        </button>
-      )}
-      {shown.map((l, i) => (
-        <div key={i} title={l.name} className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", l.state === "error" && "text-destructive-foreground")}>
-          {l.state === "running" ? <Loader2Icon className="size-3 animate-spin" /> : l.state === "ok" ? <CheckIcon className="size-3 text-success" /> : <XIcon className="size-3" />}
-          <span className="truncate">
-            {l.label}
-            {l.count > 1 && <span className="text-muted-foreground/70"> ×{l.count}</span>}
-          </span>
-        </div>
-      ))}
-      {!live && !running && lines.length > 3 && open && (
-        <button className="self-start text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(false)}>
-          Hide steps
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** Chat items with consecutive tool steps grouped into runs. */
-function groupItems(items: ChatItem[]): ({ kind: "run"; steps: Extract<ChatItem, { kind: "tool" }>[]; key: number } | { kind: "item"; item: Exclude<ChatItem, { kind: "tool" }>; key: number })[] {
-  const out: ReturnType<typeof groupItems> = [];
-  items.forEach((it, i) => {
-    const last = out[out.length - 1];
-    if (it.kind === "tool") {
-      if (last?.kind === "run") last.steps.push(it);
-      else out.push({ kind: "run", steps: [it], key: i });
-    } else out.push({ kind: "item", item: it, key: i });
-  });
-  return out;
 }
 
 /** Drag the bottom-right corner to resize the plugin window; double-click resets it. */

@@ -38,7 +38,8 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
     ...(p.system.workspace ? [{ type: "text" as const, text: p.system.workspace, cache_control: { type: "ephemeral" as const } }] : []),
   ];
   const usage = zeroUsage();
-  const done = (stopReason: string): TurnResult => ({ stopReason, usage });
+  let contextTokens = 0;
+  const done = (stopReason: string): TurnResult => ({ stopReason, usage, ...(contextTokens ? { contextTokens } : {}) });
 
   messages.push({ role: "user", content: p.userText });
 
@@ -48,7 +49,7 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
     const stream = client.beta.messages.stream(
       {
         model: p.model,
-        max_tokens: 64000,
+        max_tokens: p.maxOutputTokens ?? 64000,
         system,
         tools,
         messages,
@@ -73,6 +74,8 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
       continue;
     }
     addUsage(usage, message);
+    const u = message.usage;
+    contextTokens = u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + u.output_tokens;
 
     if (message.stop_reason === "refusal") return done("refusal"); // never run tools from a refused turn
     if (message.stop_reason === "pause_turn") {
@@ -104,6 +107,7 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
     }
     messages.push({ role: "user", content: results as BetaContentBlockParam[] });
     if (p.signal.aborted) return done("aborted");
+    if (p.contextLimit && contextTokens > p.contextLimit) return done("context_limit");
   }
   return done("max_steps");
 };
@@ -117,6 +121,13 @@ function addUsage(usage: Usage, message: BetaMessage) {
 
 export { ANTHROPIC_MODELS, CLAUDE_ALIASES, claudeModelLabel } from "./claudeModels";
 import { ANTHROPIC_MODELS } from "./claudeModels";
+
+/** The model's input context window as the API reports it, or undefined when it does not. */
+export async function anthropicContextWindow(apiKey: string, model: string, baseUrl?: string): Promise<number | undefined> {
+  const client = new Anthropic({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}), maxRetries: 0, timeout: 8_000 });
+  const info = await client.models.retrieve(model);
+  return typeof info.max_input_tokens === "number" && info.max_input_tokens > 0 ? info.max_input_tokens : undefined;
+}
 
 export async function verifyAnthropicKey(apiKey: string, model: string, baseUrl?: string): Promise<void> {
   const client = new Anthropic({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });

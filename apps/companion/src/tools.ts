@@ -82,6 +82,8 @@ export interface ToolContext {
   signal: AbortSignal;
   /** Called for every validated tool call (session log). */
   onTool?: (name: string) => void;
+  /** Answer every tool call with this error instead of running it (a request that must not act, like a summary). */
+  refuse?: string;
 }
 
 export type ToolOutcome =
@@ -91,6 +93,7 @@ export type ToolOutcome =
 /** Validate (models may stream incomplete or invented input) and run one tool call. */
 export async function executeTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (ctx.signal.aborted) return { ok: false, error: "Aborted by the user." };
+  if (ctx.refuse) return { ok: false, error: ctx.refuse };
   const local = (ctx.allowedLocal as readonly string[]).includes(name) ? LOCAL_TOOLS[name as LocalToolName] : undefined;
   const canvasAllowed = !ctx.allowedCanvas || ctx.allowedCanvas.includes(name as ToolName);
   const schema: z.ZodType | undefined = local?.schema ?? (canvasAllowed ? TOOL_INPUTS[name as ToolName] : undefined);

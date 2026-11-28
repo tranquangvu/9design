@@ -32,7 +32,7 @@ A Figma plugin plus a local Node companion that together form an AI design agent
   - `mcp.ts`: stateless Streamable HTTP MCP endpoint (`POST /mcp`) exposing the canvas and local tools. Callers are CLI processes started by the companion (per-turn token, routed to the plugin that sent the prompt) or the user's own Claude Code terminal (pairing token, routed to the most recently focused plugin via `PluginHub`).
   - `assets.ts`: icon (Iconify) and image downloads with the SSRF guard.
   - `prompt.ts`: system prompt, `/init` and `/compact` prompts, per-turn context.
-  - `sessions.ts`: neutral `log` + one native `Thread` per API model / per CLI, recaps for missed turns, migration of older files.
+  - `sessions.ts`: neutral `log` + one native `Thread` per API model / per CLI, recaps for missed turns, migration of older files. `compaction.ts`: when a thread is nearly full (the limit for a context window), the summary request, how a compacted thread opens, and recognizing a provider's "too long" refusal.
   - `skills.ts` (roots, frontmatter incl. block scalars, per-project switches, `skillBriefing`, safe `readSkillFile`), `skillInstall.ts` (GitHub/URL install: finds every SKILL.md, keeps text within a budget, writes `.source.json`), `memory.ts`, `config.ts` (keys per provider, default model), `secrets.ts` (keychain), `service.ts` (launchd).
   - `skills/`: built-in skills (`<name>/SKILL.md`).
 - `apps/plugin/src/`
@@ -90,6 +90,7 @@ Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible cha
 - Build screens from the shadcn components in `components/ui/` and Tailwind utilities with the semantic tokens (`bg-background`, `text-muted-foreground`, `border`, …). No hard-coded colors: they must follow Figma's theme.
 - New shadcn components: take the Base UI version (shadcn's `registry/bases/base/ui/*`), replace its `cn-*` style classes with utilities and import `cn` from `../../lib/utils`. Do not add `radix-ui`.
 - The UI is one inlined HTML file with network access limited to the companion: no CDNs, no web fonts.
+- The chat transcript (`ChatLog.tsx`) is virtualized with `@tanstack/react-virtual` and its rows are memoized; streamed text is batched in `App.tsx`. Keep a new kind of row inside that list (not next to it), keep rows free of state that must survive scrolling out of view, and keep `useStickToBottom` as the only thing that scrolls the chat.
 
 ### Figma plugin sandbox (`apps/plugin/src/main`)
 - Only `import type` from `@9design/shared`. Runtime values come from `@9design/shared/constants`. A runtime import of the main entry bundles Zod into the sandbox. Check that `dist/code.js` stays small and contains no `zod`.
@@ -101,7 +102,8 @@ Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible cha
 
 ### Model providers (`apps/companion/src/providers`, `cli`)
 - Use each provider's official SDK (`@anthropic-ai/sdk`, `openai`, `@google/genai`). Don't hand-roll HTTP calls. Check the installed SDK's type definitions instead of guessing APIs.
-- Native transcripts (`Thread.messages`) are **append-only**. Push model output verbatim (Anthropic thinking blocks, Gemini parts with thought signatures). Never edit or drop earlier messages. Cross-model context goes through `threadRecap` as text in the new user message, never by rewriting a thread.
+- Native transcripts (`Thread.messages`) are **append-only**. Push model output verbatim (Anthropic thinking blocks, Gemini parts with thought signatures). Never edit or drop earlier messages. Cross-model context goes through `threadRecap` as text in the new user message, never by rewriting a thread. A thread close to its model's context window is compacted (`compaction.ts`, `Connection.compactThread`): the model summarizes it, the thread is dropped whole and a new one starts from the summary; nothing is trimmed out of a live thread. The summary request runs on a copy of the transcript with the turn's own system prompt and tools (so it reads the provider's cache) and every tool call refused. The limit comes from the window the provider reports (`Catalog.contextWindow`), never from a table of model names.
+- Session files hold transcripts with their large strings moved to `sessions/blobs/` (`externalize` / `rehydrate` in `sessions.ts`). The round trip must stay byte-identical: what is loaded is what was pushed.
 - Keep `BASE_SYSTEM` byte-stable. Workspace content goes in the second system block. Volatile data goes in the per-turn `<context>` block.
 - Keep the tool order stable (`toolSpecs`). All adapters share `executeTool`, which validates every input with Zod (models can stream truncated or invented input). Return all tool results of a step together.
 - Anthropic: adaptive thinking, `effort`, cache breakpoints, `eager_input_streaming`, server-side fallback. OpenAI: `reasoning_effort` (dropped automatically if rejected), screenshots as an extra user image message (tool messages are text-only). OpenAI-compatible: no provider-specific params. Gemini: `parametersJsonSchema`, screenshots as multimodal `functionResponse.parts`.

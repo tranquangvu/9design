@@ -77,6 +77,18 @@ import { clearReferenceCache, referenceCacheCount } from "./referenceCache";
 import { libraryStatus, startReferenceSync, syncReferences } from "./referenceLibrary";
 import { loadSkills, setSkillEnabled, skillBriefing } from "./skills";
 import { toolSpecs } from "./tools";
+import {
+  cleanSummary,
+  compactLimit,
+  CONTINUE_NOTE,
+  estimateTokens,
+  isContextOverflow,
+  MAX_COMPACTIONS_PER_TURN,
+  SUMMARY_MAX_TOKENS,
+  SUMMARY_NO_TOOLS,
+  summaryBlock,
+  summaryPrompt,
+} from "./compaction";
 
 const AUTH_TIMEOUT_MS = 10_000;
 
@@ -223,6 +235,13 @@ const EXPLORE_PROMPT = (what: string) =>
   `Explore design directions for ${what}. Call plan_variants with kind "directions" and 3 genuinely different directions (for example editorial vs. product-led vs. bold graphic), each with a concept brief: layout, typography, color use, imagery, mood, and what makes it distinct. Do not draw in this turn.`;
 const zeroUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
 const endWith = (stopReason: string, usage = zeroUsage()): TurnEnd => ({ type: "turn_end", stopReason, usage });
+
+function addUsage(into: Usage, from: Usage) {
+  into.inputTokens += from.inputTokens;
+  into.outputTokens += from.outputTokens;
+  into.cacheReadTokens += from.cacheReadTokens;
+  into.cacheWriteTokens += from.cacheWriteTokens;
+}
 
 interface PendingCall {
   resolve: (v: unknown) => void;
@@ -967,10 +986,13 @@ export class Connection {
     }
 
     this.currentSessionId = session.id;
+    const key = threadKey(ref);
+    // Compaction is for API threads that are kept: a CLI compacts its own session, and the reviewer's thread is thrown away.
+    const limit = isApiProvider(ref.provider) && !opts.ephemeral ? await this.compactAt(ref) : 0;
     // Ephemeral turns (the reviewer) start a fresh thread: no build conversation, no recap.
-    const own = session.threads[threadKey(ref)];
+    const own = session.threads[key];
     const ownCaughtUp = own?.logIndex === session.log.length;
-    const thread: Thread = opts.ephemeral ? { provider: ref.provider, model: ref.model, messages: [], logIndex: session.log.length } : threadFor(session, ref);
+    let thread: Thread = opts.ephemeral ? { provider: ref.provider, model: ref.model, messages: [], logIndex: session.log.length } : threadFor(session, ref);
     if (!opts.ephemeral) this.renderedRoots = [];
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
     const selection = withSelection && context.selection.length ? await this.selectionSnapshot() : undefined;
@@ -978,22 +1000,67 @@ export class Connection {
     const edits = opts.ephemeral || !tracking ? "" : await this.designerEdits(session);
     // Selected versions of a responsive design: their shared source, so edits reach every width.
     const responsive = selection ? await this.responsiveNotes(context.selection.map((n) => n.id)) : "";
-    const userText = opts.ephemeral
-      ? formatUserMessage(modelText, context)
-      : [threadRecap(session, thread), edits, responsive, formatUserMessage(modelText, context, selection)].filter(Boolean).join("\n\n");
+    const join = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
+    const request = opts.ephemeral ? formatUserMessage(modelText, context) : join(edits, responsive, formatUserMessage(modelText, context, selection));
+    /** What a thread has to be told first: the summary it starts from, then the turns it did not see. */
+    const opening = (t: Thread, upTo: number) =>
+      opts.ephemeral ? "" : join(t.messages.length === 0 && t.summary ? summaryBlock(t.summary) : "", threadRecap(session, t, upTo));
     const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
+    // The log as it was before this prompt: what a recap for it may cover.
+    const asked = session.log.length;
     session.log.push({ role: "user", text: displayText });
 
     const turn = new AbortController();
     this.turn = turn;
     let end = endWith("error");
     try {
-      const result = isApiProvider(ref.provider)
-        ? await this.apiTurn(ref.provider, thread, userText, localTools, recorder, turn.signal, opts.canvasTools)
-        : await this.cliTurn(thread, userText, localTools, recorder, turn.signal, opts.canvasTools);
+      let result: TurnResult;
+      if (!isApiProvider(ref.provider)) {
+        result = await this.cliTurn(thread, join(opening(thread, asked), request), localTools, recorder, turn.signal, opts.canvasTools);
+      } else {
+        const provider = ref.provider;
+        // Summary requests are paid for like any other: they count in the turn's usage.
+        const extra = zeroUsage();
+        const compact = (midTurn: boolean) =>
+          this.compactThread(session, ref, thread, { localTools, ...(opts.canvasTools ? { canvasTools: opts.canvasTools } : {}), signal: turn.signal, usage: extra, midTurn });
+        const run = (text: string, contextLimit: number) =>
+          this.apiTurn(provider, thread, text, localTools, recorder, turn.signal, opts.canvasTools, contextLimit || undefined);
+
+        // Nearly full already, or it will be with this request: compact before sending it.
+        if (limit > 0 && thread.contextTokens && thread.contextTokens + estimateTokens(request) > limit) thread = await compact(false);
+        const started = thread.messages.length;
+        try {
+          result = turn.signal.aborted ? { stopReason: "aborted", usage: zeroUsage() } : await run(join(opening(thread, asked), request), limit);
+        } catch (err) {
+          // Tool calls or text since the prompt: the turn was under way when it failed.
+          const progressed = session.log.length > asked + 1;
+          // A thread that holds nothing but this request has nothing to drop.
+          if (opts.ephemeral || turn.signal.aborted || !isContextOverflow(err) || (started === 0 && !progressed)) throw err;
+          // The provider says the thread does not fit after all (it reported no window, or not the one it enforces).
+          // No summary can be asked for on a transcript that is refused, so the new thread starts from the chat's text.
+          this.catalog.noteOverflow(ref, (thread.contextTokens ?? 0) + estimateTokens(request));
+          thread = { provider: ref.provider, model: ref.model, messages: [], logIndex: 0 };
+          session.threads[key] = thread;
+          this.send({ type: "notice", text: `The conversation no longer fits ${modelLabel(ref)}'s context, so the model continues from the text of the chat.` });
+          result = await run(progressed ? join(opening(thread, session.log.length), CONTINUE_NOTE, request) : join(opening(thread, asked), request), limit);
+        }
+        // Filled up between two steps of the turn: compact, then let the model finish the request.
+        for (let n = 1; result.stopReason === "context_limit"; n++) {
+          thread = await compact(true);
+          if (turn.signal.aborted) {
+            result = { ...result, stopReason: "aborted" };
+            break;
+          }
+          const next = await run(join(opening(thread, session.log.length), CONTINUE_NOTE, request), n < MAX_COMPACTIONS_PER_TURN ? limit : 0);
+          addUsage(next.usage, result.usage);
+          result = next;
+        }
+        addUsage(result.usage, extra);
+      }
       if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
       else if (result.stopReason === "max_steps") this.send({ type: "error", message: "Stopped after the maximum number of steps." });
       else if (result.stopReason === "max_tokens") this.send({ type: "error", message: "The reply hit the model's output limit." });
+      if (result.contextTokens && !opts.ephemeral) thread.contextTokens = result.contextTokens;
       const cost = turnCost(ref, result.usage);
       end = { ...endWith(result.stopReason, result.usage), model: ref, ...(cost !== undefined ? { costUsd: Math.round(cost * 10000) / 10000 } : {}) };
       const before = (await monthSpend()).usd;
@@ -1007,6 +1074,8 @@ export class Connection {
       this.turn = null;
       this.rejectPending("Turn ended", "agent");
       thread.logIndex = session.log.length;
+      // The summary went out with the thread's first message.
+      if (thread.messages.length) delete thread.summary;
       // Refresh every tracked frame too: the model's own updates this turn are not the designer's edits.
       const tracked = Object.keys(session.snapshots ?? {});
       // The versions of a selected responsive design too, so a later hand edit can be synced.
@@ -1034,10 +1103,11 @@ export class Connection {
     recorder: Recorder,
     signal: AbortSignal,
     canvasTools?: ToolName[],
+    contextLimit?: number,
   ): Promise<TurnResult> {
     const draft = this.draftPreview();
     try {
-      return await this.apiAdapterTurn(provider, thread, userText, localTools, recorder, signal, canvasTools, draft.stream);
+      return await this.apiAdapterTurn(provider, thread, userText, localTools, recorder, signal, canvasTools, draft.stream, contextLimit);
     } finally {
       draft.preview.stop();
     }
@@ -1059,13 +1129,11 @@ export class Connection {
     signal: AbortSignal,
     canvasTools: ToolName[] | undefined,
     onStreamEvent: (ev: unknown) => void,
+    contextLimit?: number,
   ): Promise<TurnResult> {
     return API_ADAPTERS[provider]({
-      apiKey: (await resolveKey(this.config, provider)) ?? "",
-      ...(provider === "compatible" && this.config.compatibleBaseUrl ? { baseUrl: this.config.compatibleBaseUrl } : {}),
-      model: thread.model,
-      effort: this.config.effort,
-      system: await systemParts(this.projectId),
+      ...(await this.adapterBase(provider, thread.model)),
+      ...(contextLimit ? { contextLimit } : {}),
       messages: thread.messages,
       userText,
       tools: toolSpecs(localTools, canvasTools),
@@ -1084,6 +1152,92 @@ export class Connection {
       onStreamEvent,
       signal,
     });
+  }
+
+  /** What every request of a provider's adapter needs, whatever it asks. */
+  private async adapterBase(provider: ApiProviderId, model: string) {
+    return {
+      apiKey: (await resolveKey(this.config, provider)) ?? "",
+      ...(provider === "compatible" && this.config.compatibleBaseUrl ? { baseUrl: this.config.compatibleBaseUrl } : {}),
+      model,
+      effort: this.config.effort,
+      system: await systemParts(this.projectId),
+    };
+  }
+
+  /** How many tokens a thread of this model may hold before it is compacted (0: never). */
+  private async compactAt(ref: ModelRef): Promise<number> {
+    const forced = process.env.NINEDESIGN_COMPACT_AT;
+    if (forced !== undefined) return Math.max(0, Number(forced) || 0);
+    return compactLimit(await this.catalog.contextWindow(ref), this.config.compactAtTokens);
+  }
+
+  /**
+   * Compaction: a thread close to its model's context window is replaced by a new one that starts
+   * from the model's own summary of it. The chat, the session and the canvas stay as they are.
+   * Without a summary (the request failed, the model wrote none) the new thread starts from the
+   * chat's text instead. Returns the thread to go on with: the old one if the user stopped the turn.
+   */
+  private async compactThread(
+    session: Session,
+    ref: ModelRef,
+    old: Thread,
+    o: { localTools: LocalToolName[]; canvasTools?: ToolName[]; signal: AbortSignal; usage: Usage; midTurn: boolean },
+  ): Promise<Thread> {
+    if (!isApiProvider(ref.provider)) return old;
+    this.send({
+      type: "notice",
+      text: `Compacting the conversation: it is close to what ${modelLabel(ref)} can hold (about ${Math.round((old.contextTokens ?? 0) / 1000)}k tokens). Your chat and the canvas stay as they are.`,
+    });
+    let summary = "";
+    try {
+      summary = await this.summarize(ref.provider, old, o);
+    } catch (err) {
+      if (!o.signal.aborted) log(`compaction: no summary (${errorMessage(err)})`);
+    }
+    if (o.signal.aborted) return old;
+    // Before a prompt the old thread may have missed turns other models answered: they are not in its
+    // summary, so the recap still has to cover them. In the middle of a turn it has seen everything.
+    const next: Thread = summary
+      ? { provider: ref.provider, model: ref.model, messages: [], logIndex: o.midTurn ? session.log.length : old.logIndex, summary }
+      : { provider: ref.provider, model: ref.model, messages: [], logIndex: 0 };
+    session.threads[threadKey(ref)] = next;
+    log(`compacted ${ref.provider}/${ref.model} at ${old.contextTokens ?? "?"} tokens${summary ? "" : " (no summary: recap of the chat)"}`);
+    return next;
+  }
+
+  /**
+   * Ask the model to summarize its thread. Same system prompt and tools as a turn, so the request
+   * reads the conversation from the provider's cache; no tool runs. It is made on a copy of the
+   * transcript: the thread itself is untouched if the request fails or is stopped.
+   */
+  private async summarize(
+    provider: ApiProviderId,
+    thread: Thread,
+    o: { localTools: LocalToolName[]; canvasTools?: ToolName[]; signal: AbortSignal; usage: Usage; midTurn: boolean },
+  ): Promise<string> {
+    let text = "";
+    const result = await API_ADAPTERS[provider]({
+      ...(await this.adapterBase(provider, thread.model)),
+      messages: [...thread.messages],
+      userText: summaryPrompt(o.midTurn),
+      tools: toolSpecs(o.localTools, o.canvasTools),
+      toolContext: {
+        callTool: () => Promise.reject(new Error(SUMMARY_NO_TOOLS)),
+        local: this.localContext(),
+        allowedLocal: [],
+        allowedCanvas: [],
+        signal: o.signal,
+        refuse: SUMMARY_NO_TOOLS,
+      },
+      sendText: (delta) => {
+        text += delta;
+      },
+      signal: o.signal,
+      maxOutputTokens: SUMMARY_MAX_TOKENS,
+    });
+    addUsage(o.usage, result.usage);
+    return result.stopReason === "refusal" || result.stopReason === "aborted" ? "" : cleanSummary(text);
   }
 
   /**

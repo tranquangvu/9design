@@ -48,7 +48,7 @@ export async function startMockOpenAI(models = ["gpt-test-2", "gpt-test-1", "tex
     }
     if (req.method === "GET" && req.url?.startsWith("/models")) {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ object: "list", data: models.map((id) => ({ id, object: "model", created: 0, owned_by: "x" })) }));
+      return res.end(JSON.stringify({ object: "list", data: models.map((id) => ({ id, object: "model", created: 0, owned_by: "x", ...(id === "gpt-test-1" ? { context_length: 131072 } : {}) })) }));
     }
     requests.push(JSON.parse(body));
     const step = queue.shift() ?? { text: "(no script)" };
@@ -86,7 +86,7 @@ export async function startMockGemini(): Promise<MockProvider> {
       return res.end(
         JSON.stringify({
           models: [
-            { name: "models/gemini-test-pro", displayName: "Gemini Test Pro", supportedGenerationMethods: ["generateContent"], supportedActions: ["generateContent"] },
+            { name: "models/gemini-test-pro", displayName: "Gemini Test Pro", inputTokenLimit: 1048576, supportedGenerationMethods: ["generateContent"], supportedActions: ["generateContent"] },
             { name: "models/text-embedding-004", displayName: "Embedding", supportedActions: ["embedContent"] },
           ],
         }),

@@ -65,7 +65,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `draft_preview` | `image` (JPEG base64) or `null`, `width`, `height`: a picture of the `render_html` HTML the model is still writing (Claude Code and the Claude API); `null` when the call is complete. Plugins that do not know it ignore it |
 | `error` | `message` |
 
-`ProviderInfo` = `{ id, label, kind: "api" | "cli", ready, status, models: {id, label, note?}[], defaultModel, customModels, baseUrl?, cli?: { installed, version?, loggedIn, authMethod?, plan?, error? } }`. CLI status never includes account details.
+`ProviderInfo` = `{ id, label, kind: "api" | "cli", ready, status, models: {id, label, note?, contextWindow?}[], defaultModel, customModels, baseUrl?, cli?: { installed, version?, loggedIn, authMethod?, plan?, error? } }`. CLI status never includes account details.
 
 Every `prompt` ends with exactly one `turn_end`, whichever model runs it. Any prompt in a session may use a different model. `stopReason` is one of `end_turn`, `aborted`, `refusal`, `max_steps`, `command` (handled without a model turn), `busy`, `error`, or another API stop reason.
 

@@ -10,6 +10,7 @@ import { chartHtml, niceScale } from "../src/chart";
 import { diagramHtml, diagramLayout, layers } from "../src/diagram";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
 import { normalizeBaseUrl } from "../src/providers";
+import { cleanSummary, compactLimit, FALLBACK_COMPACT_AT, isContextOverflow, summaryBlock } from "../src/compaction";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
 import { formatUserMessage } from "../src/prompt";
@@ -120,6 +121,69 @@ describe("sessions", () => {
     expect(await loadSession("proj-sess", "../../etc/passwd")).toBeNull();
   });
 
+  it("keeps screenshots and other large strings out of the session file, once each, and puts them back on load", async () => {
+    const { readdir, readFile, stat, unlink } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const dir = join(process.env.NINEDESIGN_HOME!, "projects", "proj-blobs", "sessions");
+    const image = "iVBORw0KGgo".repeat(6000); // ~66 KB of "base64"
+    const html = `<div>${"x".repeat(40_000)}</div>`;
+    const s = createSession("proj-blobs", "long session");
+    const thread = threadFor(s, { provider: "anthropic", model: "claude-opus-5-5" });
+    const messages = [
+      { role: "user", content: "design a page" },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "render_html", input: { html } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }, { type: "text", text: "Screenshot" }] }] },
+      // The same screenshot again (a second look at the same frame): stored once.
+      { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }] },
+    ];
+    thread.messages.push(...structuredClone(messages));
+    await saveSession(s);
+
+    const raw = await readFile(join(dir, `${s.id}.json`), "utf8");
+    expect(raw.length).toBeLessThan(2_000);
+    expect(raw).toContain("9design-blob:");
+    expect(raw).toContain("design a page");
+    expect(await readdir(join(dir, "blobs"))).toHaveLength(2);
+    // What is in memory was not touched, and what comes back is identical to what went in.
+    expect(thread.messages).toEqual(messages);
+    const loaded = (await loadSession("proj-blobs", s.id))!;
+    expect(loaded.threads["anthropic:claude-opus-5-5"]!.messages).toEqual(messages);
+
+    // Saving again writes nothing new; a transcript with a missing blob is dropped, the session survives.
+    const before = (await stat(join(dir, "blobs"))).mtimeMs;
+    await saveSession(loaded);
+    expect((await stat(join(dir, "blobs"))).mtimeMs).toBe(before);
+    for (const f of await readdir(join(dir, "blobs"))) await unlink(join(dir, "blobs", f));
+    const holed = (await loadSession("proj-blobs", s.id))!;
+    expect(holed.log).toEqual(loaded.log);
+    expect(holed.threads).toEqual({});
+  });
+
+  it("lists sessions from an index, opening only files it has not seen", async () => {
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const dir = join(process.env.NINEDESIGN_HOME!, "projects", "proj-index", "sessions");
+    const a = createSession("proj-index", "first");
+    await saveSession(a);
+    const b = createSession("proj-index", "second");
+    await saveSession(b);
+    const index = JSON.parse(await readFile(join(dir, ".index.json"), "utf8"));
+    expect(Object.keys(index).sort()).toEqual([a.id, b.id].sort());
+    expect(index[a.id].summary).toMatchObject({ id: a.id, title: "first" });
+
+    // The listed title comes from the index while the file is unchanged...
+    index[a.id].summary.title = "from the index";
+    await writeFile(join(dir, ".index.json"), JSON.stringify(index));
+    expect((await listSessions("proj-index")).find((x) => x.id === a.id)?.title).toBe("from the index");
+    // ...a file the index does not know (an older version wrote it) is read, and the index is never taken for a session.
+    const c = { ...createSession("proj-index", "third"), updatedAt: "2099-01-01T00:00:00.000Z" };
+    await writeFile(join(dir, `${c.id}.json`), JSON.stringify(c));
+    const listed = await listSessions("proj-index");
+    expect(listed.map((x) => x.title)).toEqual(["third", expect.any(String), expect.any(String)]);
+    expect(listed).toHaveLength(3);
+    expect(Object.keys(JSON.parse(await readFile(join(dir, ".index.json"), "utf8")))).toHaveLength(3);
+  });
+
   it("keeps one thread per API model and per CLI, and recaps turns a thread missed", () => {
     const s = createSession("proj-threads", "x");
     const opus = threadFor(s, { provider: "anthropic", model: "claude-opus-5-5" });
@@ -183,6 +247,44 @@ describe("providers", () => {
     expect(args).toContain('developer_instructions="Say \\"hi\\""');
     expect(args.join(" ")).not.toContain("secret"); // the token travels in the environment
     expect(args.slice(-3)).toEqual(["resume", "th-1", "-"]);
+  });
+});
+
+describe("compaction", () => {
+  it("compacts at 80% of the window, earlier where that leaves no room for a reply, never under half", () => {
+    expect(compactLimit(1_000_000)).toBe(800_000);
+    expect(compactLimit(400_000)).toBe(320_000);
+    // 200k: a 64k reply and a step's tool results must still fit.
+    expect(compactLimit(200_000)).toBe(120_000);
+    expect(compactLimit(128_000)).toBe(64_000);
+    expect(compactLimit(32_000)).toBe(16_000);
+    // No window reported.
+    expect(compactLimit(undefined)).toBe(FALLBACK_COMPACT_AT);
+    // The user's own limit only lowers it; 0 switches compaction off.
+    expect(compactLimit(1_000_000, 250_000)).toBe(250_000);
+    expect(compactLimit(200_000, 250_000)).toBe(120_000);
+    expect(compactLimit(1_000_000, 0)).toBe(0);
+  });
+
+  it("recognizes each provider's too-long refusal, and nothing else", () => {
+    const refused = (message: string, extra: object = {}) => Object.assign(new Error(message), { status: 400 }, extra);
+    expect(isContextOverflow(refused("prompt is too long: 210000 tokens > 200000 maximum"))).toBe(true);
+    expect(isContextOverflow(refused("input length and `max_tokens` exceed context limit: 150000 + 64000 > 200000"))).toBe(true);
+    expect(isContextOverflow(refused("This model's maximum context length is 128000 tokens. However, your messages resulted in 130112 tokens."))).toBe(true);
+    expect(isContextOverflow(refused("Bad request", { code: "context_length_exceeded" }))).toBe(true);
+    expect(isContextOverflow(refused("The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."))).toBe(true);
+    expect(isContextOverflow(refused("messages.3: tool_use ids must be unique"))).toBe(false);
+    expect(isContextOverflow(refused("Your credit balance is too low"))).toBe(false);
+    expect(isContextOverflow(Object.assign(new Error("Rate limit: too many tokens per minute"), { status: 429 }))).toBe(false);
+    expect(isContextOverflow(new Error("fetch failed"))).toBe(false);
+  });
+
+  it("keeps a real summary and drops a reply that is not one", () => {
+    const text = `<summary>\n${"The user is making a landing page for a note-taking app. ".repeat(6)}\n</summary>`;
+    expect(cleanSummary(text)).toMatch(/^The user is making/);
+    expect(cleanSummary(text)).not.toContain("<summary>");
+    expect(cleanSummary("ok")).toBe("");
+    expect(summaryBlock("Frame 1:2 is the hero.")).toMatch(/^<conversation_summary>[\s\S]*Frame 1:2 is the hero\.\n<\/conversation_summary>$/);
   });
 });
 

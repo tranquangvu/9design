@@ -23,7 +23,9 @@
         ├── design-system.json      the chosen design system (+ when it was applied, style guide frame id)
         ├── skills.json             skills switched off for this project
         ├── skills/<name>/SKILL.md  project-only skills
-        └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model)
+        └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model: transcript, context size, the summary a compacted thread starts from)
+            sessions/blobs/<sha256>     large strings of the transcripts (screenshots, rendered HTML), stored once and referenced as "9design-blob:<sha256>"
+            sessions/.index.json        session summaries by id, so the list does not open every session
 ```
 
 - All of these are plain files. Edit them by hand, sync them, or put them in git.

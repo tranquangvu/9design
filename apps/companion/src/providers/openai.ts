@@ -38,7 +38,8 @@ function makeAdapter(opts: Options): ApiAdapter {
     }
     const tools = p.tools.map(toTool);
     const usage = zeroUsage();
-    const done = (stopReason: string): TurnResult => ({ stopReason, usage });
+    let contextTokens = 0;
+    const done = (stopReason: string): TurnResult => ({ stopReason, usage, ...(contextTokens ? { contextTokens } : {}) });
     let extras: Partial<ChatCompletionCreateParamsStreaming> = {
       stream_options: { include_usage: true },
       ...(opts.reasoning ? { reasoning_effort: p.effort } : {}),
@@ -64,6 +65,7 @@ function makeAdapter(opts: Options): ApiAdapter {
       usage.inputTokens += streamed.usage.input;
       usage.cacheReadTokens += streamed.usage.cached;
       usage.outputTokens += streamed.usage.output;
+      contextTokens = streamed.usage.input + streamed.usage.cached + streamed.usage.output;
 
       if (streamed.finish === "content_filter") return done("refusal");
       if (streamed.finish === "length" && streamed.toolCalls.length) {
@@ -88,6 +90,7 @@ function makeAdapter(opts: Options): ApiAdapter {
       }
       if (images.length) messages.push({ role: "user", content: images });
       if (p.signal.aborted) return done("aborted");
+      if (p.contextLimit && contextTokens > p.contextLimit) return done("context_limit");
     }
     return done("max_steps");
   };
@@ -141,12 +144,19 @@ const NOT_CHAT = /(embed|whisper|tts|audio|realtime|transcribe|dall-e|image|mode
 /** List chat models (also verifies the key). */
 export async function listOpenAIModels(apiKey: string, baseUrl: string | undefined, filterChat: boolean): Promise<ModelInfo[]> {
   const client = new OpenAI({ apiKey: apiKey || "not-needed", ...(baseUrl ? { baseURL: baseUrl } : {}), maxRetries: 1, timeout: 15_000 });
-  const ids: string[] = [];
-  for await (const m of client.models.list()) ids.push(m.id);
-  return ids
+  const windows = new Map<string, number | undefined>();
+  for await (const m of client.models.list()) windows.set(m.id, reportedWindow(m));
+  return [...windows.keys()]
     .filter((id) => !filterChat || (/^(gpt|o\d|chatgpt)/i.test(id) && !NOT_CHAT.test(id)))
     .sort(newestFirst)
-    .map((id) => ({ id, label: id }));
+    .map((id) => ({ id, label: id, ...(windows.get(id) ? { contextWindow: windows.get(id)! } : {}) }));
+}
+
+/** OpenAI does not list a model's context window; several compatible endpoints do (OpenRouter, Groq, Together). */
+function reportedWindow(model: object): number | undefined {
+  const m = model as Record<string, unknown>;
+  const value = [m.context_length, m.context_window, m.max_context_length].find((v) => typeof v === "number" && v > 0);
+  return value as number | undefined;
 }
 
 /** Higher version numbers first, then shorter (base) ids before variants. */

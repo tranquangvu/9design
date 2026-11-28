@@ -21,7 +21,8 @@ export const runGeminiTurn: ApiAdapter = async (p) => {
   const ai = client(p.apiKey, p.baseUrl ?? process.env.NINEDESIGN_GEMINI_BASE_URL);
   const contents = p.messages as Content[];
   const usage = zeroUsage();
-  const done = (stopReason: string): TurnResult => ({ stopReason, usage });
+  let contextTokens = 0;
+  const done = (stopReason: string): TurnResult => ({ stopReason, usage, ...(contextTokens ? { contextTokens } : {}) });
   const config = {
     systemInstruction: [p.system.base, p.system.workspace].filter(Boolean).join("\n\n"),
     tools: declarations(p.tools),
@@ -58,6 +59,7 @@ export const runGeminiTurn: ApiAdapter = async (p) => {
     usage.inputTokens += stepUsage.input;
     usage.cacheReadTokens += stepUsage.cached;
     usage.outputTokens += stepUsage.output;
+    contextTokens = stepUsage.input + stepUsage.cached + stepUsage.output;
 
     if (finish === "SAFETY" || finish === "PROHIBITED_CONTENT" || finish === "BLOCKLIST") return done("refusal");
     const calls = parts.flatMap((part) => (part.functionCall ? [part.functionCall] : []));
@@ -71,6 +73,7 @@ export const runGeminiTurn: ApiAdapter = async (p) => {
     for (const call of calls) responses.push(await functionResponse(call, p));
     contents.push({ role: "user", parts: responses });
     if (p.signal.aborted) return done("aborted");
+    if (p.contextLimit && contextTokens > p.contextLimit) return done("context_limit");
   }
   return done("max_steps");
 };
@@ -101,7 +104,7 @@ export async function listGeminiModels(apiKey: string): Promise<ModelInfo[]> {
     const id = (m.name ?? "").replace(/^models\//, "");
     if (!id.startsWith("gemini") || !(m.supportedActions ?? []).includes("generateContent")) continue;
     if (/(embedding|image|tts|audio|live|robotics)/i.test(id)) continue;
-    out.push({ id, label: m.displayName || id });
+    out.push({ id, label: m.displayName || id, ...(m.inputTokenLimit ? { contextWindow: m.inputTokenLimit } : {}) });
   }
   return out.sort((a, b) => newestFirst(a.id, b.id));
 }

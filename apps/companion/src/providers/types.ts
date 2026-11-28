@@ -23,12 +23,21 @@ export interface ApiTurnParams {
   /** Raw Anthropic-format stream events (tool input as it streams), for adapters that have them. */
   onStreamEvent?(event: unknown): void;
   signal: AbortSignal;
+  /**
+   * Stop between two steps (after a step's tool results are in the transcript) once a request held
+   * more tokens than this, with stopReason "context_limit": the caller compacts and continues.
+   */
+  contextLimit?: number;
+  /** A smaller reply budget than the adapter's default (the summary request, made on a nearly full thread). */
+  maxOutputTokens?: number;
 }
 
 export interface TurnResult {
-  /** end_turn | aborted | refusal | max_steps | max_tokens | error | provider-specific */
+  /** end_turn | aborted | refusal | max_steps | max_tokens | context_limit | error | provider-specific */
   stopReason: string;
   usage: Usage;
+  /** Tokens the latest request held, prompt and reply together: how full the thread is (API adapters). */
+  contextTokens?: number;
 }
 
 export type ApiAdapter = (params: ApiTurnParams) => Promise<TurnResult>;

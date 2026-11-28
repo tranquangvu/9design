@@ -15,7 +15,7 @@ import { claudeCode } from "../cli/claudeCode";
 import { codex } from "../cli/codex";
 import { findBinary, type CliDriver } from "../cli/common";
 import { removeKey, resolveKey, saveConfig, storeKey, type Config } from "../config";
-import { ANTHROPIC_MODELS, runAnthropicTurn, verifyAnthropicKey } from "./anthropic";
+import { ANTHROPIC_MODELS, anthropicContextWindow, runAnthropicTurn, verifyAnthropicKey } from "./anthropic";
 import { listGeminiModels, runGeminiTurn } from "./gemini";
 import { listOpenAIModels, runCompatibleTurn, runOpenAITurn } from "./openai";
 import type { ApiAdapter } from "./types";
@@ -43,6 +43,7 @@ export const providerLabel = (id: ProviderId) => (isApiProvider(id) ? API_LABELS
 
 const CLI_TTL_MS = 60_000;
 const MODELS_TTL_MS = 10 * 60_000;
+const WINDOW_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * What the user can run right now: API providers with a key, CLIs that are
@@ -51,6 +52,9 @@ const MODELS_TTL_MS = 10 * 60_000;
 export class Catalog {
   private cli = new Map<CliProviderId, { at: number; bin?: string; status: CliStatus }>();
   private models = new Map<ApiProviderId, ModelCache>();
+  /** Context windows by "provider:model": what the provider reports, and what a refused request taught us. */
+  private windows = new Map<string, { at: number; tokens?: number }>();
+  private overflowed = new Map<string, number>();
 
   constructor(private config: Config) {}
 
@@ -77,6 +81,44 @@ export class Catalog {
   checkRef(ref: ModelRef) {
     if (!ref || ![...API_PROVIDERS, ...CLI_PROVIDERS].includes(ref.provider as never)) throw new Error("Unknown provider");
     if (typeof ref.model !== "string" || !MODEL_ID.test(ref.model)) throw new Error("Invalid model id");
+  }
+
+  /**
+   * How many input tokens an API model accepts, or undefined when nobody says: Anthropic and Gemini
+   * report it per model, some OpenAI-compatible endpoints list it, OpenAI does not. A request the
+   * provider refused as too long (`noteOverflow`) lowers it for the rest of this run.
+   */
+  async contextWindow(ref: ModelRef): Promise<number | undefined> {
+    if (!isApiProvider(ref.provider)) return undefined;
+    const key = `${ref.provider}:${ref.model}`;
+    const learned = this.overflowed.get(key);
+    const reported = await this.reportedWindow(ref.provider, ref.model, key).catch(() => undefined);
+    return learned && reported ? Math.min(learned, reported) : (learned ?? reported);
+  }
+
+  /** A thread of this size was the last that fit: the model's window is about that, whatever was reported. */
+  noteOverflow(ref: ModelRef, fittingTokens: number | undefined) {
+    if (fittingTokens && fittingTokens > 0) this.overflowed.set(`${ref.provider}:${ref.model}`, fittingTokens);
+  }
+
+  private async reportedWindow(id: ApiProviderId, model: string, key: string): Promise<number | undefined> {
+    const apiKey = (await resolveKey(this.config, id)) ?? "";
+    if (id !== "anthropic") {
+      if (id === "compatible" ? !this.config.compatibleBaseUrl : !apiKey) return undefined;
+      return (await this.apiModels(id, apiKey, false)).models.find((m) => m.id === model)?.contextWindow;
+    }
+    const hit = this.windows.get(key);
+    if (hit && Date.now() - hit.at < WINDOW_TTL_MS) return hit.tokens;
+    if (!apiKey) return undefined;
+    let tokens: number | undefined;
+    let at = Date.now();
+    try {
+      tokens = await anthropicContextWindow(apiKey, model, process.env.ANTHROPIC_BASE_URL);
+    } catch {
+      at -= WINDOW_TTL_MS - MODELS_TTL_MS; // could not ask (offline, a custom id): try again in ten minutes
+    }
+    this.windows.set(key, { at, ...(tokens ? { tokens } : {}) });
+    return tokens;
   }
 
   /** Binary and status of a CLI provider. */

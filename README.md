@@ -156,6 +156,7 @@ node apps/companion/dist/9design.mjs convert page.html  # print the DSL render_h
 | `apiKeys` | — | Only used when no OS keychain is available. |
 | `effort` | `high` | `low` \| `medium` \| `high` \| `xhigh` \| `max`. Anthropic effort and OpenAI `reasoning_effort`. Trades quality for cost and latency. |
 | `port` | `7777` | Must match `networkAccess` in `apps/plugin/manifest.json`. |
+| `compactAtTokens` | none | A conversation is compacted automatically when it nears the model's context window (about 80% of it): the model summarizes it and continues from the summary, in the same chat. Set a number to compact earlier (long threads cost more on every step); `0` never compacts. |
 
 Files the agent reads (all optional, plain Markdown, editable by hand or from the Project panel):
 
