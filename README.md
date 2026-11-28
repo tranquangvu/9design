@@ -1,4 +1,9 @@
-# 9design
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-dark.png">
+    <img src="assets/brand/wordmark-light.png" alt="9design" width="216">
+  </picture>
+</h1>
 
 AI design agent that draws directly on the Figma canvas. You describe a screen or a change in a Figma plugin. A companion app on your own machine runs the model you pick for each prompt (Claude, GPT, Gemini, any OpenAI-compatible model, or your own signed-in Claude Code or Codex), and the plugin renders the result as real, editable Figma layers: auto layout, text, icons, images, and instances of your own components.
 
@@ -181,6 +186,7 @@ pnpm typecheck       # typecheck every package
 
 - [Architecture](docs/architecture.md): components, agent loop, tools, context and caching, security model
 - [DSL reference](docs/dsl.md): node types, paints, tokens, sizing rules, the update tool
+- [Publishing](docs/publishing.md): putting the plugin on the Figma Community (icon, cover, listing copy, blockers)
 - [Design system](docs/design-system.md): the setup panel, what is written into the file, and how the agent follows it
 - [HTML → Figma](docs/html.md): how `render_html` converts HTML + Tailwind, and how the page is locked down
 - [Protocol](docs/protocol.md): WebSocket messages between plugin and companion

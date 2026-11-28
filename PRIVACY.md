@@ -16,6 +16,7 @@
 - **Fonts and icons.** Google Fonts (fonts.googleapis.com, fonts.gstatic.com) and Iconify (api.iconify.design), fetched to draw designs.
 - **Images in designs.** Images are downloaded from the public https URLs in the design. When you add a key, photos come from Unsplash or Pexels, which receive the search terms; Unsplash is notified when a photo is used, as its terms require.
 - **Brand import (`/brand`).** The companion fetches the website you name.
+- **Design references.** When the agent looks at real UI for reference, the companion opens pages of the built-in reference sites (shadcnspace.com, shadcnblocks.com, motionsites.ai) and of sites you saved or linked yourself, in a separate headless browser that keeps no cookies and signs in nowhere. Once a week it also reads the listing pages of the built-in sites to keep a local catalog, one page at a time and honoring robots.txt; turn this off in the Project panel or with `NINEDESIGN_REFERENCE_SYNC=off`. Pages already seen are kept in `~/.9design` for two weeks.
 - **Figma comments (`/comments`).** The companion reads and replies to the file's comments through the Figma API with your token.
 - **Update checks.** The companion asks the npm registry for the latest version. Turn this off with `NINEDESIGN_UPDATE_CHECK=off`.
 

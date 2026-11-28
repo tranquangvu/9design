@@ -2,6 +2,7 @@ import { CheckIcon, CircleIcon, SparklesIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
+import { Logo } from "./Logo";
 
 const SAMPLES = [
   "A pricing page for a note-taking app with 3 plans",
@@ -61,6 +62,13 @@ export function GettingStarted({
   const next = steps.findIndex((s) => !s.done);
   return (
     <div className="flex flex-col gap-3 py-2">
+      <div className="flex items-center gap-2.5 px-1 pt-1">
+        <Logo className="size-8" />
+        <div className="flex flex-col">
+          <span className="text-sm font-semibold">9design</span>
+          <span className="text-xs text-muted-foreground">Describe a screen and it is drawn on your canvas.</span>
+        </div>
+      </div>
       <div className="flex flex-col gap-1 rounded-lg border p-2.5">
         <span className="px-1 text-xs font-medium text-muted-foreground">Getting started</span>
         {steps.map((s, i) => (

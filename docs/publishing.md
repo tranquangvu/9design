@@ -1,40 +1,83 @@
-# Publishing
+# Publishing the plugin to the Figma Community
 
-Two things ship: the **companion** (an npm package with the `9design` command) and the **Figma plugin** (Figma Community). Neither is published yet. This is the checklist for when the owner decides to.
+Figma shows a development plugin (imported from `manifest.json`) with a placeholder `</>` icon in the Tools list and on the plugin window, and the manifest has no field for an icon. The icon and the cover image are set in Figma's publish dialog. This page is the checklist and the copy for that dialog.
 
-## Before any release
-- [ ] `pnpm typecheck && pnpm test && pnpm build` clean.
-- [ ] `/selftest` passes in Figma desktop (current version). Go through [qa-checklist.md](qa-checklist.md).
-- [ ] `pnpm eval` on the default model: the score is not lower than the last release's.
-- [ ] Versions bumped together: `apps/companion/package.json`, `apps/companion/src/version.ts`, and `PROTOCOL_VERSION` when the protocol changed incompatibly.
-- [ ] Decide the license (none is set) and add `LICENSE` plus the `license` field.
+Publishing is done by the owner, from the Figma desktop app, with two-factor authentication on the Figma account. On the Starter and Professional plans a plugin can only be published to the Community (public, reviewed by Figma; the review can take up to two weeks). Sharing privately inside an organization needs the Organization or Enterprise plan.
 
-## Companion on npm
-The package is `@9design/companion`, with the `9design` binary (`dist/9design.mjs`, one bundled file plus the built-in `skills/`).
-1. In `apps/companion/package.json`:
-   - remove `"private": true`;
-   - add `"files": ["dist", "skills"]`, `"engines": { "node": ">=20" }`, `"publishConfig": { "access": "public" }`, a description, a repository and the license.
-2. `pnpm --filter @9design/companion build`, then `npm pack` and inspect the tarball. It must contain no `test/`, no `.tmp/` and no keys.
-3. `npm publish` from `apps/companion`.
-4. Users install it:
-   - `npm i -g @9design/companion` (or `npx @9design/companion`);
-   - then `9design` to start;
-   - `9design doctor` to check the setup;
-   - `9design service install` to start at login (macOS).
-5. Update checks. The companion asks the npm registry for the latest version at startup, and `doctor` does too (`NINEDESIGN_UPDATE_CHECK=off` disables both). The plugin shows a banner when a newer one exists.
+## Before publishing: blockers
 
-## Plugin on Figma Community
-1. Create the plugin in Figma: Plugins → Development → New plugin. Copy the real `id` into `apps/plugin/manifest.json` (now `9design-dev`).
-2. Network access. The plugin only talks to the companion on `localhost:7777`. Check the current review rules for local-server plugins. If `localhost` is not accepted in `allowedDomains` for published plugins, document that the plugin must be used in development mode, or move it to `devAllowedDomains` plus a hosted relay, which is a product decision. Never widen it to arbitrary domains.
-3. Listing:
-   - name, tagline, description;
-   - a cover (1920×960) and 3-5 screenshots: generate, review card, flows, /responsive, handoff;
-   - a short video;
-   - the requirement: "needs the free 9design companion app on your computer".
-4. Privacy and data use. Link [PRIVACY.md](../PRIVACY.md). Figma asks what data leaves the file: designs go to the companion on the user's own computer, and from there to the model provider the user picked.
-5. Build `apps/plugin/dist` and publish from Figma desktop: Plugins → Manage plugins → Publish.
-6. After publishing, install it from the Community page, pair it with a fresh companion and run `/selftest`.
+1. **People must be able to install the companion.** The plugin does nothing without the companion on `localhost:7777`, and Figma's reviewers test the plugin. The companion is published to npm as `@9design/companion` (`npm i -g @9design/companion`, then `9design`); the package is ready (see [Publishing the companion to npm](#publishing-the-companion-to-npm)) but not published yet.
+2. **Subscription CLIs.** Running the user's own Claude Code or Codex headless is not explicitly covered by those vendors' terms (see the README's Terms note). Decide whether the published build keeps that option.
+3. **Privacy policy.** `PRIVACY.md` is a draft. Review it and host it at a public URL for the listing and the data security form.
 
-## Support
-- `9design doctor` output and the plugin's chat log are what to ask for in bug reports.
-- The data directory is `~/.9design`: projects, sessions, memory, skills, exports, evals, spend.
+## In the publish dialog
+
+Open a file in Figma desktop, then Figma menu → Plugins → Manage plugins → `…` next to 9design → Publish.
+
+### Plugin id
+
+The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. When Figma assigns the plugin its id (at publish time, or with Plugins → Development → New plugin), replace it in `apps/plugin/manifest.json`, rebuild (`pnpm build`) and commit it: every later update is published to that id.
+
+### Describe your resource
+
+- **Name:** 9design
+- **Tagline:** The AI design agent that draws on your canvas
+- **Category:** Design tools
+- **Description:**
+
+  > Describe a screen, a flow or a change, and 9design draws it on your canvas as real, editable Figma layers: auto layout, text styles, variables and instances of your own components.
+  >
+  > - **Your design system, not a lookalike.** It sets up a design system for the file (colors, spacing, radius and type as variables named like Tailwind classes, text styles, components) and binds every design to it. Controls are instances of your components, icons are icon components, and repeated blocks such as headers, cards and rows become components reused on every page.
+  > - **Web and app screens.** Responsive pages at every breakpoint, app screens on iPhone, Android and iPad with real system bars, multi-page flows wired as a prototype.
+  > - **Reviewed before you see it.** A second pass screenshots and measures each design and fixes cut-off text, contrast, uneven cards and misaligned buttons.
+  > - **Edits, not just generation.** Select layers and ask for a change.
+  > - **Your model, your keys.** Use your own Anthropic, OpenAI or Gemini API key or an OpenAI-compatible endpoint. Everything runs through a small companion app on your own computer; there is no 9design server or account.
+  >
+  > **Setup:** install and start the companion (`npm i -g @9design/companion`, then `9design`), open the plugin and paste the pairing token it prints, then add a model.
+
+### Choose some images
+
+- **Icon:** `assets/brand/figma-icon-128.png` (128×128)
+- **Thumbnail:** `assets/brand/figma-cover.png` (1920×1080)
+- **Carousel (optional, up to nine):** screenshots of the plugin next to designs it made, e.g. the chat with a finished design, the design system page, a responsive page at three widths.
+- **Playground file (optional):** a Figma file with a design system already applied, so people can try edits right away.
+
+### Data security (draft answers, to check against the final build)
+
+| Question | Answer |
+| --- | --- |
+| Does the plugin access the network? | Only the companion app on the user's own computer (`http://localhost:7777`, `ws://localhost:7777`), as declared in `networkAccess`. |
+| Does the plugin collect or store user data on a server you control? | No. There is no 9design server. Prompts, sessions, memory and settings stay on the user's computer (`~/.9design`); keys are in the OS keychain. |
+| Is data sent to third parties? | Only by the companion, and only for what the user asks: the prompt and design context to the model provider the user picked (with the user's own key or CLI), fonts and icons (Google Fonts, Iconify), photos (Unsplash or Pexels with the user's key), the website named in `/brand`, reference sites the agent looks at, Figma comments (with the user's Figma token), and an npm version check. See `PRIVACY.md`. |
+| Is file content read? | Yes, the layers the agent works on (selection, page structure, screenshots) are read and sent to the model the user chose. |
+| Is anything stored in the Figma file? | A project id and the team kit (design system, project brief, project memory, project skills) in the file's plugin data. Never keys or personal instructions. |
+
+### Add the final details
+
+- **Network access** shows as *Restricted network access* (two localhost entries). The manifest's `reasoning` explains them.
+- **Support contact:** the owner's choice.
+- **Comments:** the owner's choice.
+
+## After approval
+
+- Put the Community link in the README.
+- Updates: bump the version, `pnpm build`, then Manage plugins → `…` → Publish new version.
+
+## Publishing the companion to npm
+
+`apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. `npm pack` gives a 1.7 MB tarball with the bundle, the built-in skills, `README.md` and `THIRD_PARTY_NOTICES.md`.
+
+Before the first publish:
+
+- **License.** The repository has no license yet. Add one (a `LICENSE` file and `"license"` in `apps/companion/package.json`) before publishing; without it nobody may legally use the package.
+- **The `@9design` scope.** It does not exist on npm yet. Create the free organization `9design` on npmjs.com (or rename the package, e.g. to the unscoped `9design`, and update the update check in `apps/companion/src/doctor.ts` and the install lines in the docs).
+- **The code becomes public.** The bundle is readable JavaScript, so publishing makes the companion's code public even while the repository stays private.
+
+Publish (from the repository root; npm asks for the one-time code of your npm account):
+
+```bash
+npm login
+pnpm --filter @9design/companion publish --access public
+```
+
+`pnpm publish` (unlike `npm publish`) refuses a dirty working tree and checks the branch; run it on `main` after committing. Later releases: bump `version` in `apps/companion/package.json` and `apps/companion/src/version.ts`, commit, publish again.
