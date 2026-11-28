@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { BlocksIcon, BrainCircuitIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, SparklesIcon, Undo2Icon, XIcon } from "lucide-react";
+import { BlocksIcon, BrainCircuitIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaintbrushVerticalIcon, SparklesIcon, Undo2Icon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -451,7 +451,7 @@ export function App() {
             <BrainCircuitIcon />
           </IconButton>
           <IconButton label="Design system: style, colors, fonts and tokens" onClick={() => setShowDesign(true)}>
-            <PaletteIcon />
+            <PaintbrushVerticalIcon />
           </IconButton>
           <IconButton label="Skills: design guides the agent follows; add your own from GitHub" onClick={() => setShowSkills(true)}>
             <BlocksIcon />
