@@ -7,6 +7,7 @@ describe("activity lines", () => {
     expect(activityLabel("update", { changes: [{}, {}], delete: [{}] })).toBe("Editing 2 layers, removing 1");
     expect(activityLabel("screenshot")).toBe("Looking at the result");
     expect(activityLabel("load_skill", { name: "landing-page" })).toBe("Using the landing-page skill");
+    expect(activityLabel("submit_review")).toBe("Submit review");
     expect(activityLabel("render")).toBe("Drawing"); // replayed from history: no input
     expect(activityLabel("brand_new_tool")).toBe("brand new tool");
   });

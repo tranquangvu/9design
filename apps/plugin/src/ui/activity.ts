@@ -79,6 +79,8 @@ export function activityLabel(name: string, input?: unknown): string {
       return "Adding sticky notes";
     case "figjam_diagram":
       return "Drawing a diagram";
+    case "submit_review":
+      return "Submit review";
     case "load_skill":
       return i.name ? `Using the ${i.name} skill` : "Using a skill";
     default:
