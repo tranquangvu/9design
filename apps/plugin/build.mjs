@@ -3,7 +3,8 @@
 // The UI is React + shadcn/ui; its Tailwind CSS is compiled here for the classes the sources use.
 import * as esbuild from "esbuild";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import { compile, optimize } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 
@@ -29,6 +30,26 @@ async function tailwind() {
   return watch ? css : optimize(css, { minify: true }).code;
 }
 
+/**
+ * Inter, Figma's own UI font, inlined as @font-face rules with base64 woff2 (variable weight 100-900,
+ * upright and italic, every subset Inter ships: Latin, Latin Extended, Vietnamese, Cyrillic, Greek).
+ * The plugin UI may not fetch fonts and most systems lack Inter, so it travels inside ui.html.
+ * Source: @fontsource-variable/inter (SIL Open Font License 1.1, see its LICENSE file).
+ */
+async function interFontFaces() {
+  const require = createRequire(import.meta.url);
+  const rules = [];
+  for (const sheet of ["wght.css", "wght-italic.css"]) {
+    const path = require.resolve(`@fontsource-variable/inter/${sheet}`);
+    let css = await readFile(path, "utf8");
+    const files = [...new Set([...css.matchAll(/url\(\.\/(files\/[\w.-]+\.woff2)\)/g)].map((m) => m[1]))];
+    for (const f of files) css = css.replaceAll(`url(./${f})`, `url(data:font/woff2;base64,${(await readFile(resolve(dirname(path), f))).toString("base64")})`);
+    // The family is "Inter" here, the name Figma and index.css use.
+    rules.push(css.replaceAll("'Inter Variable'", "Inter").replace(/\/\*[^*]*\*\/\s*/g, ""));
+  }
+  return rules.join("");
+}
+
 const inlineHtml = {
   name: "inline-html",
   setup(build) {
@@ -36,7 +57,8 @@ const inlineHtml = {
       if (result.errors.length) return;
       const js = result.outputFiles.find((f) => f.path.endsWith(".js"))?.text ?? "";
       const css = await tailwind();
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body><div id="app"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
+      const fonts = await interFontFaces();
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${fonts}</style><style>${css}</style></head><body><div id="app"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
       await mkdir("dist", { recursive: true });
       await writeFile("dist/ui.html", html);
       console.log(`  dist/ui.html  ${(html.length / 1024).toFixed(1)}kb`);

@@ -90,7 +90,7 @@ Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible cha
 ### Plugin UI (`apps/plugin/src/ui`)
 - Build screens from the shadcn components in `components/ui/` and Tailwind utilities with the semantic tokens (`bg-background`, `text-muted-foreground`, `border`, …). No hard-coded colors: they must follow Figma's theme.
 - New shadcn components: take the Base UI version (shadcn's `registry/bases/base/ui/*`), replace its `cn-*` style classes with utilities and import `cn` from `../../lib/utils`. Do not add `radix-ui`.
-- The UI is one inlined HTML file with network access limited to the companion: no CDNs, no web fonts.
+- The UI is one inlined HTML file with network access limited to the companion: no CDNs, nothing fetched at runtime. The only font is Inter (Figma's UI font), inlined as base64 by `build.mjs` from the pinned `@fontsource-variable/inter` (OFL); don't add other fonts or font URLs.
 - The chat transcript (`ChatLog.tsx`) is virtualized with `@tanstack/react-virtual` and its rows are memoized; streamed text is batched in `App.tsx`. Keep a new kind of row inside that list (not next to it), keep rows free of state that must survive scrolling out of view, and keep `useStickToBottom` as the only thing that scrolls the chat.
 
 ### Figma plugin sandbox (`apps/plugin/src/main`)
