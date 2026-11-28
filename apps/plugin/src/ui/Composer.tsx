@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpIcon, FileIcon, FileTextIcon, FolderIcon, FrameIcon, PaperclipIcon, PlusIcon, SlashIcon, SquareIcon, WandSparklesIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, BlocksIcon, FileIcon, FileTextIcon, FolderIcon, FrameIcon, PaperclipIcon, PlusIcon, SlashIcon, SquareIcon, XIcon } from "lucide-react";
 import type { Attachment, PromptContext, SkillSummary } from "@9design/shared";
 import { filesFromDrop, readAttached, type TextFile } from "./attachments";
 import { Button } from "./components/ui/button";
@@ -248,7 +248,7 @@ export function Composer({
               </DropdownMenuItem>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <WandSparklesIcon /> Skills
+                  <BlocksIcon /> Skills
                 </DropdownMenuSubTrigger>
                 <DropdownMenuContent side="right" className="max-h-72 w-56">
                   {skills.map((s) => (

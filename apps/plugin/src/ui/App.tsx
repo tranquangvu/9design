@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { CpuIcon, FolderIcon, Loader2Icon, Maximize2Icon, PaletteIcon, SparklesIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
+import { BlocksIcon, BotIcon, BoxIcon, Loader2Icon, Maximize2Icon, PaletteIcon, SparklesIcon, Undo2Icon, XIcon } from "lucide-react";
 import {
   INTERNAL_TOOL_INPUTS,
   TOOL_INPUTS,
@@ -448,16 +448,16 @@ export function App() {
             </span>
           </div>
           <IconButton label="Models: API keys and signed-in CLIs" onClick={() => setShowModels(true)}>
-            <CpuIcon />
+            <BotIcon />
           </IconButton>
           <IconButton label="Design system: style, colors, fonts and tokens" onClick={() => setShowDesign(true)}>
             <PaletteIcon />
           </IconButton>
           <IconButton label="Skills: design guides the agent follows; add your own from GitHub" onClick={() => setShowSkills(true)}>
-            <WandSparklesIcon />
+            <BlocksIcon />
           </IconButton>
           <IconButton label="Project: brief, instructions and memory" onClick={() => setShowProject(true)}>
-            <FolderIcon />
+            <BoxIcon />
           </IconButton>
         </header>
 
