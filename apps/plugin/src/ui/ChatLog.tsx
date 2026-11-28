@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  BlocksIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -20,6 +19,7 @@ import {
   PaintbrushIcon,
   PencilIcon,
   PenToolIcon,
+  PuzzleIcon,
   ScanSearchIcon,
   ShieldCheckIcon,
   SparklesIcon,
@@ -300,8 +300,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   wire_states: MousePointerClickIcon,
   sticky_notes: StickyNoteIcon,
   figjam_diagram: NetworkIcon,
-  load_skill: BlocksIcon,
-  read_skill_file: BlocksIcon,
+  load_skill: PuzzleIcon,
+  read_skill_file: PuzzleIcon,
 };
 
 /** How many steps a live run shows before "earlier steps" (the newest stay in view). */
