@@ -70,9 +70,9 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `save_version` | plugin | A named version in the file's history |
 | `audit_design_system` | plugin | Values that match a token but are not bound (fix binds them), off-system colors and type, drawn layers that should be instances |
 | `wire_states` | plugin (internal) | Interactive components: Default → Hover on hover, → Pressed on press |
-| `componentize` | plugin | Turn repeated frames into a component and instances (keeps each copy's texts and sizing) |
+| `componentize` | plugin | Turn repeated frames into a component and instances (keeps each copy's texts, images and sizing); `page` keeps the new main component on another page, `componentId` reuses an existing one (data-shared blocks) |
 | `sticky_notes` | plugin | FigJam: sticky notes in labeled columns |
-| `figjam_diagram`, `prototype_map`, `inspect_node`, `selftest_cleanup`, `kit_read`, `kit_write` | plugin (internal) | FigJam diagrams, where prototype elements lead (usability tests), self-test read-backs, the team kit in the file |
+| `figjam_diagram`, `prototype_map`, `inspect_node`, `selftest_cleanup`, `kit_read`, `kit_write`, `use_page` | plugin (internal) | FigJam diagrams, where prototype elements lead (usability tests), self-test read-backs, the team kit in the file, returning to the user's page after a background step |
 | `reply_comment` | companion | Reply on a Figma comment thread (/comments turns) |
 | `prototype_map`, `submit_usability` | companion | Usability test turns: the prototype map and the persona's result |
 | `apply_design_system` | plugin (internal) | Write the Theme variables and text styles. Called by the companion when the user applies a design system ([design-system.md](design-system.md)) |

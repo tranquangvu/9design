@@ -32,7 +32,9 @@ export interface ConvertOptions {
   /** Snap gaps and padding to the Tailwind spacing scale. */
   snapSpacing?: boolean;
   /** Turn an element into an instance of a file component (e.g. kit classes → the design system's components). */
-  instance?: (info: InstanceInfo) => { componentId: string; properties: Record<string, string | boolean> } | null;
+  instance?: (info: InstanceInfo) => { componentId: string; properties: Record<string, string | boolean>; fixedHeight?: boolean; name?: string } | null;
+  /** Icons become instances of icon components: componentId is `prefix + icon id` (resolved after conversion), scaled from `size`. */
+  iconInstances?: { prefix: string; size: number };
 }
 
 export interface InstanceInfo {
@@ -40,6 +42,14 @@ export interface InstanceInfo {
   /** The element's text when it holds nothing but text ("" when empty, null when it has other content). */
   text: string | null;
   field?: RawEl["field"];
+  /** Text with icons around it (buttons): the label and the Iconify ids before / after it, or the only icon. */
+  icons?: { text: string; leading?: string; trailing?: string; only?: string };
+  /** How the element looks, for buttons drawn without kit classes: its tag, fill and stroke tokens (or hex) and height. */
+  look?: { tag: string; fill?: string; stroke?: string; height: number };
+  /** Every text inside the element, in reading order (titles and descriptions of alerts, toasts). */
+  texts?: string[];
+  /** Every icon inside the element, in reading order. */
+  iconIds?: string[];
 }
 
 /** A layout problem the browser measured (Figma has no line metrics), reported with the DSL id of the layer. */
@@ -57,6 +67,8 @@ export interface ConvertResult {
   photos: { id: string; query: string; width: number; height: number; kind?: "photo" | "illustration" }[];
   /** HTML id attribute → DSL id (for reporting Figma ids back to the model). */
   ids: Record<string, string>;
+  /** Blocks marked data-shared="Name": DSL ids of every copy, in document order (they become one component). */
+  shared: { id: string; name: string }[];
 }
 
 type Sizing = number | "fill" | "hug";
@@ -137,6 +149,8 @@ class Converter {
   private notes = new Map<string, number>();
   private ids: Record<string, string> = {};
   private checks: ConvertCheck[] = [];
+  private shared: { id: string; name: string }[] = [];
+  private drawnKit: { id: string; kind: string }[] = [];
   private photos: ConvertResult["photos"] = [];
   private used = new Set<string>();
   private counter = 0;
@@ -177,7 +191,7 @@ class Converter {
       height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
     });
     const warnings = [...this.notes].map(([text, n]) => (n > 1 ? `${text} (${n}×)` : text));
-    return { nodes: this.nodes as DslNode[], warnings, ids: this.ids, checks: this.checks, photos: this.photos };
+    return { nodes: this.nodes as DslNode[], warnings: [...warnings, ...this.drawnKitWarning()], ids: this.ids, checks: this.checks, photos: this.photos, shared: this.shared };
   }
 
   /** A lone word on the last line leaves a hole under a paragraph; a heading's last line should not be a stub. */
@@ -400,6 +414,22 @@ class Converter {
     } as Visual;
   }
 
+  /** Kit blocks drawn as plain layers outside any shared block, as one warning for the model. */
+  private drawnKitWarning(): string[] {
+    if (!this.drawnKit.length) return [];
+    const parentOf = new Map(this.nodes.map((n) => [n.id as string, n.parent as string | undefined]));
+    const shared = new Set(this.shared.map((m) => m.id));
+    const inShared = (id: string) => {
+      for (let p = parentOf.get(id); p; p = parentOf.get(p)) if (shared.has(p)) return true;
+      return false;
+    };
+    const counts = new Map<string, number>();
+    for (const d of this.drawnKit) if (!inShared(d.id)) counts.set(d.kind, (counts.get(d.kind) ?? 0) + 1);
+    if (!counts.size) return [];
+    const list = [...counts].map(([k, n]) => `${k} ×${n}`).join(", ");
+    return [`Drawn, not components: ${list}. Put data-shared="<Name>" on each (the same name for blocks of the same kind) so they become instances of a component.`];
+  }
+
   // ---------- phase 2: emit ----------
 
   private newId(item: Base): string {
@@ -426,10 +456,24 @@ class Converter {
 
   private emit(item: Item, parent: Frame, place: Placement) {
     if (this.opts.instance && item.el && !item.el.a["data-component"]) {
-      const inst = this.opts.instance({ classes: (item.el.a.class ?? "").split(/\s+/).filter(Boolean), text: plainText(item), field: item.el.field });
+      const icons = withIcons(item);
+      const look =
+        item.k === "box"
+          ? { tag: item.el.tag, height: item.h, ...(typeof item.vis.fills[0] === "string" && item.vis.fills.length === 1 ? { fill: item.vis.fills[0] } : {}), ...(typeof item.vis.stroke?.color === "string" ? { stroke: item.vis.stroke.color as string } : {}) }
+          : undefined;
+      const inst = this.opts.instance({
+        classes: (item.el.a.class ?? "").split(/\s+/).filter(Boolean),
+        text: plainText(item),
+        field: item.el.field,
+        ...(icons ? { icons } : {}),
+        ...(look ? { look } : {}),
+        ...(item.k === "box" ? { texts: textsOf(item), iconIds: iconsOf(item) } : {}),
+      });
       if (inst) {
-        const out = this.common(item, parent, place, layerName(item.el));
+        // Named after its component unless the markup names it (data-name).
+        const out = this.common(item, parent, place, inst.name ?? layerName(item.el));
         Object.assign(out, { type: "instance", componentId: inst.componentId, width: place.width });
+        if (inst.fixedHeight) out.height = place.height;
         if (Object.keys(inst.properties).length) out.properties = inst.properties;
         return this.push(out);
       }
@@ -447,8 +491,13 @@ class Converter {
   private common(item: Base, parent: Frame | null, place: Placement, fallbackName: string): Out {
     const out: Out = { id: this.newId(item), name: item.names[0] ?? fallbackName };
     if (parent) out.parent = parent.id;
-    const link = item.el?.a["data-link"] ?? (item as TextItem).attrs?.["data-link"];
+    const attrs = item.el?.a ?? (item as TextItem).attrs ?? {};
+    const link = attrs["data-link"];
     if (link && /^[a-z0-9][a-z0-9-]{0,40}$/.test(link)) out.link = link;
+    // Component sheets: hidden slots and the boolean property that shows them.
+    if (attrs["data-hidden"] !== undefined) out.visible = false;
+    const toggle = attrs["data-toggle"]?.trim();
+    if (toggle) out.toggle = toggle.slice(0, 40);
     if (place.absolute) {
       if (parent?.auto) out.position = "absolute";
       out.x = r2(place.absolute.x);
@@ -469,6 +518,11 @@ class Converter {
     Object.assign(out, { type: "frame", layout: layout?.dir ?? "none", width, height });
     applyVisual(out, vis);
     markComponent(out, el);
+    const shared = el.a["data-shared"]?.trim();
+    if (shared) this.shared.push({ id: out.id as string, name: shared.slice(0, 80) });
+    // A kit block that is no component: the model is told to mark it (unless a shared block holds it).
+    const kit = this.opts.instance && !shared ? (el.a.class ?? "").split(/\s+/).find((c) => KIT_BLOCKS.has(c)) : undefined;
+    if (kit) this.drawnKit.push({ id: out.id as string, kind: kit });
     this.push(out);
 
     const frame: Frame = { id: out.id as string, auto: !!layout, width, height };
@@ -794,7 +848,11 @@ class Converter {
         const out = this.common(item, parent, place, name ?? icon.split(":")[1]!);
         const hex = colorHex(el.s.color);
         const color = el.a["data-color"] && isColorValue(el.a["data-color"]) ? el.a["data-color"] : hex && this.binder.bind(hex, "text");
-        Object.assign(out, { type: "icon", icon, size: r2(Math.max(1, Math.min(item.w, item.h))) });
+        const size = r2(Math.max(1, Math.min(item.w, item.h)));
+        // With a design system, an icon is an instance of its icon component (made on demand), scaled to size.
+        const asInstance = this.opts.iconInstances;
+        if (asInstance) Object.assign(out, { type: "instance", componentId: `${asInstance.prefix}${icon}`, scale: r2(size / asInstance.size) });
+        else Object.assign(out, { type: "icon", icon, size });
         if (color) out.color = color;
         if (vis.opacity < 1) out.opacity = vis.opacity;
         return this.push(out);
@@ -815,6 +873,13 @@ class Converter {
         Object.assign(out, { type: "instance", componentId, width: place.width });
         if (!item.autoH) out.height = place.height;
         if (properties && Object.keys(properties).length) out.properties = properties;
+        // An icon slot in a component: swappable, and drawn in the text color around it.
+        const swap = el.a["data-swap"]?.trim();
+        if (swap) {
+          out.swap = swap.slice(0, 40);
+          const hex = colorHex(el.s.color);
+          if (hex) out.color = this.binder.bind(hex, "text", el.a.class);
+        }
         return this.push(out);
       }
       case "field": {
@@ -975,6 +1040,36 @@ function markComponent(out: Out, el: RawEl) {
   if (!name) return;
   out.component = name;
   if (el.a["data-variant"]) out.variant = el.a["data-variant"];
+}
+
+/** Kit blocks with no component of their own: they become components only through data-shared. */
+const KIT_BLOCKS = new Set(["ds-card", "ds-table", "ds-dialog", "ds-empty", "ds-menu", "ds-alert", "ds-toast", "ds-breadcrumb"]);
+
+/** Every text in a box, in reading order. */
+function textsOf(item: Item): string[] {
+  if (item.k === "text") return [buildText(item.runs).text];
+  if (item.k !== "box") return [];
+  return [...item.flow, ...item.abs].flatMap(textsOf);
+}
+
+/** Every icon in a box, in reading order. */
+function iconsOf(item: Item): string[] {
+  if (item.k === "icon") return item.el.icon ? [item.el.icon.trim()] : [];
+  if (item.k !== "box") return [];
+  return [...item.flow, ...item.abs].flatMap(iconsOf);
+}
+
+/** A box that holds an icon, a label, or both (icon + label, label + icon, icon + label + icon). */
+function withIcons(item: Item): InstanceInfo["icons"] | null {
+  if (item.k !== "box" || item.abs.length || !item.flow.length || item.flow.length > 3) return null;
+  const kinds = item.flow.map((f) => (f.k === "icon" && f.el.icon ? "i" : f.k === "text" ? "t" : "x")).join("");
+  const icon = (f: Item | undefined) => (f?.k === "icon" ? f.el.icon!.trim() : undefined);
+  const text = (f: Item | undefined) => (f?.k === "text" ? buildText(f.runs).text : "");
+  if (kinds === "i") return { text: "", only: icon(item.flow[0]) };
+  if (kinds === "it") return { text: text(item.flow[1]), leading: icon(item.flow[0]) };
+  if (kinds === "ti") return { text: text(item.flow[0]), trailing: icon(item.flow[1]) };
+  if (kinds === "iti") return { text: text(item.flow[1]), leading: icon(item.flow[0]), trailing: icon(item.flow[2]) };
+  return null;
 }
 
 /** Text of an item that holds only text. */

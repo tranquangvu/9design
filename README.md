@@ -111,7 +111,7 @@ Then ask Claude Code: *"Use 9design to design an onboarding flow in my open Figm
 | A request with nothing selected | A new design, placed to the right of existing content |
 | A request with layers selected | The agent edits only those layers: small changes in place (`update`), restyles by rewriting the selection's HTML in place (it keeps its position, sizing and name). Quick suggestions appear under the input |
 | "Give me 3 options for…" | Three variants side by side |
-| **Design** button | Choose the project's design system and apply it to the file (offered automatically in a new project) |
+| **Design** button | Choose the project's design system and apply it to the file. A file without one gets one before its first design (the agent picks what fits the request, or the default), so every design is bound to tokens |
 | `/init` | Reads pages, styles, variables and components, then writes `PROJECT.md` |
 | `/remember Our buttons use sentence case` | Saves to project memory, without a model call |
 | `/compact` | Starts a fresh session with the conversation carried over (without tool data and screenshots), to keep long work cheap |

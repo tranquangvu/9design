@@ -40,6 +40,10 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
   const base: Out = { id: node.id, parent, name: node.name };
   if ("opacity" in node && node.opacity < 1) base.opacity = round(node.opacity, 2);
   if (!node.visible) base.visible = false;
+  // Inside a main component: the properties that show/hide this layer or swap it (read back as written).
+  const refs = "componentPropertyReferences" in node ? node.componentPropertyReferences : null;
+  if (refs?.visible) base.toggle = refs.visible.split("#")[0];
+  if (refs?.mainComponent && node.type === "INSTANCE") base.swap = refs.mainComponent.split("#")[0];
   const parentNode = node.parent;
   const absolute = "layoutPositioning" in node && node.layoutPositioning === "ABSOLUTE";
   if (absolute) base.position = "absolute";

@@ -19,6 +19,8 @@ export interface FromDslOptions {
   components?: { id: string; name: string }[];
   /** The design system's font families: text in them needs no font-family. */
   fonts?: string[];
+  /** Icon components (component id → Iconify id): their instances, and the icons swapped into buttons, become <iconify-icon>. */
+  icons?: Record<string, string>;
 }
 
 const SPACING = Object.entries(TAILWIND_SPACING);
@@ -66,6 +68,11 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
     return named ? `rounded${corner}-${named}` : r >= 9999 ? `rounded${corner}-full` : `rounded${corner}-[${px(r)}]`;
   };
   const kit = new Map((opts.components ?? []).map((c) => [c.id, c.name]));
+  const icons = opts.icons ?? {};
+  const sizeClass = (px: number) => {
+    const s = step(Math.round(px));
+    return s !== undefined ? `size-${s}` : `size-[${Math.round(px)}px]`;
+  };
 
   const render = (n: N, parent: N | null, depth: number): string => {
     const pad = "  ".repeat(depth);
@@ -73,6 +80,10 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
     const attrs: Record<string, string> = { "data-figma-id": n.id };
     const style: string[] = [];
     if (n.name && n.type !== "text") attrs["data-name"] = n.name;
+    // Component internals, written back the way convert.ts reads them.
+    if (n.visible === false) attrs["data-hidden"] = "";
+    if (typeof n.toggle === "string") attrs["data-toggle"] = n.toggle;
+    if (typeof n.swap === "string") attrs["data-swap"] = n.swap;
     const parentDir = parent?.layout ?? "vertical";
 
     // Sizing inside the parent (Figma fill/hug/fixed → flex rules).
@@ -121,6 +132,12 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
         return `${pad}${open("img")}`;
       }
       case "instance": {
+        const iconId = icons[n.componentId as string];
+        if (iconId) {
+          cls.push(typeof n.width === "number" ? sizeClass(n.width) : "size-4");
+          attrs.icon = iconId;
+          return `${pad}${open("iconify-icon")}</iconify-icon>`;
+        }
         size("width", n.width);
         if (typeof n.height === "number") size("height", n.height);
         const kitName = kit.get(n.componentId);
@@ -228,11 +245,31 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
       return k ? esc(String(props[k])) : "";
     };
     const v = (base: string) => (variant && variant !== "default" ? ` ${base}-${variant}` : "");
+    const prop = (key: string) => props[Object.keys(props).find((p) => p.split("#")[0] === key) ?? ""];
+    // An icon slot that is shown: the swapped-in icon component as <iconify-icon>.
+    const slot = (swap: string, toggle?: string) => {
+      if (toggle && prop(toggle) !== true) return "";
+      const icon = icons[String(prop(swap) ?? "")];
+      return icon ? `<iconify-icon icon="${esc(icon)}"></iconify-icon>` : "";
+    };
+    const state = (props.State as string | undefined)?.toLowerCase();
     switch (name) {
       case "Button": {
         const size = (props.Size as string | undefined)?.toLowerCase();
-        return ["button", `ds-btn${v("ds-btn")}${size && size !== "default" ? ` ds-btn-${size}` : ""}`, label("Label")];
+        if (size === "icon") return ["button", `ds-btn${v("ds-btn")} ds-btn-icon`, slot("Icon")];
+        return ["button", `ds-btn${v("ds-btn")}${size && size !== "default" ? ` ds-btn-${size}` : ""}`, `${slot("Leading", "Leading icon")}${label("Label")}${slot("Trailing", "Trailing icon")}`];
       }
+      case "Nav item":
+        return ["a", `ds-nav-item${state === "active" ? " ds-nav-item-active" : ""}`, `${slot("Icon", "Show icon")}${label("Label")}`];
+      case "Menu item":
+        return ["div", `ds-menu-item${state === "disabled" ? " ds-menu-item-disabled" : state === "hover" ? " ds-menu-item-hover" : ""}`, `${slot("Icon", "Show icon")}${label("Label")}`];
+      case "Alert":
+      case "Toast": {
+        const base = name === "Alert" ? "ds-alert" : "ds-toast";
+        return ["div", `${base}${v(base)}`, `${slot("Icon")}<div class="flex flex-col gap-0.5"><span class="font-medium">${label("Title")}</span><span>${label("Description")}</span></div>`];
+      }
+      case "Skeleton":
+        return ["div", `ds-skeleton${props.Shape === "Circle" ? " rounded-full" : ""}`, ""];
       case "Badge":
         return ["span", `ds-badge${v("ds-badge")}`, label("Label")];
       case "Checkbox":

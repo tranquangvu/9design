@@ -103,6 +103,12 @@ export interface DesignSystemState {
   /** When variables, text styles and the style guide were last written to the file. */
   appliedAt?: string;
   styleGuideId?: string;
+  /** Icon components (Iconify id → component id) that buttons swap in; created on demand on the Design System page. */
+  icons?: Record<string, string>;
+  /** The last frame of icon components (new ones go below it). */
+  iconsId?: string;
+  /** Blocks used on several pages or repeated in one (data-shared): name → main component id on the Design System page. */
+  shared?: Record<string, string>;
 }
 
 export const DEFAULT_DESIGN_SYSTEM: DesignSystem = {

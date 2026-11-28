@@ -43,7 +43,7 @@ const STROKE_ALIGN = { inside: "INSIDE", center: "CENTER", outside: "OUTSIDE" } 
 const FIT = { fill: "FILL", fit: "FIT", crop: "CROP" } as const;
 
 /** Run one property group; a Figma error becomes a warning instead of failing the call. */
-async function attempt(ctx: Ctx, label: string, fn: () => unknown | Promise<unknown>) {
+export async function attempt(ctx: Ctx, label: string, fn: () => unknown | Promise<unknown>) {
   try {
     await fn();
   } catch (err) {
@@ -328,8 +328,48 @@ export async function applyInstanceProps(inst: InstanceNode, p: Props, ctx: Ctx)
     // Text properties need the fonts of the text layers they drive.
     const texts = inst.findAll((n) => n.type === "TEXT") as TextNode[];
     await Promise.all(texts.map(loadNodeFonts));
-    inst.setProperties(p.properties!);
+    // A swapped-in icon comes in its own color: note each swappable slot's paint to put it back. The variant
+    // decides that paint (an outline button's icon is not a filled one's), so it is set first.
+    const props = p.properties!;
+    const swapped = new Set(Object.keys(props).filter((k) => inst.componentProperties[k]?.type === "INSTANCE_SWAP"));
+    if (swapped.size) {
+      const variants = Object.fromEntries(Object.entries(props).filter(([k]) => inst.componentProperties[k]?.type === "VARIANT"));
+      if (Object.keys(variants).length) inst.setProperties(variants);
+    }
+    const slots = swapped.size ? slotPaints(inst, swapped) : [];
+    inst.setProperties(props);
+    for (const { path, paint } of slots) {
+      const slot = nodeAtPath(inst, path);
+      if (!slot || !("findAll" in slot)) continue;
+      for (const v of (slot as InstanceNode).findAll((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin)[]) {
+        if (Array.isArray(v.fills) && v.fills.length) setPaints(v, "fills", [paint]);
+        if (v.strokes.length) setPaints(v, "strokes", [paint]);
+      }
+    }
   });
+}
+
+/** Nested instances driven by the given instance-swap properties, with the paint of their first vector. */
+function slotPaints(inst: InstanceNode, keys: Set<string>): { path: number[]; paint: Paint }[] {
+  const out: { path: number[]; paint: Paint }[] = [];
+  const walk = (node: SceneNode, path: number[]) => {
+    if (node !== inst && node.type === "INSTANCE" && keys.has(node.componentPropertyReferences?.mainComponent ?? "")) {
+      const vector = node.findOne((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin) | null;
+      const paints = vector ? [...(Array.isArray(vector.fills) ? vector.fills : []), ...vector.strokes] : [];
+      if (paints[0]) out.push({ path, paint: paints[0] });
+      return;
+    }
+    if ("children" in node) node.children.forEach((c, i) => walk(c, [...path, i]));
+  };
+  walk(inst, []);
+  return out;
+}
+
+/** Swapping replaces the nested instance node, so slots are found again by their place in the tree. */
+function nodeAtPath(root: SceneNode, path: number[]): SceneNode | null {
+  let node: SceneNode | undefined = root;
+  for (const i of path) node = node && "children" in node ? (node.children[i] as SceneNode | undefined) : undefined;
+  return node ?? null;
 }
 
 /** Does p contain text-only keys? Used to warn when they target a non-text node. */

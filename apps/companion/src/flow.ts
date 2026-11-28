@@ -196,7 +196,7 @@ ${page.content.map((c) => `- ${c}`).join("\n")}
 ${targets.length ? `Leads to: ${targets.map((t) => `${t.name} (data-link="${t.id}")`).join(", ")}.` : "This page has no onward links."}
 
 Call render_html once for this page with flowPage: "${page.id}" (${sizeNote(flow)}, and is placed in the flow's section).
-${built.length ? `Keep the design language of the pages already built (${built.join(", ")}): the same navigation, header, spacing, type and components, so the screens read as one product.` : "This is the first page: it sets the design language (navigation, header, spacing, type, components) for the rest of the flow."}
+${built.length ? `Keep the design language of the pages already built (${built.join(", ")}): the same navigation, header, spacing, type and components, so the screens read as one product. Reuse their data-shared names (header, footer, cards) for the same blocks: they become instances of the components made on those pages.` : "This is the first page: it sets the design language (navigation, header, spacing, type, components) for the rest of the flow. Mark the blocks the other pages will repeat (header, nav, footer, cards) with data-shared names."}
 ${presentationNote(flow, page)}Put data-link="<page id>" on the elements that navigate (buttons, links, tabs, list rows), and data-link="back" on back buttons and close buttons. Pages: ${names}.
 Check the result with one screenshot, fix real problems, then reply with one short sentence.`;
 }

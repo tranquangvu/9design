@@ -21,7 +21,7 @@ import {
 } from "@9design/shared";
 import { writePrivate } from "../config";
 import { projectDir } from "../sessions";
-import { instanceResolver } from "./components";
+import { ICON_COMPONENT_SIZE, ICON_REF, instanceResolver } from "./components";
 import { KIT_REFERENCE, KITS, kitCss } from "./kit";
 import { mobileKitCss, mobileKitReference } from "./mobileKit";
 
@@ -52,10 +52,20 @@ export async function loadDesignSystem(projectId: string): Promise<DesignSystemS
       ...(typeof raw.styleGuideId === "string" ? { styleGuideId: raw.styleGuideId } : {}),
       ...(components?.length ? { components } : {}),
       ...(typeof raw.componentsId === "string" ? { componentsId: raw.componentsId } : {}),
+      ...(idMap(raw.icons) ? { icons: idMap(raw.icons)! } : {}),
+      ...(typeof raw.iconsId === "string" ? { iconsId: raw.iconsId } : {}),
+      ...(idMap(raw.shared) ? { shared: idMap(raw.shared)! } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/** A stored name → Figma id map, or null when it is missing or malformed. */
+function idMap(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const entries = Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && e[0].length <= 120);
+  return entries.length ? Object.fromEntries(entries) : null;
 }
 
 export async function saveDesignSystem(projectId: string, state: DesignSystemState) {
@@ -263,7 +273,8 @@ export function htmlDesign(ds: DesignSystem, components: DesignSystemState["comp
     textStyles: textStyles(ds),
     snapSpacing: true,
     effectStyles: true,
-    ...(components.length ? { instance: instanceResolver(components) } : {}),
+    // With components in the file, kit markup becomes instances and so do icons (of icon components made on demand).
+    ...(components.length ? { instance: instanceResolver(components), iconInstances: { prefix: ICON_REF, size: ICON_COMPONENT_SIZE } } : {}),
   };
 }
 
@@ -292,11 +303,19 @@ ${kit}${ds.platforms?.length ? `
 App screens use the native kit of their platform instead of the web controls (same theme colors):
 ${mobileKitReference(ds)}` : ""}
 - Spacing follows the Tailwind scale only (gap-*, p-*, m-*, space-*: 1 = 4px, 2 = 8px, 3 = 12px, 4 = 16px, 6 = 24px, 8 = 32px, 12 = 48px, 16 = 64px, 24 = 96px); no arbitrary values like p-[18px]. Gaps and padding snap to the scale and bind to the file's spacing/* variables.
-${components.length ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Plain kit markup becomes instances of them automatically (keep a button's or badge's content to its text label; icon buttons and composed alerts stay drawn).
-` : ""}With render (DSL): use $tokens ($primary, $background, $muted-foreground, …), textStyle names, gap/padding on the Tailwind scale (4, 8, 12, 16, 24, 32, 48, 64…)${components.length ? `, and instance nodes of the components (ids: ${components.map((c) => `${c.name} ${c.id}`).join(", ")}; properties as listed by get_design_context)` : ""}.
+${components.length ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Every component on a page must be an instance of the design system, as a designer's file would be, so editing a component changes every design that uses it. Kit markup becomes instances automatically: buttons (a label with an icon before and/or after it, or one icon with ds-btn-icon), badges, inputs, checkboxes, switches, radios, chips, tabs, nav items and menu items (label with an optional icon before it), alerts and toasts (a title and a description), tooltips, skeletons, pagination, avatars (initials), kbd, separators. Icons become instances of icon components. A <button> drawn with plain classes in the kit's colors also becomes a Button. Write controls with the kit classes, never as hand-made look-alikes.
+` : ""}- Composed blocks are components too: put data-shared="<Name>" on every card (ds-card), table, dialog, empty state, menu and composed alert, on a block that appears on several pages (header / nav, footer, sidebar) and on each copy of a repeated item (pricing tier, product card, list row, testimonial, feature): every copy becomes an instance of one component kept on the "${STYLE_GUIDE_PAGE}" page, made the first time and reused on every later page, each with its own texts and images. Keep every copy of a name the same structure (same layers, different content); a different structure needs a different name. Use the same names on every page of a product. render_html warns about kit blocks left without data-shared: fix them.
+With render (DSL): use $tokens ($primary, $background, $muted-foreground, …), textStyle names, gap/padding on the Tailwind scale (4, 8, 12, 16, 24, 32, 48, 64…)${components.length ? `, and instance nodes of the components (ids: ${components.map((c) => `${c.name} ${c.id}`).join(", ")}; properties as listed by get_design_context)` : ""}.
 
 Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
 }
+
+/**
+ * The design-system section for a project that has none yet: the model picks one that fits the
+ * product before its first design, so that design and every later one bind to tokens.
+ */
+export const NO_DESIGN_SYSTEM_PROMPT = `# Design system (none yet)
+This project has no design system yet. Before the first new design in it, call set_design_system with choices that fit the product and the request: style, brandColor (the brand's main color, or a base color and accent for a neutral product), font and headingFont, radius, mode, and platforms for app screens. It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
 
 const title = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 const accentLabel = (ds: DesignSystem) => (ds.brandColor ? `brand color ${ds.brandColor}` : ds.accent ? `${title(ds.accent)} accent` : "neutral primary");

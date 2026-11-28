@@ -3,7 +3,7 @@
  * Internal tools (bookkeeping the companion does) are not shown at all.
  */
 
-const HIDDEN = new Set(["inspect_node", "nodes_exist", "node_info", "kit_read", "kit_write", "selftest_cleanup", "prototype_map", "swap_components"]);
+const HIDDEN = new Set(["inspect_node", "nodes_exist", "node_info", "kit_read", "kit_write", "use_page", "selftest_cleanup", "prototype_map", "swap_components"]);
 
 export const isHiddenTool = (name: string) => HIDDEN.has(name);
 

@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { ACCENT_IDS, BASE_COLOR_IDS, DEFAULT_DESIGN_SYSTEM, FONTS, ICON_LIBRARIES, resolveColors, STYLE_PRESETS, type CanvasToolName, type DesignSystem, type Flow, type ScreenshotResult } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
+import { resolveIconRefs } from "./design/icons";
+import { shareBlocks } from "./design/shared";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./exportCode";
 import { brandFromUrl } from "./brand";
@@ -55,6 +57,8 @@ export interface LocalToolContext {
   attachedFile?(path: string): string | null;
   /** Save and apply the project's design system (variables, text styles, components, style guide). */
   setDesignSystem?(system: DesignSystem): Promise<string>;
+  /** Before a new design in a project without a design system: apply the default one. What to tell the model, or null when nothing was done. */
+  ensureDesignSystem?(): Promise<string | null>;
   /** Set during a design review turn: where submit_review delivers the result. */
   review?: { submit(review: SubmitReviewInput): void };
   /** Hosts the user allowed besides the built-in reference sites: their saved links and sites linked in their messages. */
@@ -167,6 +171,8 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
       // keep the defaults
     }
   }
+  // A new design in a project without a design system gets the default one first, so it binds to tokens.
+  const autoSystem = replaceId ? null : ((await ctx.ensureDesignSystem?.()) ?? null);
   const ds = await loadDesignSystem(ctx.projectId);
   // App screens: the system bars as fixed layers and the safe areas as CSS variables.
   if (device) html = withDeviceChrome(html, device, (input.systemBars as SystemBars | undefined) ?? (ds?.system.mode === "dark" ? "light" : "dark"));
@@ -178,6 +184,8 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(ctx.signal ? { signal: ctx.signal } : {}),
     ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
   });
+  // Buttons with icons: the icons become components (once) and are swapped into the Button's slots.
+  const iconWarnings = await resolveIconRefs(ctx.projectId, converted.nodes as Record<string, unknown>[], ctx.callTool);
   // Described photos: find one per box (Unsplash / Pexels with the user's key), then swap the marker URLs.
   const photoRequests = converted.photos.filter((p) => p.kind !== "illustration");
   const drawRequests = converted.photos.filter((p) => p.kind === "illustration");
@@ -213,6 +221,8 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(pageName ? { page: pageName } : {}),
   })) as RenderResult;
   if (page) ctx.flow?.rendered(page.id, rendered.rootId);
+  // data-shared blocks become one component (made once, reused on every page).
+  const sharing = converted.shared.length ? await shareBlocks(ctx.projectId, converted.shared, rendered.created ?? {}, ctx.callTool) : null;
   // Plugins cannot set the prototype device, so Present shows a bare frame until the user picks one.
   if (device && !deviceTipShown.has(ctx.projectId)) {
     deviceTipShown.add(ctx.projectId);
@@ -222,7 +232,7 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
   const ids = Object.fromEntries(
     Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (rendered.created?.[dslId] ? [[htmlId, rendered.created[dslId]]] : [])),
   );
-  const warnings = [...converted.warnings, ...found.warnings, ...(rendered.warnings ?? [])];
+  const warnings = [...converted.warnings, ...iconWarnings, ...found.warnings, ...(rendered.warnings ?? []), ...(sharing?.warnings ?? [])];
   const credits = found.photos.filter((p) => p.source !== "placeholder").map((p) => p.credit);
   const checks = converted.checks.flatMap((c) => (rendered.created?.[c.id] ? [{ nodeId: rendered.created[c.id], rule: c.rule, detail: c.detail }] : [])).slice(0, 20);
   return {
@@ -233,6 +243,8 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(warnings.length ? { warnings: warnings.slice(0, 30) } : {}),
     ...(checks.length ? { lineChecks: checks } : {}),
     ...(credits.length ? { photoCredits: [...new Set(credits)] } : {}),
+    ...(sharing?.shared.length ? { sharedComponents: sharing.shared } : {}),
+    ...(autoSystem ? { designSystem: autoSystem } : {}),
   };
 }
 
@@ -468,7 +480,7 @@ export const LOCAL_TOOLS = {
   }),
 
   set_design_system: define({
-    description: `Set up or change the project's design system and write it into the file (Theme variables, text styles, components, style guide). Only when the user asked for it. Fields not given keep their current value. Fonts must be curated Google Fonts (e.g. ${FONTS.slice(0, 12).map((f) => f.family).join(", ")}, …).`,
+    description: `Set up or change the project's design system and write it into the file (Theme variables, text styles, components, style guide). Call it when the user asks, or before the first new design in a project that has none yet (pick what fits the product). Do not change an existing one unasked. Fields not given keep their current value. Fonts must be curated Google Fonts (e.g. ${FONTS.slice(0, 12).map((f) => f.family).join(", ")}, …).`,
     schema: z.object({
       style: z.enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]]).optional(),
       baseColor: z.enum(BASE_COLOR_IDS as [string, ...string[]]).optional(),

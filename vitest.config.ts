@@ -23,6 +23,10 @@ export default defineConfig({
       NINEDESIGN_UPDATE_CHECK: "off",
       // No background walk of the reference sites.
       NINEDESIGN_REFERENCE_SYNC: "off",
+      // No default design system written before a test's first design (apply_design_system and render calls).
+      NINEDESIGN_AUTO_DESIGN_SYSTEM: "off",
+      // Icons are never fetched from Iconify in tests (a closed local port); tests that need icons serve their own.
+      NINEDESIGN_ICONIFY_URL: "http://127.0.0.1:9",
     },
     testTimeout: 20_000,
   },

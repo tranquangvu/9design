@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -408,6 +409,20 @@ describe("agent turn", () => {
 });
 
 describe("design system setup", () => {
+  // A local Iconify stand-in (icons become components only when they download): every icon is a small square.
+  const iconify = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "image/svg+xml" });
+    res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="20" height="20" x="2" y="2"/></svg>');
+  });
+  beforeAll(async () => {
+    await new Promise<void>((r) => iconify.listen(0, "127.0.0.1", () => r()));
+    process.env.NINEDESIGN_ICONIFY_URL = `http://127.0.0.1:${(iconify.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    process.env.NINEDESIGN_ICONIFY_URL = "http://127.0.0.1:9";
+    await new Promise<void>((r) => iconify.close(() => r()));
+  });
+
   it("saves it, writes it into the file (variables, text styles, style guide) and puts it in the system prompt", async () => {
     const calls: { name: string; input: any }[] = [];
     let made = 0;
@@ -417,9 +432,17 @@ describe("design system setup", () => {
       if (name === "nodes_exist") return { existing: input.ids };
       if (name === "swap_components") return { swapped: 0, removed: 1 };
       if (name === "wire_states") return { wired: 6 };
+      if (name === "use_page") return { previous: "Page 1" };
       // Frames marked as components come back as component sets with fresh ids.
       const names = [...new Set(input.nodes.filter((n: any) => n.component).map((n: any) => n.component))] as string[];
-      const sets = names.map((n) => ({ name: n, id: `c${made}:${n}`, properties: n === "Button" ? { Variant: { type: "VARIANT", options: ["Default", "Outline"] }, Size: { type: "VARIANT", options: ["Default"] }, "Label#9:1": { type: "TEXT" } } : {} }));
+      const sets = names.map((n) => ({
+        name: n,
+        id: `c${made}:${n}`,
+        properties:
+          n === "Button"
+            ? { Variant: { type: "VARIANT", options: ["Default", "Outline"] }, Size: { type: "VARIANT", options: ["Default", "Icon"] }, "Label#9:1": { type: "TEXT" }, "Leading#9:2": { type: "INSTANCE_SWAP" }, "Leading icon#9:3": { type: "BOOLEAN" } }
+            : {},
+      }));
       made++;
       return { ...rendered(input), components: sets };
     });
@@ -432,14 +455,21 @@ describe("design system setup", () => {
     expect(calls[0]).toMatchObject({ name: "apply_design_system", input: { collection: "Theme", modes: ["Light", "Dark"] } });
     expect(calls[0]!.input.colors.find((c: any) => c.name === "primary").values[0]).toBe("#1447E6");
     if (chrome) {
-      // Components first (a component sheet), then the style guide, whose kit markup uses them as instances.
-      const [components, guide] = calls.filter((c) => c.name === "render");
-      expect(calls.find((c) => c.name === "wire_states")!.input.setIds).toEqual(expect.arrayContaining(["c0:Button", "c0:Tab", "c0:Chip"]));
+      // Icon components first, then the component sheet (buttons with icon slots), then the style guide.
+      // (Icons the style guide shows beyond the default set are made just before it.)
+      const renders = calls.filter((c) => c.name === "render");
+      const [icons, components] = renders;
+      const guide = renders.at(-1);
+      expect(icons!.input.nodes.filter((n: any) => n.component).map((n: any) => n.component)).toContain("Icon / lucide:arrow-right");
+      const slot = components!.input.nodes.find((n: any) => n.type === "instance" && n.swap === "Leading");
+      expect(slot).toMatchObject({ toggle: "Leading icon", visible: false, componentId: expect.stringMatching(/^c0:Icon \/ lucide:/) });
+      expect(components!.input.nodes.some((n: any) => n.variant?.includes("Size=Icon"))).toBe(true);
+      expect(calls.find((c) => c.name === "wire_states")!.input.setIds).toEqual(expect.arrayContaining(["c1:Button", "c1:Tab", "c1:Chip"]));
       expect(components).toMatchObject({ name: "render", input: { page: "Design System", mode: "Light" } });
       const marked = components!.input.nodes.filter((n: any) => n.component);
       expect(new Set(marked.map((n: any) => n.component))).toEqual(new Set(["Button", "Badge", "Input", "Checkbox", "Switch", "Avatar", "Kbd", "Separator", "Alert", "Radio", "Chip", "Tab", "Nav item", "Menu item", "Pagination item", "Tooltip", "Progress", "Skeleton", "Toast", "Dialog"]));
       expect(guide).toMatchObject({ name: "render", input: { page: "Design System" } });
-      expect(guide!.input.nodes.some((n: any) => n.type === "instance" && n.componentId === "c0:Button")).toBe(true);
+      expect(guide!.input.nodes.some((n: any) => n.type === "instance" && n.componentId === "c1:Button")).toBe(true);
       expect(workspace.designSystem).toMatchObject({ styleGuideId: "9:1", componentsId: "9:1", components: expect.arrayContaining([expect.objectContaining({ name: "Button" })]) });
       expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 20 components, and a style guide/);
 
@@ -448,7 +478,8 @@ describe("design system setup", () => {
       p.send({ type: "set_design_system", system: { ...DEFAULT_DESIGN_SYSTEM, style: "maia" }, apply: true });
       await p.next("workspace");
       const swap = calls.find((c) => c.name === "swap_components");
-      expect(swap!.input).toMatchObject({ from: expect.arrayContaining(["c0:Button"]), to: expect.arrayContaining(["c2:Button"]), removeIds: ["9:1"] });
+      expect(swap!.input).toMatchObject({ from: expect.arrayContaining(["c1:Button"]), to: expect.arrayContaining([expect.stringMatching(/^c\d+:Button$/)]), removeIds: ["9:1"] });
+      expect(swap!.input.to).not.toContain("c1:Button");
       await p.next("notice");
     } else {
       expect((await p.next("error")).message).toMatch(/skipped/);
@@ -475,6 +506,125 @@ describe("design system setup", () => {
     p.send({ type: "set_design_system", system: { style: "nope" } as any, apply: false });
     expect((await p.next("error")).message).toMatch(/Invalid design system/);
     p.close();
+  });
+
+  const dsPlugin = (calls: { name: string; input: any }[]) =>
+    new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "apply_design_system") return { variables: 93, textStyles: 52, warnings: [] };
+      if (name === "nodes_exist") return { existing: input.ids };
+      if (name === "wire_states") return { wired: 0 };
+      if (name === "use_page") return { previous: "Page 1" };
+      return rendered(input);
+    });
+
+  it("asks the model to set one up when there is none, and set_design_system applies it inside the turn", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = dsPlugin(calls);
+    await p.pair("proj-ds-model");
+    const start = api.requests.length;
+    api.script(
+      { blocks: [{ type: "tool_use", name: "set_design_system", input: { brandColor: "#1F4D3A", font: "Inter", radius: 0.75 } }] },
+      { blocks: [{ type: "text", text: "set up" }] },
+    );
+    p.prompt("a landing page for a yoga studio");
+    await p.next("turn_end");
+    expect(api.requests[start]!.system[1].text).toContain("# Design system (none yet)");
+    // Applied during the turn (not deferred to after it), and the model gets the tokens back right away.
+    expect(calls.find((c) => c.name !== "use_page")).toMatchObject({ name: "apply_design_system" });
+    // The style guide is drawn in the background: the user is put back on their page for the design.
+    expect(calls[0]).toMatchObject({ name: "use_page", input: {} });
+    expect(calls.at(-1)).toMatchObject({ name: "use_page", input: { name: "Page 1" } });
+    const result = api.requests[start + 1]!.messages.at(-1).content[0];
+    expect(result).toMatchObject({ type: "tool_result", content: expect.stringContaining("# Design system (set up by the user") });
+    expect(result.is_error).toBeFalsy();
+    p.close();
+  });
+
+  it.skipIf(!chrome)("makes data-shared blocks one component reused across pages, and swaps icons into Button instances", async () => {
+    const calls: { name: string; input: any }[] = [];
+    let made = 0;
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "apply_design_system") return { variables: 93, textStyles: 52, warnings: [] };
+      if (name === "nodes_exist") return { existing: input.ids };
+      if (name === "wire_states" || name === "swap_components") return {};
+      if (name === "use_page") return { previous: "Page 1" };
+      if (name === "componentize") return { componentId: input.componentId ?? `main:${input.name}`, instances: input.ids.length, warnings: [] };
+      const names = [...new Set(input.nodes.filter((n: any) => n.component).map((n: any) => n.component))] as string[];
+      const sets = names.map((n) => ({
+        name: n,
+        id: `c${made}:${n}`,
+        properties:
+          n === "Button"
+            ? { Variant: { type: "VARIANT", options: ["Default", "Outline", "Ghost"] }, Size: { type: "VARIANT", options: ["Sm", "Default", "Lg", "Icon"] }, State: { type: "VARIANT", options: ["Default"] }, "Label#9:1": { type: "TEXT" }, "Trailing#9:2": { type: "INSTANCE_SWAP" }, "Trailing icon#9:3": { type: "BOOLEAN" } }
+            : {},
+      }));
+      made++;
+      return { ...rendered(input), components: sets };
+    });
+    await p.pair("proj-shared");
+    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+    await p.next("workspace");
+    calls.length = 0;
+
+    const page = (title: string) =>
+      `<div class="flex flex-col"><header data-shared="Header" class="flex items-center justify-between px-6 py-4 bg-background border-b border-border"><span class="font-semibold">Quill</span><a class="text-sm">Pricing</a></header><main class="p-6 flex flex-col gap-4"><h1 class="text-2xl">${title}</h1><button class="ds-btn ds-btn-outline">Next<iconify-icon icon="lucide:mail-plus"></iconify-icon></button></main></div>`;
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: page("Page A"), width: 800 } }] },
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: page("Page B"), width: 800 } }] },
+      { blocks: [{ type: "text", text: "done" }] },
+    );
+    p.prompt("two pages");
+    await p.next("turn_end");
+    // Page A: the header becomes a component kept on the Design System page; page B reuses it.
+    const componentize = calls.filter((c) => c.name === "componentize");
+    expect(componentize[0]!.input).toMatchObject({ name: "Header", page: "Design System" });
+    expect(componentize[1]!.input).toMatchObject({ name: "Header", componentId: "main:Header" });
+    // The icon became a component first (once), then the Button's trailing slot swaps it in.
+    const iconRenders = calls.filter((c) => c.name === "render" && c.input.nodes.some((n: any) => n.component === "Icon / lucide:mail-plus"));
+    expect(iconRenders).toHaveLength(1);
+    const designs = calls.filter((c) => c.name === "render" && !c.input.page);
+    const button = designs[0]!.input.nodes.find((n: any) => n.type === "instance" && n.properties?.["Label#9:1"] === "Next");
+    expect(button.properties).toMatchObject({ Variant: "Outline", "Trailing icon#9:3": true, "Trailing#9:2": expect.stringMatching(/Icon \/ lucide:mail-plus/) });
+    const results = api.requests.slice(-2).map((r) => r.messages.at(-1).content[0].content as string);
+    expect(results[0]).toContain('"sharedComponents"');
+    expect(results[1]).toContain('"reused":true');
+    p.close();
+  });
+
+  it.skipIf(!chrome)("applies the default design system before the first new design when the model did not pick one", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls);
+      await p.pair("proj-ds-auto");
+      const start = api.requests.length;
+      const html = `<div class="bg-background p-6 flex flex-col gap-4"><h1 class="text-2xl font-semibold text-foreground">Hi</h1><button class="bg-primary text-primary-foreground px-4 py-2 rounded-md">Go</button></div>`;
+      api.script(
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "text", text: "done" }] },
+      );
+      p.prompt("a hello card");
+      expect((await p.next("notice")).text).toMatch(/no design system yet/);
+      await p.next("turn_end");
+      // apply_design_system comes before the design's own render, which is then bound to the tokens.
+      const applyAt = calls.findIndex((c) => c.name === "apply_design_system");
+      const designs = calls.filter((c) => c.name === "render" && c.input.page !== "Design System");
+      expect(applyAt).toBeGreaterThanOrEqual(0);
+      expect(calls.indexOf(designs[0]!)).toBeGreaterThan(applyAt);
+      expect(designs[0]!.input.nodes[0]).toMatchObject({ fill: "$background" });
+      expect(designs[0]!.input.mode).toBe("Light");
+      // Once only: the second design finds the system in place.
+      expect(calls.filter((c) => c.name === "apply_design_system")).toHaveLength(1);
+      const first = api.requests[start + 1]!.messages.at(-1).content[0];
+      expect(first.content).toContain("the default one was applied");
+      expect(api.requests[start + 2]!.messages.at(-1).content[0].content).not.toContain("the default one was applied");
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
   });
 });
 

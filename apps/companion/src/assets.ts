@@ -50,7 +50,11 @@ export async function fetchIcon(icon: string): Promise<Asset> {
   const m = ICON_RE.exec(icon);
   if (!m) return { kind: "error", message: `Invalid icon id "${icon}"` };
   try {
-    const res = await fetch(`https://api.iconify.design/${m[1]}/${m[2]}.svg`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // NINEDESIGN_ICONIFY_URL exists for tests (a local stand-in); it is not a setting.
+    const base = process.env.NINEDESIGN_ICONIFY_URL ?? "https://api.iconify.design";
+    const res = await fetch(`${base}/${m[1]}/${m[2]}.svg`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // Rate limits and server errors pass: report them, and do not remember the icon as unknown.
+    if (res.status === 429 || res.status >= 500) return { kind: "error", message: `Iconify is busy (HTTP ${res.status}); try again in a minute.` };
     const svg = res.ok ? await res.text() : "";
     // Iconify answers unknown icons with 404 (or a literal "404" body).
     const asset: Asset = svg.trimStart().startsWith("<svg")

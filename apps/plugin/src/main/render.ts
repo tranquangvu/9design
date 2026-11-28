@@ -9,6 +9,7 @@ import {
   applyRadius,
   applyShape,
   applyText,
+  attempt,
   isAutoLayout,
   type Ctx,
   type Props,
@@ -107,15 +108,41 @@ async function makeComponents(nodes: DslNode[], created: Map<string, SceneNode>,
       } else owner.name = name;
 
       const keys = new Map<string, string>();
+      const inThese = (node: SceneNode | undefined): node is SceneNode => !!node && !node.removed && comps.some((c) => isInside(node, c));
       for (const t of textProps) {
         const node = created.get(t.id);
-        if (!node || node.type !== "TEXT" || node.removed || !comps.some((c) => isInside(node, c))) continue;
+        if (!inThese(node) || node.type !== "TEXT") continue;
         let key = keys.get(t.property!);
         if (!key) {
           key = owner.addComponentProperty(t.property!, "TEXT", node.characters);
           keys.set(t.property!, key);
         }
-        node.componentPropertyReferences = { characters: key };
+        node.componentPropertyReferences = { ...node.componentPropertyReferences, characters: key };
+      }
+      // Slots: a nested instance others can be swapped in for (icons), and booleans that show or hide layers.
+      for (const spec of nodes) {
+        const node = created.get(spec.id);
+        if (spec.type !== "instance" || !spec.swap || !inThese(node) || node.type !== "INSTANCE") continue;
+        const main = await node.getMainComponentAsync();
+        if (!main) continue;
+        const name = `swap:${spec.swap}`;
+        let key = keys.get(name);
+        if (!key) {
+          key = owner.addComponentProperty(spec.swap, "INSTANCE_SWAP", main.id);
+          keys.set(name, key);
+        }
+        node.componentPropertyReferences = { ...node.componentPropertyReferences, mainComponent: key };
+      }
+      for (const spec of nodes) {
+        const node = created.get(spec.id);
+        if (!spec.toggle || !inThese(node)) continue;
+        const name = `toggle:${spec.toggle}`;
+        let key = keys.get(name);
+        if (!key) {
+          key = owner.addComponentProperty(spec.toggle, "BOOLEAN", node.visible);
+          keys.set(name, key);
+        }
+        node.componentPropertyReferences = { ...node.componentPropertyReferences, visible: key };
       }
     } catch (err) {
       ctx.warnings.push(`Component "${name}": ${err instanceof Error ? err.message : err}`);
@@ -254,7 +281,21 @@ async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<
   if (!main) throw new Error(`"${p.id}": componentId ${componentId} is not a component. Use ids from get_design_context.`);
   const inst = main.createInstance();
   await applyInstanceProps(inst, p, ctx);
+  if (typeof p.color === "string") await recolorVectors(inst, p.color, ctx);
+  // An icon component at another size: scaled with its vectors and strokes, as the scale tool does.
+  const scale = (p as { scale?: number }).scale;
+  if (scale && Math.abs(scale - 1) > 0.001) await attempt(ctx, `"${p.id}" scale`, () => inst.rescale(scale));
   return inst;
+}
+
+/** Paint every vector of an instance (an icon) with one color or token, keeping the fill/stroke split of the icon. */
+async function recolorVectors(node: SceneNode & ChildrenMixin, color: string, ctx: Ctx) {
+  const resolved = await ctx.tokens.color(color, ctx.warnings, node.name);
+  if (!("paints" in resolved) || !resolved.paints.length) return;
+  for (const v of node.findAll((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin)[]) {
+    if (Array.isArray(v.fills) && v.fills.length) setPaints(v, "fills", resolved.paints);
+    if (v.strokes.length) setPaints(v, "strokes", resolved.paints);
+  }
 }
 
 async function createSvg(markup: string, width: number | undefined, height: number | undefined, color: string | undefined, id: string, ctx: Ctx): Promise<SceneNode> {

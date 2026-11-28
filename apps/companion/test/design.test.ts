@@ -19,6 +19,7 @@ import { browserPool, findBrowser } from "../src/html/browser";
 import { convert } from "../src/html/convert";
 import type { RawEl } from "../src/html/extract";
 import { htmlToDsl } from "../src/html";
+import { dslToHtml } from "../src/html/fromDsl";
 import { tailwindCss } from "../src/html/tailwind";
 
 const ds = (over: Partial<DesignSystem> = {}): DesignSystem => ({ ...DEFAULT_DESIGN_SYSTEM, ...over });
@@ -155,10 +156,107 @@ describe("design system: choices and tokens", () => {
       { name: "M3 Chip", id: "2:1", properties: { Selected: prop(["False", "True"]), "Label#2:0": { type: "TEXT" } } },
       { name: "M3 Switch", id: "3:1", properties: { Selected: prop(["False", "True"]) } },
     ] as any);
-    expect(resolve({ classes: ["ios-btn", "ios-btn-tinted"], text: "Next" } as any)).toEqual({ componentId: "1:1", properties: { Style: "Tinted", "Label#1:0": "Next" } });
-    expect(resolve({ classes: ["md-chip", "md-chip-selected"], text: "Open now" } as any)).toEqual({ componentId: "2:1", properties: { Selected: "True", "Label#2:0": "Open now" } });
-    expect(resolve({ classes: ["md-switch"], text: "" } as any)).toEqual({ componentId: "3:1", properties: { Selected: "False" } });
+    expect(resolve({ classes: ["ios-btn", "ios-btn-tinted"], text: "Next" } as any)).toMatchObject({ componentId: "1:1", properties: { Style: "Tinted", "Label#1:0": "Next" } });
+    expect(resolve({ classes: ["md-chip", "md-chip-selected"], text: "Open now" } as any)).toMatchObject({ componentId: "2:1", properties: { Selected: "True", "Label#2:0": "Open now" } });
+    expect(resolve({ classes: ["md-switch"], text: "" } as any)).toMatchObject({ componentId: "3:1", properties: { Selected: "False" } });
     expect(resolve({ classes: ["ios-switch"], text: "" } as any)).toBeNull(); // no iOS Switch in the file
+  });
+
+  it("turns buttons with icons, and plain buttons in the kit's colors, into Button instances", () => {
+    const prop = (opts: string[]) => ({ type: "VARIANT", options: opts });
+    const button = {
+      name: "Button",
+      id: "5:1",
+      properties: {
+        Variant: prop(["Default", "Secondary", "Outline", "Ghost", "Destructive", "Link"]),
+        Size: prop(["Sm", "Default", "Lg", "Icon"]),
+        State: prop(["Default", "Hover", "Pressed", "Focus", "Disabled"]),
+        "Label#5:0": { type: "TEXT" },
+        "Leading#5:1": { type: "INSTANCE_SWAP" },
+        "Leading icon#5:2": { type: "BOOLEAN" },
+        "Trailing#5:3": { type: "INSTANCE_SWAP" },
+        "Trailing icon#5:4": { type: "BOOLEAN" },
+        "Icon#5:5": { type: "INSTANCE_SWAP" },
+      },
+    };
+    const resolve = instanceResolver([button] as any);
+    // Label + trailing icon: the icon goes into the Trailing slot (resolved to a component later).
+    expect(resolve({ classes: ["ds-btn", "ds-btn-outline"], text: null, icons: { text: "Next", trailing: "lucide:arrow-right" } })).toMatchObject({
+      componentId: "5:1",
+      properties: { Variant: "Outline", Size: "Default", State: "Default", "Label#5:0": "Next", "Trailing#5:3": "icon:lucide:arrow-right", "Trailing icon#5:4": true },
+    });
+    // Icon only.
+    expect(resolve({ classes: ["ds-btn", "ds-btn-ghost", "ds-btn-icon"], text: null, icons: { text: "", only: "lucide:x" } })).toMatchObject({
+      componentId: "5:1",
+      properties: { Variant: "Ghost", Size: "Icon", State: "Default", "Icon#5:5": "icon:lucide:x" },
+    });
+    // A <button> drawn with plain classes in the primary color is the Button; a custom color stays drawn.
+    expect(resolve({ classes: ["bg-primary", "px-4"], text: "Book", look: { tag: "button", fill: "$primary", height: 36 } })).toMatchObject({ properties: { Variant: "Default", Size: "Default", "Label#5:0": "Book" } });
+    expect(resolve({ classes: [], text: "Cancel", look: { tag: "button", stroke: "$border", height: 32 } })).toMatchObject({ properties: { Variant: "Outline", Size: "Sm" } });
+    expect(resolve({ classes: ["bg-[#1F4D3A]"], text: "Book", look: { tag: "button", fill: "#1F4D3A", height: 36 } })).toBeNull();
+    expect(resolve({ classes: [], text: "Read more", look: { tag: "a", height: 20 } })).toBeNull();
+    // A Button made before icon slots existed keeps icon buttons drawn.
+    const old = instanceResolver([{ ...button, properties: { Variant: button.properties.Variant, Size: prop(["Sm", "Default", "Lg"]), "Label#5:0": { type: "TEXT" } } }] as any);
+    expect(old({ classes: ["ds-btn"], text: null, icons: { text: "New", leading: "lucide:plus" } })).toBeNull();
+    expect(old({ classes: ["ds-btn"], text: "Save" })).toMatchObject({ properties: { "Label#5:0": "Save" } });
+  });
+
+  it("maps nav and menu items, alerts, toasts and skeletons onto their components", () => {
+    const prop = (opts: string[]) => ({ type: "VARIANT", options: opts });
+    const resolve = instanceResolver([
+      { name: "Nav item", id: "6:1", properties: { State: prop(["Default", "Hover", "Active"]), "Label#6:0": { type: "TEXT" }, "Icon#6:2": { type: "INSTANCE_SWAP" }, "Show icon#6:3": { type: "BOOLEAN" } } },
+      { name: "Menu item", id: "7:1", properties: { State: prop(["Default", "Hover", "Disabled"]), "Label#7:0": { type: "TEXT" }, "Icon#7:2": { type: "INSTANCE_SWAP" }, "Show icon#7:3": { type: "BOOLEAN" } } },
+      { name: "Alert", id: "8:1", properties: { Variant: prop(["Default", "Destructive"]), "Title#8:0": { type: "TEXT" }, "Description#8:2": { type: "TEXT" } } },
+      { name: "Toast", id: "9:1", properties: { Variant: prop(["Default", "Success", "Destructive"]), "Title#9:0": { type: "TEXT" }, "Description#9:2": { type: "TEXT" } } },
+      { name: "Skeleton", id: "10:1", properties: { Shape: prop(["Line", "Circle", "Block"]) } },
+    ] as any);
+    expect(resolve({ classes: ["ds-nav-item", "ds-nav-item-active"], text: null, icons: { text: "Inbox", leading: "lucide:inbox" } })).toMatchObject({
+      componentId: "6:1",
+      properties: { State: "Active", "Label#6:0": "Inbox", "Show icon#6:3": true, "Icon#6:2": "icon:lucide:inbox" },
+    });
+    expect(resolve({ classes: ["ds-menu-item"], text: "Profile" })).toMatchObject({ componentId: "7:1", properties: { State: "Default", "Label#7:0": "Profile", "Show icon#7:3": false } });
+    expect(resolve({ classes: ["ds-alert", "ds-alert-destructive"], text: null, texts: ["Payment failed", "Update your card."] })).toMatchObject({
+      componentId: "8:1",
+      properties: { Variant: "Destructive", "Title#8:0": "Payment failed", "Description#8:2": "Update your card." },
+    });
+    expect(resolve({ classes: ["ds-toast", "ds-toast-success"], text: null, texts: ["Saved", "Your changes are live."] })).toMatchObject({ properties: { Variant: "Success" } });
+    expect(resolve({ classes: ["ds-alert"], text: null, texts: ["Only a title"] })).toBeNull();
+    expect(resolve({ classes: ["ds-skeleton", "rounded-full", "size-10"], text: "", look: { tag: "div", height: 40 } })).toMatchObject({ componentId: "10:1", properties: { Shape: "Circle" }, fixedHeight: true });
+    expect(resolve({ classes: ["ds-skeleton", "h-4"], text: "", look: { tag: "div", height: 16 } })).toMatchObject({ properties: { Shape: "Line" } });
+  });
+
+  it("makes icons instances of icon components with a design system, and reports kit blocks left drawn", () => {
+    const S = (over: Record<string, string>) => ({ display: "block", "background-color": "rgba(0, 0, 0, 0)", "background-image": "none", "box-shadow": "none", opacity: "1", ...over });
+    const icon: RawEl = { t: "el", tag: "iconify-icon", x: 10, y: 10, w: 24, h: 24, s: S({ color: "rgb(23, 23, 23)" }), a: {}, kids: [], autoW: false, autoH: false, icon: "lucide:zap" } as any;
+    const card: RawEl = { t: "el", tag: "div", x: 0, y: 0, w: 200, h: 60, s: S({ "background-color": "rgb(255, 255, 255)" }), a: { class: "ds-card" }, kids: [icon], autoW: false, autoH: false };
+    const body: RawEl = { t: "el", tag: "body", x: 0, y: 0, w: 200, h: 60, s: S({}), a: {}, kids: [card], autoW: false, autoH: false };
+    const { nodes, warnings } = convert(body, { width: 200, tokens: { foreground: "#171717", card: "#FFFFFF" }, instance: () => null, iconInstances: { prefix: "icon:", size: 16 } });
+    expect(nodes.find((n: any) => n.componentId === "icon:lucide:zap")).toMatchObject({ type: "instance", scale: 1.5, color: "$foreground" });
+    expect(warnings.join(" ")).toContain("ds-card ×1");
+    // Inside a shared block the card is part of that component: no warning.
+    const shared = convert({ ...body, kids: [{ ...card, a: { class: "ds-card", "data-shared": "Feature" } }] }, { width: 200, instance: () => null });
+    expect(shared.warnings.join(" ")).not.toContain("ds-card");
+    expect(shared.shared).toEqual([{ id: expect.any(String), name: "Feature" }]);
+  });
+
+  it("writes icon instances and button icon slots back as iconify markup", () => {
+    const [html] = dslToHtml(
+      [
+        { id: "1:1", parent: null, type: "frame", layout: "horizontal", width: "hug", height: "hug" },
+        { id: "1:2", parent: "1:1", type: "instance", componentId: "40:1", width: 24, height: 24 },
+        { id: "1:3", parent: "1:1", type: "instance", componentId: "5:1", properties: { Variant: "Outline", Size: "Default", "Label#5:0": "Next", "Trailing icon#5:4": true, "Trailing#5:3": "40:2" } },
+      ] as any,
+      { components: [{ id: "5:1", name: "Button" }], icons: { "40:1": "lucide:zap", "40:2": "lucide:arrow-right" } },
+    );
+    expect(html!.html).toContain('<iconify-icon class="size-6" data-figma-id="1:2" icon="lucide:zap"></iconify-icon>');
+    expect(html!.html).toContain('Next<iconify-icon icon="lucide:arrow-right"></iconify-icon></button>');
+  });
+
+  it("gives the Button sheet icon slots and icon-only variants when icon components exist", () => {
+    const sheet = componentsHtml(ds(), "vega", { leading: "7:1", trailing: "7:2", only: "7:3" });
+    expect(sheet).toContain('<figma-instance component="7:1" class="size-4 shrink-0" data-name="Leading icon" data-swap="Leading" data-toggle="Leading icon" data-hidden>');
+    expect(sheet).toContain('data-variant="Variant=Ghost, Size=Icon, State=Default"');
+    expect(componentsHtml(ds(), "vega")).not.toContain("data-swap");
   });
 
   it("stores the design system per project", async () => {

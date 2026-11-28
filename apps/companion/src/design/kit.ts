@@ -286,7 +286,7 @@ export function kitCss(style: StyleId): string {
 }
 
 /** Short reference of the kit's markup for the system prompt. */
-export const KIT_REFERENCE = `- Button: <button class="ds-btn">Save</button>; variants ds-btn-secondary | ds-btn-outline | ds-btn-ghost | ds-btn-destructive | ds-btn-link; sizes ds-btn-sm | ds-btn-lg | ds-btn-icon (icon only)
+export const KIT_REFERENCE = `- Button: <button class="ds-btn">Save</button>; variants ds-btn-secondary | ds-btn-outline | ds-btn-ghost | ds-btn-destructive | ds-btn-link; sizes ds-btn-sm | ds-btn-lg | ds-btn-icon (icon only). With icons: <button class="ds-btn"><iconify-icon icon="ICON(plus)"></iconify-icon>New</button>, <button class="ds-btn ds-btn-outline">Next<iconify-icon icon="ICON(arrow-right)"></iconify-icon></button>, <button class="ds-btn ds-btn-ghost ds-btn-icon"><iconify-icon icon="ICON(x)"></iconify-icon></button> (one icon before and/or after the label, nothing else inside)
 - Badge: <span class="ds-badge">New</span>; ds-badge-secondary | ds-badge-outline | ds-badge-destructive
 - Card: <div class="ds-card"><div class="ds-card-header"><div class="ds-card-title">…</div><div class="ds-card-description">…</div></div><div class="ds-card-content">…</div><div class="ds-card-footer">…</div></div>
 - Field: <label class="ds-label">Email</label> <input class="ds-input" placeholder="you@example.com">; <textarea class="ds-textarea">; select: <div class="ds-input ds-select">Option<iconify-icon icon="ICON(chevron-down)"></iconify-icon></div>

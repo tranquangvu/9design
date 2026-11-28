@@ -91,6 +91,13 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return figjamDiagram(input as Parameters<typeof figjamDiagram>[0]);
     case "prototype_map":
       return prototypeMap(input as { frameIds: string[] });
+    case "use_page": {
+      const previous = figma.currentPage.name;
+      const name = (input as { name?: string }).name;
+      const page = name ? figma.root.children.find((p) => p.name === name) : undefined;
+      if (page && page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page);
+      return { previous, current: figma.currentPage.name };
+    }
     case "kit_read":
       return { kit: figma.root.getSharedPluginData("9design", "kit") || null };
     case "kit_write":

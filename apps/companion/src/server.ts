@@ -15,6 +15,7 @@ import {
   type Review,
   type RenderResult,
   type ScreenshotResult,
+  DEFAULT_DESIGN_SYSTEM,
   type DesignSystem,
   type ApiProviderId,
   type CanvasToolName,
@@ -37,7 +38,8 @@ import { applyTextEdits, groupOf, responsiveNote, saveGroup, syncPrompt, textOnl
 import { flowPlatform, type DeviceId } from "./devices";
 import { jobPrompt, nextPage, pagePrompt, responsiveJob, VIEWPORTS, type Viewport } from "./flow";
 import { applySubmission, fixPrompt, newReview, reviewNotice, reviewPrompt, type ReviewTarget, type SubmitReviewInput } from "./review";
-import { applyPayload, htmlDesign, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
+import { defaultIcons, ensureIcons, resolveIconRefs, SLOT_ICONS } from "./design/icons";
+import { applyPayload, designSystemPrompt, htmlDesign, iconName, loadDesignSystem, radiusScale, saveDesignSystem, snapDslSpacing, STYLE_GUIDE_PAGE, styleGuideHtml } from "./design/system";
 import { htmlToDsl } from "./html";
 import { dslToHtml } from "./html/fromDsl";
 import { HOME, readOptional, removePhotoKey, resolveFigmaToken, resolveKey, resolvePhotoKeys, saveConfig, storeFigmaToken, storePhotoKey, writePrivate, type Config } from "./config";
@@ -540,24 +542,56 @@ export class Connection {
   /** set_design_system from a model: validate, save and apply like the panel does. */
   async setDesignSystemFromTool(raw: DesignSystem): Promise<string> {
     if (!parseDesignSystem(raw)) throw new Error("Invalid design system settings.");
-    await this.setDesignSystem(raw, true);
+    if ((this.context.editor ?? "figma") !== "figma") throw new Error("Design systems are written into Figma design files, not FigJam or Slides.");
+    if (this.applying) throw new Error("The design system is being written into the file right now; try again in a moment.");
+    // Called by the model inside its own turn: apply now, not after the turn.
+    await this.setDesignSystem(raw, true, true);
     const state = await loadDesignSystem(this.projectId);
-    return `Design system saved and written into the file (${state?.components?.length ?? 0} components). It now guides every design.`;
+    if (!state?.appliedAt) throw new Error("Saved, but it could not be written into the file.");
+    // The prompt of this turn was built before the system existed: hand the model its tokens now.
+    return `Design system saved and written into the file (${state.components?.length ?? 0} components). From now on:\n\n${designSystemPrompt(state.system, state.components)}`;
   }
 
-  private async setDesignSystem(raw: unknown, apply: boolean) {
+  private ensuring?: Promise<string | null>;
+  /** The default design system could not be written into this file: do not try on every render. */
+  private ensureFailed = false;
+
+  /**
+   * A new design in a Figma file whose project has no design system: apply the default first, so
+   * the design binds to tokens like every later one. Once per project; parallel renders share it.
+   */
+  ensureDesignSystem(): Promise<string | null> {
+    this.ensuring ??= (async () => {
+      if (process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM === "off" || (this.context.editor ?? "figma") !== "figma") return null;
+      if (await loadDesignSystem(this.projectId)) return null;
+      if (this.applying || this.ensureFailed) return null;
+      this.send({ type: "notice", text: "This file has no design system yet, so the default one (neutral, Inter) is set up first: every design binds to its tokens. Change it any time in the Design System panel." });
+      try {
+        const applied = await this.setDesignSystemFromTool(DEFAULT_DESIGN_SYSTEM);
+        return `There was no design system, so the default one was applied before this render (layers that match it are bound). Use its tokens from now on, or change it with set_design_system if the product needs other colors or fonts. ${applied}`;
+      } catch (err) {
+        // The design still renders, with plain values.
+        this.ensureFailed = true;
+        this.send({ type: "error", message: `Could not set up the default design system: ${errorText(err)}` });
+        return null;
+      }
+    })().finally(() => (this.ensuring = undefined));
+    return this.ensuring;
+  }
+
+  private async setDesignSystem(raw: unknown, apply: boolean, inTurn = false) {
     const system = parseDesignSystem(raw);
     if (!system) return this.send({ type: "error", message: "Invalid design system settings." });
     const prev = await loadDesignSystem(this.projectId);
     const state: DesignSystemState = { ...(prev ?? {}), system };
     await saveDesignSystem(this.projectId, state);
     if (apply) {
-      if (this.turn || this.applying) {
+      if ((this.turn && !inTurn) || this.applying) {
         this.send({ type: "error", message: "Saved. Wait for the current turn to finish, then apply the design system again." });
       } else {
         this.applying = true;
         try {
-          await this.applyDesignSystem(state);
+          await this.applyDesignSystem(state, inTurn);
         } finally {
           this.applying = false;
         }
@@ -566,7 +600,17 @@ export class Connection {
     await this.sendWorkspace();
   }
 
-  private async applyDesignSystem(state: DesignSystemState) {
+  private async applyDesignSystem(state: DesignSystemState, stayOnPage = false) {
+    // Inside a turn the style guide is drawn in the background: the user (and the next design) stay on their page.
+    const back = stayOnPage ? await this.callTool("use_page", {}, "agent").then((r) => (r as { previous: string }).previous).catch(() => undefined) : undefined;
+    try {
+      await this.writeDesignSystem(state);
+    } finally {
+      if (back && back !== STYLE_GUIDE_PAGE) await this.callTool("use_page", { name: back }, "agent").catch(() => undefined);
+    }
+  }
+
+  private async writeDesignSystem(state: DesignSystemState) {
     const { system } = state;
     let applied: { variables: number; textStyles: number; warnings: string[] };
     try {
@@ -576,14 +620,21 @@ export class Connection {
     }
     state.appliedAt = new Date().toISOString();
     await saveDesignSystem(this.projectId, state);
-    const warnings = [...(applied.warnings ?? [])];
+    // Variables and modes the plan refuses repeat on every apply; problems with components or the guide go first.
+    const warnings: string[] = [];
     const mode = system.mode === "dark" ? "Dark" : "Light";
     const style = STYLE_PRESETS.find((s) => s.id === system.style)!.title;
 
     // Base components (Button, Badge, Input, …) as real component sets. Instances of the previous ones move over.
     let made = "";
     try {
-      const converted = await htmlToDsl({ html: componentsHtml(system, style), width: 1200, design: htmlDesign(system) });
+      // Icon components first: the Button's icon slots are instances of them.
+      const call = (name: CanvasToolName, input: unknown) => this.callTool(name, input, "agent");
+      const icons = await ensureIcons(this.projectId, defaultIcons(system), call, state).catch(() => ({}) as Record<string, string>);
+      const slot = (name: string) => icons[iconName(system, name)];
+      const slots = slot(SLOT_ICONS.leading) && slot(SLOT_ICONS.trailing) && slot(SLOT_ICONS.only) ? { leading: slot(SLOT_ICONS.leading)!, trailing: slot(SLOT_ICONS.trailing)!, only: slot(SLOT_ICONS.only)!, icon: slot } : undefined;
+      if (!slots) warnings.push("Icon components could not be made: buttons have no icon slots.");
+      const converted = await htmlToDsl({ html: componentsHtml(system, style, slots), width: 1200, design: htmlDesign(system) });
       const rendered = (await this.callTool("render", { nodes: converted.nodes, page: STYLE_GUIDE_PAGE, mode }, "agent")) as RenderResult;
       const components = rendered.components ?? [];
       if (state.components?.length || state.componentsId) {
@@ -612,6 +663,7 @@ export class Connection {
         width: 1440,
         design: htmlDesign(system, state.components),
       });
+      warnings.push(...(await resolveIconRefs(this.projectId, converted.nodes as Record<string, unknown>[], (name, input) => this.callTool(name, input, "agent"))));
       const rendered = (await this.callTool(
         "render",
         {
@@ -629,6 +681,7 @@ export class Connection {
       warnings.push(`Style guide skipped: ${errorText(err)}`);
     }
     this.send({ type: "notice", text: `Design system applied: ${applied.variables} variables, ${applied.textStyles} text styles${made}${guide}.` });
+    warnings.push(...(applied.warnings ?? []));
     if (warnings.length) this.send({ type: "error", message: warnings.slice(0, 3).join(" ") });
   }
 
@@ -1713,6 +1766,7 @@ export class Connection {
       replyComment: (id, message) => this.replyComment(id, message),
       ...(this.usabilityHooks ? { usability: this.usabilityHooks } : {}),
       setDesignSystem: (system) => this.setDesignSystemFromTool(system),
+      ensureDesignSystem: () => this.ensureDesignSystem(),
       referenceHosts: () => this.referenceHosts(),
       projectId: this.projectId,
       notify: (text: string) => this.send({ type: "notice", text }),
@@ -1892,6 +1946,7 @@ export class Connection {
         ? {
             radius: radiusScale(ds.system),
             components: ds.components ?? [],
+            icons: Object.fromEntries(Object.entries(ds.icons ?? {}).map(([icon, id]) => [id, icon])),
             fonts: [ds.system.font, ds.system.headingFont ?? ds.system.font],
           }
         : {}),

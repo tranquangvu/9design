@@ -107,6 +107,13 @@ const base = {
     .max(64)
     .optional()
     .describe("Prototype link: id of the flow page this element navigates to when clicked"),
+  visible: z.boolean().optional().describe("false hides the layer (it stays in the tree; in auto layout it takes no space)"),
+  toggle: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("Inside a component: a boolean property with this name shows or hides this layer (e.g. 'Leading icon')"),
 };
 
 // ---------- property groups (shared by node schemas and the update tool) ----------
@@ -239,9 +246,17 @@ export const InstanceNode = z.object({
   properties: z
     .record(z.string(), z.union([z.string(), z.boolean()]))
     .optional()
-    .describe("Component property values keyed exactly as listed by get_design_context (variants, text, booleans)"),
+    .describe("Component property values keyed exactly as listed by get_design_context (variants, text, booleans, instance swaps as a component id)"),
   width: Size.optional(),
   height: Size.optional(),
+  swap: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("Inside a component: an instance-swap property with this name lets each instance put another component here (icons)"),
+  color: Color.optional().describe("Recolor the vectors of this instance (icon instances); a token keeps it themeable"),
+  scale: z.number().positive().max(16).optional().describe("Scale the instance and its contents like the scale tool (an icon component at another size)"),
 });
 
 export const DslNode = z.discriminatedUnion("type", [
@@ -484,6 +499,12 @@ export type SaveVersionInput = z.infer<typeof SaveVersionInput>;
 export const ComponentizeInput = z.object({
   ids: z.array(z.string()).min(1).max(100).describe("Figma ids of repeated frames (from audit_design_system's repeated list): the first becomes the main component, the others its instances"),
   name: z.string().min(1).max(80).describe("Component name, e.g. 'Product card'"),
+  componentId: z.string().optional().describe("An existing main component: every frame becomes its instance (the same block on another page)"),
+  page: z
+    .string()
+    .max(100)
+    .optional()
+    .describe("Keep the new main component on this page (e.g. 'Design System') and make every frame, the first too, an instance"),
 });
 export type ComponentizeInput = z.infer<typeof ComponentizeInput>;
 
@@ -594,6 +615,8 @@ export const INTERNAL_TOOL_INPUTS = {
   selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional(), nodeIds: z.array(z.string()).max(50).optional() }),
   /** The team kit stored in the file (shared plugin data on the document). */
   kit_read: z.object({}),
+  /** Switch to an existing page by name (none: stay); returns the page that was current, so a background step can put the user back. */
+  use_page: z.object({ name: z.string().max(100).optional() }),
   /** Usability tests: the interactive elements of frames and where they lead. */
   prototype_map: z.object({ frameIds: z.array(z.string()).min(1).max(40) }),
   /** FigJam: a diagram from native shapes and connectors, laid out by the companion. */

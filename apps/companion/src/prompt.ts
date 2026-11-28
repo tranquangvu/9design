@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { PromptContext } from "@9design/shared";
 import { HOME, readOptional } from "./config";
-import { designSystemPrompt, loadDesignSystem } from "./design/system";
+import { designSystemPrompt, loadDesignSystem, NO_DESIGN_SYSTEM_PROMPT } from "./design/system";
 import { FLOW_GUIDE } from "./flow";
 import { readMemory } from "./memory";
 import { projectDir } from "./sessions";
@@ -115,7 +115,7 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
   ]);
 
   const sections: string[] = [];
-  if (design) sections.push(designSystemPrompt(design.system, design.components));
+  sections.push(design ? designSystemPrompt(design.system, design.components) : NO_DESIGN_SYSTEM_PROMPT);
   if (instructions) sections.push(`# User instructions (~/.9design/INSTRUCTIONS.md)\n${instructions}`);
   if (brief) sections.push(`# Project brief (PROJECT.md)\n${brief}`);
   if (userMemory.length || projectMemory.length) {

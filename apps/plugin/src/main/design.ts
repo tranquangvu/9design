@@ -281,14 +281,21 @@ export async function swapComponents(input: SwapComponentsInput) {
   const oldIds = new Set(olds.flatMap((o) => (o.type === "COMPONENT_SET" ? [o.id, ...o.children.map((c) => c.id)] : [o.id])));
   let swapped = 0;
   for (const inst of figma.root.findAllWithCriteria({ types: ["INSTANCE"] })) {
-    const main = await inst.getMainComponentAsync();
-    if (!main || !oldIds.has(main.id)) continue;
-    const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
-    const target = byName.get(owner.name);
-    if (!target) continue;
-    const variant = target.type === "COMPONENT_SET" ? matchVariant(target, main.name) : target;
-    inst.swapComponent(variant);
-    swapped++;
+    // Instances inside other instances ("I…;…" ids) follow their main component, which is swapped on its own;
+    // swapping an outer instance also rebuilds them, so their ids may be gone by the time the loop gets there.
+    if (inst.removed || inst.id.startsWith("I")) continue;
+    try {
+      const main = await inst.getMainComponentAsync();
+      if (!main || !oldIds.has(main.id)) continue;
+      const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
+      const target = byName.get(owner.name);
+      if (!target) continue;
+      const variant = target.type === "COMPONENT_SET" ? matchVariant(target, main.name) : target;
+      inst.swapComponent(variant);
+      swapped++;
+    } catch {
+      // A node that changed under us; the rest still move over.
+    }
   }
   let removed = 0;
   for (const node of [...olds, ...(await Promise.all(input.removeIds.map((id) => figma.getNodeByIdAsync(id))))]) {

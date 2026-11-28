@@ -102,7 +102,9 @@ Fonts are matched to the closest installed style of the family (italic or uprigh
 
 ### `instance`
 
-`componentId` (a component or component set id from `get_design_context`), `properties` (variant, text, boolean and instance-swap values keyed exactly as listed, e.g. `{ "Size": "Large", "Label#12:0": "Buy now" }`), and optional `width`/`height`. Component sets are instantiated from their default variant, then `setProperties` applies the values.
+`componentId` (a component or component set id from `get_design_context`), `properties` (variant, text, boolean and instance-swap values keyed exactly as listed, e.g. `{ "Size": "Large", "Label#12:0": "Buy now" }`), and optional `width`/`height`. Component sets are instantiated from their default variant, then `setProperties` applies the values. An instance-swap value is a component id; the swapped-in icon is repainted in the color the slot had. `color` recolors the instance's vectors (icon instances), a token included, and `scale` scales it with its contents like the scale tool (an icon component drawn at 16px used at 24px is `scale: 1.5`).
+
+Inside a frame marked `component`: `visible: false` hides a layer, `toggle: "Leading icon"` creates a boolean property bound to its visibility, and `swap: "Leading"` on a nested instance creates an instance-swap property. `get_selection` reads them back the same way.
 
 ### `rect`, `ellipse`
 

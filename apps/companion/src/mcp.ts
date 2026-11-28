@@ -192,6 +192,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           replyComment: (id, message) => c.replyCommentFromTool(id, message),
           ...(c.usabilityContext() ? { usability: c.usabilityContext()! } : {}),
           setDesignSystem: (system) => c.setDesignSystemFromTool(system),
+          ensureDesignSystem: () => c.ensureDesignSystem(),
           referenceHosts: () => c.referenceHosts(),
         };
         return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
