@@ -1,8 +1,24 @@
 ---
 name: mobile-app
-description: Native and mobile-web app screens for iOS, Android and iPad: device frames, safe areas, system bars, navigation patterns, touch targets, platform conventions (Apple HIG, Material 3), scrolling and fixed bars.
+description: Native and mobile-web app screens for iOS, Android and iPad - device frames, safe areas, system bars, fixed bars and scrolling, platform conventions (Apple HIG, Material 3), and screen craft, so apps look designed rather than assembled from default lists (a lead element per screen, twelve screen types such as home, feed, detail, onboarding, player, map, checkout and profile, expressive cards, type and color within platform norms).
 ---
 # App screens
+
+Platform conventions make an app feel native; they do not make it good-looking. A memorable app screen has one lead element with real presence (a hero card, a photograph, a big number, a map), a clear rhythm beneath it, and a personality that comes from type, color and imagery. Get the frame and the conventions right (below), then design the screen (next section).
+
+For a new app also load the `visual-design` skill and choose a direction: it applies to apps as much as to websites.
+
+## Design the screen
+
+- **One lead per screen.** Decide what the user came for and give it 30-50% of the first view: today's progress ring, the balance, the next booking, the track that is playing, the dish photo. Lists of equal rows are for settings.
+- **Pick the screen type** and its composition from `references/screens.md` (home / today, feed, list and search, detail, onboarding, sign in, player or tracker, map, checkout, profile, chat, empty states). Read it before drawing an app.
+- **Cards with content, not containers.** A hero card can carry a gradient or a photograph, a large value, a small chart or progress, and one action. Vary card sizes: one full-width lead, then a two-up row, then a horizontal carousel, then a list. Not six identical tiles.
+- **Type with range.** Large titles 28-34px bold, one display number or headline at 40-64px where the screen has a lead value, body 15-17px, meta 12-13px. The system font is the default (Inter stands in for SF, Roboto for Android), but a product with character can use its own family for titles and numbers.
+- **Color with intent.** A screen-wide tint or gradient at the top that fades into the background, a lead card in the primary color with white text, category colors used consistently, a dark theme for media, fitness and finance when it suits. Keep system surfaces (grouped lists, sheets) quiet.
+- **Imagery.** Photos edge to edge at the top of detail screens (status bar icons light: `systemBars: "light"`), rounded 16-24 inside cards, circles for people. Illustrations for onboarding and empty states. Icons from one family; filled for the active tab, outline for the rest.
+- **Depth.** Floating elements (tab bar, action bar, FAB, sheets) sit above content with a blur or a soft shadow; content scrolls under them. A floating rounded tab bar (`fixed inset-x-4 bottom-[calc(var(--safe-bottom)+8px)] rounded-full`) is a legitimate custom choice for a branded app; the standard bars below are the native choice.
+- **Thumb reach.** The main action sits in the bottom third: a full-width button above the home indicator, a FAB, or the center tab.
+- **Between screens of a flow**, keep the navigation, the type and the color roles identical, and let each screen's lead differ. A flow of five list screens is a failed flow: mix types.
 
 ## Frame
 - Call render_html with `device`: `iphone` (393×852), `iphone-pro-max` (440×956), `iphone-se` (375×667), `android` (412×917), `android-compact` (360×800), `ipad` (820×1180). Pick the platform the user names; otherwise iPhone, and offer Android versions.

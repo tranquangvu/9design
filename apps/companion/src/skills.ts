@@ -107,9 +107,13 @@ export function parseSkill(text: string, source: Skill["source"]): Omit<Skill, "
 export function skillsIndex(skills: Skill[]): string | undefined {
   const enabled = skills.filter((s) => s.enabled);
   if (!enabled.length) return undefined;
+  // The look and the kind of screen are separate guides, so a new design usually needs two.
+  const pair = enabled.some((s) => s.name === "visual-design")
+    ? " A new design usually takes two: visual-design for the look and the guide for its kind of screen."
+    : "";
   return [
     "# Skills",
-    "Specialized design guides. When the request matches one, call load_skill with its name BEFORE designing, then follow it. The user can also invoke one with /<name>.",
+    `Specialized design guides. When the request matches one or more, call load_skill for each BEFORE designing, then follow them.${pair} The user can also invoke one with /<name>.`,
     ...enabled.map((s) => `- ${s.name}: ${s.description}`),
   ].join("\n");
 }

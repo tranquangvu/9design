@@ -166,6 +166,38 @@ describe("html: box tree → DSL", () => {
     expect(byName(nodes, "Sign up")).toMatchObject({ type: "text", parent: byName(nodes, "Button").id });
   });
 
+  it("keeps the measured gap when a hugging frame uses justify-between (a stretched card)", () => {
+    // The card stretches to its row's height; in Figma it hugs, so space-between would collapse it.
+    const big = el(0, 0, 300, 400, S({ display: "flex", "flex-direction": "column", "justify-content": "space-between", "background-color": "rgb(0, 0, 0)" }), [
+      el(0, 0, 300, 24, S(), [text(0, 2, 60, 20, "Uptime")]),
+      el(0, 376, 300, 24, S(), [text(0, 378, 60, 20, "99.98%")]),
+    ], { a: { "data-name": "Big" } });
+    const side = el(316, 0, 300, 400, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false, a: { "data-name": "Side" } });
+    const row = el(0, 0, 616, 400, S({ display: "flex" }), [big, side], { autoW: false });
+    const { nodes } = convert(el(0, 0, 616, 400, S(), [row]), { width: 616 });
+    expect(RenderInput.safeParse({ nodes }).success).toBe(true);
+    const card = byName(nodes, "Big");
+    expect(card).toMatchObject({ layout: "vertical", height: "hug", gap: 352 });
+    expect(card.mainAlign).toBeUndefined();
+  });
+
+  it("does not stretch equal items that justify-between spreads across a row", () => {
+    const logo = (x: number) => el(x, 0, 100, 40, S({ "background-color": "rgb(0, 0, 0)" }), [], { autoW: false, autoH: false });
+    const row = el(0, 0, 800, 40, S({ display: "flex", "justify-content": "space-between" }), [logo(0), logo(350), logo(700)], { autoW: false, autoH: false });
+    const { nodes } = convert(el(0, 0, 800, 40, S(), [row]), { width: 800 });
+    expect(nodes[0]).toMatchObject({ layout: "horizontal", mainAlign: "space-between", width: 800 });
+    expect(nodes.filter((n: any) => n.parent === nodes[0].id).map((n: any) => n.width)).toEqual([100, 100, 100]);
+  });
+
+  it("warns about transforms, including Tailwind v4's individual rotate / scale / translate", () => {
+    const box = (over: Record<string, string>) => el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)", ...over }), [], { autoW: false, autoH: false });
+    const warned = (over: Record<string, string>) => convert(el(0, 0, 100, 100, S(), [box(over)]), { width: 100 }).warnings.some((w) => w.includes("transforms"));
+    expect(warned({ transform: "matrix(1, 0, 0, 1, 10, 0)" })).toBe(true);
+    expect(warned({ rotate: "3deg" })).toBe(true);
+    expect(warned({ translate: "-50% 0px" })).toBe(true);
+    expect(warned({ transform: "none", rotate: "none", scale: "none", translate: "none" })).toBe(false);
+  });
+
   it("turns uneven vertical gaps into a gap plus spacers, and stretches full-width children", () => {
     const col = el(0, 0, 400, 144, S(), [
       el(0, 0, 400, 24, S(), [text(0, 2, 120, 20, "Title")]),

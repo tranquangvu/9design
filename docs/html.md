@@ -53,7 +53,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 | CSS | Figma |
 | --- | --- |
 | `display: flex` | auto layout; direction from `flex-direction` |
-| `justify-content` | `mainAlign` (between/around/evenly → space-between, with outer space kept as padding) |
+| `justify-content` | `mainAlign` (between/around/evenly → space-between, with outer space kept as padding). A frame that hugs on that axis keeps the measured gaps instead, since it has no free space to share out; items spread by space-between keep their own widths |
 | `align-items` / per-child position | `crossAlign`. A child aligned differently from its siblings gets a transparent "Align" wrapper |
 | `flex-grow` | `fill` on the main axis |
 | `flex-wrap`, `grid`, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |

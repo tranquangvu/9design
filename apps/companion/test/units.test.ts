@@ -14,7 +14,7 @@ import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
 import { formatUserMessage } from "../src/prompt";
 import { createSession, listSessions, loadSession, migrate, saveSession, threadFor, threadRecap, toHistory } from "../src/sessions";
-import { loadSkills, parseSkill } from "../src/skills";
+import { loadSkills, parseSkill, readSkillFile, skillFiles, skillsIndex } from "../src/skills";
 
 describe("assets: SSRF guard", () => {
   it("flags private, loopback and link-local addresses", () => {
@@ -67,7 +67,29 @@ describe("skills", () => {
 
   it("loads the built-in skills", async () => {
     const names = (await loadSkills("proj-skills")).map((s) => s.name);
-    expect(names).toEqual(expect.arrayContaining(["dashboard", "forms", "landing-page", "mobile-app"]));
+    expect(names).toEqual(expect.arrayContaining(["dashboard", "forms", "landing-page", "mobile-app", "visual-design"]));
+  });
+
+  it("ships every reference file a built-in skill points to, and descriptions that fit the index", async () => {
+    const skills = (await loadSkills("proj-skills")).filter((s) => s.source === "builtin");
+    for (const skill of skills) {
+      // parseSkill cuts descriptions at 700 characters: a cut one would end mid-sentence in the prompt.
+      expect(skill.description.length, skill.name).toBeLessThan(700);
+      const listed = (await skillFiles(skill)).map((f) => f.path);
+      for (const [path] of skill.body.matchAll(/references\/[a-z0-9/-]+\.md/g)) expect(listed, `${skill.name}: ${path}`).toContain(path);
+      for (const path of listed) expect((await readSkillFile(skill, path)).length, `${skill.name}: ${path}`).toBeGreaterThan(200);
+    }
+    // visual-design names its direction files in prose: each one exists.
+    const visual = skills.find((s) => s.name === "visual-design")!;
+    const directions = /directions\/<name>\.md` \(([^)]+)\)/.exec(visual.body)![1]!.split(", ");
+    expect(directions.length).toBeGreaterThan(8);
+    for (const d of directions) expect((await readSkillFile(visual, `references/directions/${d}.md`)).startsWith("# Direction")).toBe(true);
+  });
+
+  it("tells the model to pair the look with the kind of screen while visual-design is on", async () => {
+    const skills = await loadSkills("proj-skills");
+    expect(skillsIndex(skills)).toContain("visual-design for the look");
+    expect(skillsIndex(skills.filter((s) => s.name !== "visual-design"))).not.toContain("visual-design for the look");
   });
 });
 

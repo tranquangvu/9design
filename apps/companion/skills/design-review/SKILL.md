@@ -43,6 +43,8 @@ Patterns that read as generated templates (report the ones you see, as P3 unless
 - The hero-metric block: big number, small label, three supporting stats.
 - Section numbers (01 / 02 / 03) that carry no information.
 - Emoji or text glyphs standing in for icons.
+- The same section structure repeated down the page (centered heading, subtitle, a row of cards, again and again) with no change of surface, alignment or scale.
+- No focal point: nothing on the first screen is clearly larger, bolder or more colorful than the rest.
 
 ## Severity
 

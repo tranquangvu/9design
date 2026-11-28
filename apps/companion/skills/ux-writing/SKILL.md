@@ -14,6 +14,15 @@ description: UX writing and localization - clear, specific interface copy in the
 - No marketing filler in product UI (streamline, empower, seamless, next-generation, revolutionary).
 - Sentence case for UI labels unless the brand says otherwise.
 
+## Tells of generated copy
+These read as written by a model. Replace them when you see them, in your own drafts first:
+- The same cast in every design: Sarah Chen, Marcus, Priya, Alex Johnson; companies called Acme, Lumen, Nimbus, Apex, Vertex. Use names that fit the product's country and users, and vary them.
+- Invented proof: "10,000+ teams", "3× faster", "98% satisfaction", five-star quotes with a punchline. Use the user's facts; without them, state the benefit plainly or use modest, uneven figures that are clearly sample data.
+- Slogans where a description should be: "Where ideas take flight", "Your money, reimagined". Name the thing and who it is for.
+- The same sentence shape everywhere: two-fragment headings ("Fast. Simple."), "Not X, but Y", runs of three ("No forms, no waiting, no stress").
+- One warm, witty voice for every client. Choose a register for this product: plain and exact for a developer tool, warm and concrete for a bakery, calm for a clinic.
+- Every card the same length. Real content is uneven: spend words where there is more to say.
+
 ## Realistic content
 Plausible names from the product's market, real-looking prices and dates, varied lengths (one long name, one short), avatars or photos that match the people. Tables and lists have 5-8 varied rows, charts use make_chart with believable trends.
 

@@ -231,7 +231,8 @@ class Converter {
   private normalize(el: RawEl): Item[] {
     if (el.s.visibility === "hidden") return [];
     if (el.pseudo) this.note("::before/::after content is not converted");
-    if (el.s.transform && el.s.transform !== "none") this.note("CSS transforms are ignored");
+    // Tailwind v4 writes rotate-*, scale-* and translate-* as the individual properties, not `transform`.
+    if (["transform", "rotate", "scale", "translate"].some((p) => el.s[p] && el.s[p] !== "none")) this.note("CSS transforms are ignored");
     const base = this.base(el);
     if (el.src !== undefined) return [{ ...base, k: "img", el }];
     if (el.svg !== undefined) return [{ ...base, k: "svg", el }];
@@ -534,10 +535,14 @@ class Converter {
     if (flow.length > 1 && /space-(between|around|evenly)/.test(justify)) mainAlign = "space-between";
     else if (justify === "center") mainAlign = "center";
     else if (/(flex-)?end|right/.test(justify)) mainAlign = "end";
+    // A frame that hugs has no free space to share out: in Figma its children would close up and
+    // the frame would shrink (a stretched card with justify-between). Keep the measured gaps instead.
+    if (mainAlign === "space-between" && mainSizing === "hug") mainAlign = "start";
 
     const gaps = flow.slice(1).map((it, i) => start(it, main) - end(flow[i]!, main));
-    // Equal columns that fill the row (grid tracks, equal flex items) stretch together.
-    if (dir === "horizontal" && flow.length > 1 && mainSizing !== "hug") {
+    // Equal columns that fill the row (grid tracks, equal flex items) stretch together. Items spread
+    // by justify-between always span the row, whatever their width, so they keep their own size.
+    if (dir === "horizontal" && flow.length > 1 && mainSizing !== "hug" && mainAlign !== "space-between") {
       const equal = flow.every((f) => Math.abs(f.w - flow[0]!.w) < EPS && f.k !== "text");
       const used = flow.reduce((sum, f) => sum + f.w, 0) + gaps.reduce((sum, g) => sum + g, 0);
       if (equal && Math.abs(used - (c1 - c0)) < 2) flow = flow.map((f) => ({ ...f, grow: true }));
