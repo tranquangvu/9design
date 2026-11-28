@@ -2,7 +2,7 @@
 // The native keychain module stays external (it ships per-platform binaries).
 // Puppeteer is bundled; it drives the user's own Chrome, so no browser download is involved.
 import * as esbuild from "esbuild";
-import { chmod, readFile } from "node:fs/promises";
+import { chmod, copyFile, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 // Tailwind's stylesheet is inlined so the bundle works without node_modules.
@@ -21,6 +21,10 @@ await esbuild.build({
     js: "#!/usr/bin/env node\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
   },
   define: { __TAILWIND_CSS__: JSON.stringify(tailwindCss) },
+  // The licenses of the bundled packages travel with the bundle (dist/9design.mjs.LEGAL.txt).
+  legalComments: "linked",
   logLevel: "info",
 });
 await chmod("dist/9design.mjs", 0o755);
+// Notices for code this package derives from (shadcn/ui themes and presets) ship next to it.
+await copyFile(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), new URL("THIRD_PARTY_NOTICES.md", import.meta.url));

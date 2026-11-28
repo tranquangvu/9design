@@ -88,7 +88,7 @@ Add it to `LOCAL_TOOLS` in `localTools.ts` with a Zod schema. Decide whether it 
 Update `protocol.ts` and both ends. Bump `PROTOCOL_VERSION` for incompatible changes (the companion rejects mismatched plugins). Update `docs/protocol.md` and the e2e test in `apps/companion/test/server.test.ts`.
 
 ### Plugin UI (`apps/plugin/src/ui`)
-- Build screens from the shadcn components in `components/ui/` and Tailwind utilities with the semantic tokens (`bg-background`, `text-muted-foreground`, `border`, …). No hard-coded colors: they must follow Figma's theme.
+- Build screens from the shadcn components in `components/ui/` and Tailwind utilities with the semantic tokens (`bg-background`, `text-muted-foreground`, `border`, …). No hard-coded colors: they must follow Figma's theme. The one exception is the logo (`Logo.tsx`), which keeps its brand colors like an app icon; its source files are in `assets/brand/` (see its README).
 - New shadcn components: take the Base UI version (shadcn's `registry/bases/base/ui/*`), replace its `cn-*` style classes with utilities and import `cn` from `../../lib/utils`. Do not add `radix-ui`.
 - The UI is one inlined HTML file with network access limited to the companion: no CDNs, nothing fetched at runtime. The only font is Inter (Figma's UI font), inlined as base64 by `build.mjs` from the pinned `@fontsource-variable/inter` (OFL); don't add other fonts or font URLs.
 - The chat transcript (`ChatLog.tsx`) is virtualized with `@tanstack/react-virtual` and its rows are memoized; streamed text is batched in `App.tsx`. Keep a new kind of row inside that list (not next to it), keep rows free of state that must survive scrolling out of view, and keep `useStickToBottom` as the only thing that scrolls the chat.

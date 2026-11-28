@@ -135,6 +135,8 @@ export function startServer(config: Config): Server {
     verifyClient: ({ origin }: { origin?: string }) => ALLOWED_ORIGINS.has(origin),
   });
   wss.on("connection", (ws) => new Connection(ws, config, hub, catalog, port));
+  // ws re-emits the HTTP server's errors (a port in use) here; whoever started the server reports them.
+  wss.on("error", () => undefined);
   // Per-turn files (MCP token, prompt) left by a companion that was killed mid-turn. Only once
   // this process owns the port: another live companion sharing the data dir keeps its files.
   http.once("listening", () => void rm(join(HOME, "run"), { recursive: true, force: true }).catch(() => undefined));

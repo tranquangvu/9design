@@ -58,7 +58,9 @@ const inlineHtml = {
       const js = result.outputFiles.find((f) => f.path.endsWith(".js"))?.text ?? "";
       const css = await tailwind();
       const fonts = await interFontFaces();
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${fonts}</style><style>${css}</style></head><body><div id="app"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
+      // The favicon (assets/brand/favicon.svg) as a data URI: it shows wherever ui.html is opened as a page.
+      const favicon = `data:image/svg+xml,${encodeURIComponent((await readFile(resolve(import.meta.dirname, "../../assets/brand/favicon.svg"), "utf8")).trim())}`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>9design</title><link rel="icon" type="image/svg+xml" href="${favicon}"><style>${fonts}</style><style>${css}</style></head><body><div id="app"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
       await mkdir("dist", { recursive: true });
       await writeFile("dist/ui.html", html);
       console.log(`  dist/ui.html  ${(html.length / 1024).toFixed(1)}kb`);

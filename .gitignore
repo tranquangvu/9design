@@ -2,3 +2,6 @@ node_modules
 dist
 .DS_Store
 *.log
+
+# Copied from the repository root by apps/companion/build.mjs for the npm package.
+apps/companion/THIRD_PARTY_NOTICES.md

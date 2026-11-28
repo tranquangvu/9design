@@ -1,44 +1,52 @@
 {
   "name": "@9design/companion",
   "version": "0.5.0",
-  "private": true,
+  "description": "The companion app for the 9design Figma plugin: runs the AI design agent on your own computer.",
+  "keywords": [
+    "figma",
+    "figma-plugin",
+    "design",
+    "ai",
+    "agent",
+    "mcp"
+  ],
   "type": "module",
   "bin": {
     "9design": "dist/9design.mjs"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "eval": "tsx src/index.ts eval",
     "typecheck": "tsc -p .",
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "prepack": "node build.mjs"
+  },
+  "optionalDependencies": {
+    "@napi-rs/keyring": "^2.1.2"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "@types/ws": "^8.18.2",
-    "esbuild": "^0.28.2",
-    "tsx": "^4.23.15"
-  },
-  "dependencies": {
     "@9design/shared": "workspace:*",
     "@anthropic-ai/sdk": "^1.14.0",
     "@google/genai": "3.2.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@puppeteer/browsers": "3.2.7",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "openai": "7.55.0",
     "puppeteer-core": "25.17.0",
     "tailwindcss": "4.3.5",
+    "tsx": "^4.23.15",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
-  },
-  "files": [
-    "dist",
-    "skills"
-  ],
-  "engines": {
-    "node": ">=22"
-  },
-  "optionalDependencies": {
-    "@napi-rs/keyring": "^2.1.2"
   }
 }

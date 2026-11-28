@@ -47,8 +47,12 @@ switch (command) {
         if (latest && newer(latest, VERSION)) log(`9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
       });
     });
-    server.on("error", (err) => {
-      console.error(`Failed to start: ${err.message}`);
+    server.on("error", (err: NodeJS.ErrnoException) => {
+      console.error(
+        err.code === "EADDRINUSE"
+          ? `Port ${config.port} is already in use, most likely by another 9design companion. Stop that one, or set "port" in ${HOME}/config.json (the plugin connects to 7777).`
+          : `Failed to start: ${err.message}`,
+      );
       process.exit(1);
     });
     break;
