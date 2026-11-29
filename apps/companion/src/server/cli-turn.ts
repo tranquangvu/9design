@@ -43,7 +43,10 @@ export async function runCliTurn(
     connection: conn,
     localTools,
     ...(canvasTools ? { canvasTools } : {}),
-    onTool: (name) => recorder.tool(name),
+    onTool: (name) => {
+      recorder.tool(name);
+      conn.toolActivity(name);
+    },
   });
 
   const draft = draftPreview(conn);

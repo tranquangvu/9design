@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { LOCAL_TOOLS } from "../../companion/src/local-tools";
 import { TOOL_ICONS } from "../src/ui/chat-log";
-import { activityDetail, activityLabel, foldRepeats, isHiddenTool, summarizeRun } from "../src/ui/activity";
+import { activityDetail, activityLabel, foldRepeats, isHiddenTool, summarizeRun, toolPhase } from "../src/ui/activity";
+import { workingLabel } from "../src/ui/chat-status";
 
 describe("activity lines", () => {
   it("says what the agent does in plain words", () => {
@@ -80,5 +81,39 @@ describe("activity lines", () => {
         (x) => `${x.label}:${x.state}×${x.count}`,
       ),
     ).toEqual(["A:ok×2", "B:ok×1", "A:ok×1", "A:error×1", "A:running×1", "A:running×1"]);
+  });
+});
+
+describe("phases", () => {
+  it("maps tool calls to research, plan, build and verify", () => {
+    expect(
+      ["get_design_context", "get_page_overview", "get_selection", "load_skill", "read_attachment"].map(toolPhase),
+    ).toEqual(["research", "research", "research", "research", "research"]);
+    expect(["plan_design", "plan_flow", "plan_variants"].map(toolPhase)).toEqual(["plan", "plan", "plan"]);
+    expect(["render_html", "render", "update", "prototype"].map(toolPhase)).toEqual([
+      "build",
+      "build",
+      "build",
+      "build",
+    ]);
+    expect(["screenshot", "check_design", "submit_review"].map(toolPhase)).toEqual(["verify", "verify", "verify"]);
+    // Bookkeeping says nothing about the phase.
+    expect(["remember", "node_info", "brand_new_tool"].map(toolPhase)).toEqual([null, null, null]);
+  });
+
+  it("gives every model-facing canvas tool a phase", () => {
+    expect(Object.keys(TOOL_INPUTS).filter((n) => n !== "save_version" && !toolPhase(n))).toEqual([]);
+  });
+
+  it("shows the phase on the working line, the review's step first", () => {
+    const base = { quiet: null, draft: null, review: null, phase: null };
+    expect(workingLabel(base)).toBe("Working");
+    expect(workingLabel({ ...base, phase: "research" })).toBe("Researching");
+    expect(workingLabel({ ...base, phase: "plan" })).toBe("Planning");
+    expect(workingLabel({ ...base, phase: "build" })).toBe("Building");
+    expect(workingLabel({ ...base, phase: "verify" })).toBe("Verifying");
+    expect(workingLabel({ ...base, phase: "build", review: { status: "reviewing" } as never })).toBe(
+      "Verifying · reviewing with fresh eyes",
+    );
   });
 });

@@ -44,6 +44,8 @@ export async function linkFlow(input: LinkFlowInput) {
   const presentation = new Map(input.pages.map((p) => [p.id, p.presentation ?? "screen"]));
   const warnings: string[] = [];
   let links = 0;
+  /** "from>to" page pairs that got a link, so the companion can check the planned journeys. */
+  const edges = new Set<string>();
   for (const p of input.pages) {
     const frame = await figma.getNodeByIdAsync(p.frameId);
     if (!frame || !("findAll" in frame)) {
@@ -74,6 +76,7 @@ export async function linkFlow(input: LinkFlowInput) {
       try {
         await (node as FrameNode).setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [action] }]);
         links++;
+        if (link !== "back") edges.add(`${p.id}>${link}`);
       } catch (err) {
         warnings.push(`${node.name}: ${err instanceof Error ? err.message : err}`);
       }
@@ -90,7 +93,7 @@ export async function linkFlow(input: LinkFlowInput) {
       { nodeId: start.id, name: input.name },
     ];
   }
-  return { links, warnings };
+  return { links, warnings, edges: [...edges] };
 }
 
 /**

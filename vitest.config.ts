@@ -16,6 +16,8 @@ export default defineConfig({
       NINEDESIGN_HTML_FONTS: "off",
       // No automatic design review unless a test turns it on (set_auto_review).
       NINEDESIGN_AUTO_REVIEW: "off",
+      // Plans are built without waiting for approval unless a test turns the gate on (set_approve_plans).
+      NINEDESIGN_APPROVE_PLANS: "off",
       // No edit tracking (extra get_selection calls) unless a test turns it on.
       NINEDESIGN_EDIT_TRACKING: "off",
       // No team kit sync (kit_read/kit_write calls) in tests.

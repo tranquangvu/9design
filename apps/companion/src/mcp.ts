@@ -163,8 +163,10 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
       },
       (args: unknown) =>
         guard(async () => {
+          const c = resolve();
+          refuseBlocked(c, source, name, args);
           onTool?.(name);
-          return toResult(await resolve().callTool(name, args, source));
+          return toResult(await c.callTool(name, args, source));
         }),
     );
   }
@@ -196,14 +198,28 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
     server.registerTool(name, { description: t.description, inputSchema: t.schema }, (args: unknown) =>
       guard(async () => {
         const c = resolve();
-        onTool?.(name);
         // The same context as the built-in agent's local tools: the tools behave the same either way.
+        const ctx = c.toolContext(source);
+        refuseBlocked(c, source, name, args, ctx);
+        onTool?.(name);
         const run = t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>;
-        return toResult(await run(args, c.toolContext(source)));
+        return toResult(await run(args, ctx));
       }),
     );
   }
   return server;
+}
+
+/** The same approval gate as executeTool: a turn whose plan waits for the user may not draw. */
+function refuseBlocked(
+  c: Connection,
+  source: ToolSource,
+  name: string,
+  args: unknown,
+  ctx: LocalToolContext = c.toolContext(source),
+) {
+  const blocked = ctx.blocked?.(name, args);
+  if (blocked) throw new Error(blocked);
 }
 
 function requirePlugin(hub: PluginHub): Connection {

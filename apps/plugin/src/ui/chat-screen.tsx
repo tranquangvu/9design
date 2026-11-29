@@ -11,13 +11,14 @@ import { FlowCard } from "./flow";
 import { GettingStarted } from "./getting-started";
 import { IconButton } from "./icon-button";
 import { ModelPicker } from "./models";
+import { PlanCard } from "./plan";
 import { ReviewCard } from "./review";
 import { SessionsMenu } from "./sessions";
 import { app, useAppStore } from "./store/instance";
 import { selectModelReady, selectSkills, selectWorking } from "./store/selectors";
 
 /**
- * The chat: header, transcript, the flow/review cards and the composer. Each part reads only the
+ * The chat: header, transcript, the plan/flow/review cards and the composer. Each part reads only the
  * state it shows, so a streamed reply re-renders the transcript and leaves the rest alone.
  */
 export function ChatScreen() {
@@ -25,6 +26,7 @@ export function ChatScreen() {
     <div className="flex h-full flex-col">
       <ChatHeader />
       <ChatBody />
+      <PlanStatus />
       <FlowStatus />
       <UndoBar />
       <ReviewStatus />
@@ -134,6 +136,14 @@ function FirstSteps() {
   );
 }
 
+function PlanStatus() {
+  const plan = useAppStore((s) => s.plan);
+  const working = useAppStore(selectWorking);
+  if (!plan) return null;
+
+  return <PlanCard plan={plan} working={working} onApprove={app.approvePlan} onDismiss={app.dismissPlan} />;
+}
+
 function FlowStatus() {
   const flow = useAppStore((s) => s.flow);
   const working = useAppStore(selectWorking);
@@ -169,6 +179,7 @@ function ChatComposer() {
   const working = useAppStore(selectWorking);
   const context = useAppStore((s) => s.context);
   const autoReview = useAppStore((s) => s.workspace?.autoReview ?? true);
+  const approvePlans = useAppStore((s) => s.workspace?.approvePlans ?? true);
   const providers = useAppStore((s) => s.providers);
   const model = useAppStore((s) => s.model);
 
@@ -182,6 +193,8 @@ function ChatComposer() {
       onStop={app.abort}
       autoReview={autoReview}
       onAutoReview={app.setAutoReview}
+      approvePlans={approvePlans}
+      onApprovePlans={app.setApprovePlans}
       onManageSkills={() => app.openPanel("skills")}
       picker={<ModelPicker providers={providers} value={model} onChange={app.chooseModel} disabled={working} compact />}
     />

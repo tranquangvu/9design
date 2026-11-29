@@ -9,7 +9,7 @@ import type { DesignSystem, DesignSystemState } from "./design";
 export const DEFAULT_PORT = 7777;
 
 /** Bumped on incompatible changes: the companion rejects a plugin that says hello with another version. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 // ---------- models and providers ----------
 
@@ -148,6 +148,8 @@ export interface Workspace {
   designSystem: DesignSystemState | null;
   /** Review every new design automatically (then fix what the reviewer finds). */
   autoReview: boolean;
+  /** Plans for new screens and flows wait for the user's approval before anything is drawn. */
+  approvePlans: boolean;
   /** Which photo services have a key (keys stay in the companion). */
   photos: Record<PhotoProvider, boolean>;
   /** This month's estimated API spend (Claude API models) and the monthly budget. */
@@ -226,6 +228,12 @@ export interface FlowPage {
   presentation?: "screen" | "sheet" | "modal";
 }
 
+/** A user journey through a planned flow: its pages in the order the user meets them. */
+export interface FlowJourney {
+  name: string;
+  pages: string[];
+}
+
 /** A multi-screen design the agent planned (an app, a feature, a user flow) and builds page by page. */
 export interface Flow {
   id: string;
@@ -244,12 +252,63 @@ export interface Flow {
   section: string;
   summary: string;
   pages: FlowPage[];
-  /** building: pages are being built one after another; paused: stopped by the user or an error. */
-  status: "building" | "paused" | "done";
+  /**
+   * awaiting_approval: planned, waiting for the user to approve before the pages are built;
+   * building: pages are being built one after another; paused: stopped by the user or an error.
+   */
+  status: "awaiting_approval" | "building" | "paused" | "done";
+  /** The requirement analysis behind the page list (users, needs, key content, assumptions). */
+  research?: string[];
+  /** The visual point of view every page shares. */
+  direction?: string;
+  /** The core user journeys, each a list of page ids. */
+  journeys?: FlowJourney[];
+  /** What the plan deliberately leaves out, and why. */
+  scope?: string[];
+  /** Acceptance criteria the pages are verified against. */
+  checks?: string[];
+  /** Principles research took from references, with their sources. */
+  learned?: LearnedPrinciple[];
   /** Prototype connections made after the last page. */
   linked?: number;
   /** The user-flow diagram drawn at the start of the flow's section. */
   diagramId?: string;
+}
+
+/** A principle the agent took from a design reference (never its layout, copy or imagery), with where it saw it. */
+export interface LearnedPrinciple {
+  principle: string;
+  /** The reference's URL or title. */
+  source: string;
+}
+
+/** One section of a planned screen, top to bottom. */
+export interface PlanSection {
+  name: string;
+  purpose: string;
+  /** Key content and components. */
+  content: string[];
+}
+
+/** The plan for one new screen or page (plan_design), shown to the user before it is built. */
+export interface DesignPlan {
+  id: string;
+  goal: string;
+  /** Frames and sizes, a device or breakpoints, in words. */
+  platform: string;
+  /** What the research found that shaped the plan. */
+  research: string[];
+  /** The visual point of view, the design's signature. */
+  direction: string;
+  sections: PlanSection[];
+  states?: string[];
+  /** Acceptance criteria the result is verified against. */
+  checks: string[];
+  /** What research took from references: principles only, with their sources. */
+  learned?: LearnedPrinciple[];
+  /** pending: waiting for the user (approval gate); approved: the user said build it; not_required: shown only (no gate). */
+  approval: "pending" | "approved" | "not_required";
+  createdAt: string;
 }
 
 /** Where the user is in Figma when they send a prompt (or move the selection). */
@@ -297,6 +356,8 @@ export type ClientMessage =
       model: ModelRef | null;
       attachments?: Attachment[];
       files?: AttachedFile[];
+      /** The id of the session's pending plan this prompt approves ("Approve & build"). */
+      approvePlan?: string;
     }
   | { type: "tool_result"; callId: string; ok: true; result: unknown }
   | { type: "tool_result"; callId: string; ok: false; error: string }
@@ -329,6 +390,8 @@ export type ClientMessage =
   /** Build the remaining pages of the current session's flow. */
   | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
   | { type: "set_auto_review"; enabled: boolean }
+  /** Turn the plan approval gate on or off. Replies `workspace`. */
+  | { type: "set_approve_plans"; enabled: boolean }
   | { type: "set_budget"; usd: number | null }
   | { type: "set_figma_token"; token: string | null }
   | { type: "set_fast_model"; model: ModelRef | null }
@@ -377,6 +440,10 @@ export type ServerMessage =
   | { type: "workspace"; workspace: Workspace }
   /** The current session's flow (plan and per-page progress), or null. */
   | { type: "flow"; flow: Flow | null }
+  /** The current session's plan for a new screen (plan_design), or null. */
+  | { type: "plan"; plan: DesignPlan | null }
+  /** A tool that runs in the companion was called by the agent (render_html, plan_design, browse_reference, …): the UI shows the phase. */
+  | { type: "tool_activity"; name: string }
   /** The running or last design review of this connection. */
   | { type: "review"; review: Review | null }
   /** Short, user-visible notification (e.g. "Remembered: …"). */

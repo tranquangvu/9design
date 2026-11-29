@@ -8,6 +8,7 @@ import {
   type ModelRef,
   type ProviderId,
   type SessionSummary,
+  type DesignPlan,
   type Flow,
 } from "@9design/shared";
 import { HOME } from "./config";
@@ -53,6 +54,8 @@ export interface Session extends SessionSummary {
   version: 2;
   /** A multi-page flow planned in this session, with per-page progress. */
   flow?: Flow;
+  /** The plan for a new screen made in this session (plan_design), with its approval. */
+  plan?: DesignPlan;
   /** DSL of the frames the model drew last (by root id), to notice the designer's edits. */
   snapshots?: Record<string, Record<string, unknown>[]>;
 }

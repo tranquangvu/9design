@@ -121,6 +121,8 @@ export function activityLabel(name: string, input?: unknown): string {
       return i.name ? `Laying out "${i.name}"` : "Laying out the design";
     case "plan_flow":
       return "Planning the flow";
+    case "plan_design":
+      return "Planning the design";
     case "plan_variants":
       return "Planning variations";
     case "export_code":
@@ -289,3 +291,54 @@ export function foldRepeats(
   }
   return out;
 }
+
+/** The four phases of a design turn: research → plan → execute → verify. */
+export type Phase = "research" | "plan" | "build" | "verify";
+
+export const PHASE_LABEL: Record<Phase, string> = {
+  research: "Researching",
+  plan: "Planning",
+  build: "Building",
+  verify: "Verifying",
+};
+
+const PHASES: Record<string, Phase> = {
+  get_selection: "research",
+  get_texts: "research",
+  get_design_context: "research",
+  get_page_overview: "research",
+  get_project_context: "research",
+  load_skill: "research",
+  read_skill_file: "research",
+  view_attachment: "research",
+  read_attachment: "research",
+  brand_from_url: "research",
+  browse_reference: "research",
+  plan_design: "plan",
+  plan_flow: "plan",
+  plan_variants: "plan",
+  render_html: "build",
+  render: "build",
+  update: "build",
+  duplicate: "build",
+  prototype: "build",
+  motion: "build",
+  annotate: "build",
+  organize: "build",
+  componentize: "build",
+  sticky_notes: "build",
+  figjam_diagram: "build",
+  draw_diagram: "build",
+  make_chart: "build",
+  set_design_system: "build",
+  apply_design_system: "build",
+  wire_states: "build",
+  link_flow: "build",
+  screenshot: "verify",
+  check_design: "verify",
+  audit_design_system: "verify",
+  submit_review: "verify",
+};
+
+/** The phase a tool call belongs to, or null for bookkeeping that says nothing about it (memory, internal reads). */
+export const toolPhase = (name: string): Phase | null => PHASES[name] ?? null;

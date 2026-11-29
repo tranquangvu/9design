@@ -82,6 +82,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     paths: { home: HOME, project: projectDir(projectId) },
     designSystem,
     autoReview: conn.autoReview(),
+    approvePlans: conn.approvePlans(),
     spend: { ...spend, budgetUsd: config.budgetUsd ?? null },
     fastModel: config.fastModel ?? null,
     figma: { token: !!figmaToken, fileKey },
@@ -159,6 +160,10 @@ export async function handleSettingsMessage(conn: Connection, msg: ClientMessage
       break;
     case "set_auto_review":
       config.autoReview = msg.enabled === true;
+      await saveConfig(config);
+      break;
+    case "set_approve_plans":
+      config.approvePlans = msg.enabled === true;
       await saveConfig(config);
       break;
 

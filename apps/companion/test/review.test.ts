@@ -48,6 +48,21 @@ describe("review prompt", () => {
     );
     expect(reviewPrompt(review, [target], "a landing page", "rubric")).not.toMatch(/placeholders/);
   });
+
+  it("checks the design against the plan it was built from", () => {
+    const review = newReview([target], 3);
+    const prompt = reviewPrompt(review, [target], "a home screen", "rubric", {
+      plan: {
+        goal: "Home for Quill",
+        sections: [{ name: "Recent notes", purpose: "Pick up where you left off" }],
+        checks: ["The search field is the first thing on screen"],
+      },
+    });
+    expect(prompt).toContain("1. Recent notes: Pick up where you left off");
+    expect(prompt).toContain("- The search field is the first thing on screen");
+    expect(prompt).toMatch(/each planned section that is missing and each check the design fails/);
+    expect(reviewPrompt(review, [target], "a home screen", "rubric")).not.toContain("<plan>");
+  });
 });
 
 describe("references after a weak review", () => {

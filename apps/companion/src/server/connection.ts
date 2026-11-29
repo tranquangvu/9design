@@ -20,12 +20,14 @@ import { compactLimit } from "../compaction";
 import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
 import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
 import { dslToHtml } from "../html/from-dsl";
-import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
+import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
+import { planContext } from "../plan";
 import type { PluginHub } from "../mcp";
 import type { PhotoKeys } from "../photos";
 import { formatUserMessage } from "../prompt";
 import type { Catalog } from "../providers";
 import type { TurnResult } from "../providers/types";
+import { ReferenceBudget } from "../reference-budget";
 import { cleanHosts, closeReferences, linkHosts, loadReferenceLinks, promptHosts } from "../reference";
 import {
   createSession,
@@ -57,6 +59,7 @@ import {
 import { FlowRunner } from "./flow-runner";
 import { acceptAttachments, acceptFiles, attachmentsNote, filesNote } from "./inputs";
 import { KitSync } from "./kit-sync";
+import { PlanGate } from "./plan-gate";
 import { Recorder } from "./recorder";
 import { ReviewRunner } from "./review-runner";
 import { ToolChannel } from "./tool-channel";
@@ -79,6 +82,8 @@ export interface TurnOptions {
   canvasTools?: ToolName[];
   /** Shown before the model name in the chat, e.g. "Reviewer". */
   label?: string;
+  /** References compare with work already drawn (a review's fix round): no research budget. */
+  secondOpinion?: boolean;
 }
 
 /**
@@ -94,6 +99,9 @@ export class Connection {
   private turn: AbortController | null = null;
 
   readonly flows = new FlowRunner(this);
+  readonly plans = new PlanGate(this);
+  /** Browser actions on reference sites before a turn's first drawing. */
+  readonly referenceBudget = new ReferenceBudget();
   readonly reviews = new ReviewRunner(this);
   readonly kit = new KitSync(this);
   readonly designSystems = new DesignSystems(this);
@@ -153,6 +161,11 @@ export class Connection {
 
   notify(text: string) {
     this.send({ type: "notice", text });
+  }
+
+  /** An agent turn ran a tool. The plugin sees canvas calls anyway; companion tools are named to it, for the phase it shows. */
+  toolActivity(name: string) {
+    if (Object.hasOwn(LOCAL_TOOLS, name)) this.send({ type: "tool_activity", name });
   }
 
   /** A model turn is running (a prompt, a flow page, a review round). */
@@ -258,6 +271,7 @@ export class Connection {
     this.files = new Map();
     this.reviews.reset();
     this.flows.opened(s);
+    this.plans.opened(s);
   }
 
   // ---------- prompts ----------
@@ -280,7 +294,9 @@ export class Connection {
     }
 
     const model = msg.model ?? null;
-    const end = await this.prompt(msg.sessionId, msg.text, msg.context, model);
+    const approved = await this.plans.promptStarted(msg.sessionId, msg.approvePlan);
+    const end = await this.prompt(msg.sessionId, msg.text, msg.context, model, approved);
+    this.plans.promptEnded(this.renderedRoots.length > 0);
     this.send(end);
 
     // "command": a command that started a job or drew without a model turn (/responsive, /dark).
@@ -294,7 +310,15 @@ export class Connection {
       this.pendingReview = null;
       await this.reviews.run(msg.sessionId, ids, msg.text, model, 2);
     } else if (finished && this.autoReview() && this.renderedRoots.length) {
-      await this.reviews.run(this.currentSessionId, [...this.renderedRoots], msg.text, model, 2);
+      const plan = this.plans.forReview();
+      await this.reviews.run(
+        this.currentSessionId,
+        [...this.renderedRoots],
+        msg.text,
+        model,
+        2,
+        plan ? planContext(plan) : undefined,
+      );
     }
   }
 
@@ -303,6 +327,8 @@ export class Connection {
     text: string,
     context: PromptContext,
     model: ModelRef | null,
+    /** Added to the model's message only (an approved plan). */
+    note = "",
   ): Promise<TurnEnd> {
     if (this.turn) {
       this.send({ type: "error", message: "A turn is already running" });
@@ -318,7 +344,15 @@ export class Connection {
     this.attachmentsFresh = false;
     const files = this.files.size && this.filesFresh ? filesNote(this.files) : "";
     this.filesFresh = false;
-    return this.modelTurn(sessionId, trimmed, trimmed + attached + files, context, DEFAULT_LOCAL_TOOLS, model, true);
+    return this.modelTurn(
+      sessionId,
+      trimmed,
+      trimmed + note + attached + files,
+      context,
+      DEFAULT_LOCAL_TOOLS,
+      model,
+      true,
+    );
   }
 
   /** The model to run, or why none can (sent as an error): not set up, invalid, unavailable or over budget. */
@@ -375,6 +409,10 @@ export class Connection {
       (sessionId ? await loadSession(this.projectId, sessionId) : null) ?? createSession(this.projectId, displayText);
     this.send({ type: "session", session: summary(session) });
     this.flows.follow(session);
+    this.plans.follow(session);
+    this.plans.turnStarted();
+    // A selected design is existing work: references then compare with it (second opinion), not research.
+    this.referenceBudget.turnStarted(!!opts.secondOpinion || context.selection.length > 0);
     this.currentSessionId = session.id;
 
     const key = threadKey(ref);
@@ -523,6 +561,7 @@ export class Connection {
     if (opts.ephemeral && caughtUp) caughtUp.logIndex = session.log.length;
     session.lastModel = ref;
     this.flows.storeIn(session);
+    this.plans.storeIn(session);
     await saveSession(session);
   }
 
@@ -536,6 +575,11 @@ export class Connection {
   /** The model for reviews and routine jobs: the user's fast model when set. */
   routine(model: ModelRef | null): ModelRef | null {
     return this.config.fastModel ?? model;
+  }
+
+  /** Plans wait for the user's approval before they are built. Default on; tests turn it off (NINEDESIGN_APPROVE_PLANS=off). */
+  approvePlans(): boolean {
+    return this.config.approvePlans ?? process.env.NINEDESIGN_APPROVE_PLANS !== "off";
   }
 
   autoReview(): boolean {
@@ -579,6 +623,13 @@ export class Connection {
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
       callTool: (name, input) => this.callTool(name, input, source),
       flow: this.flows.hooks(source === "agent"),
+      plan: this.plans.hooks(source),
+      blocked: (name, input) => this.plans.blocked(source, name, input),
+      ...(source === "agent"
+        ? {
+            references: { spend: (action: string) => this.referenceBudget.spend(action) },
+          }
+        : {}),
       review: this.reviews.hooks(),
       photoKeys: () => this.photoKeys(),
       imageKeys: () => this.imageKeys(),
@@ -643,6 +694,7 @@ export class Connection {
   private noteRender(input: unknown, result: unknown) {
     const rootId = (result as Partial<RenderResult> | null)?.rootId;
     if (!rootId) return;
+    this.referenceBudget.drew();
 
     const replaced = (input as { replaceId?: string }).replaceId;
     if (replaced && replaced !== rootId) {

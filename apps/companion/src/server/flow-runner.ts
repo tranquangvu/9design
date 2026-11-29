@@ -3,9 +3,10 @@ import type { Flow, ModelRef, RenderResult } from "@9design/shared";
 import { htmlDesign, loadDesignSystem } from "../design/system";
 import { flowPlatform } from "../devices";
 import { diagramHtml } from "../diagram";
-import { jobPrompt, nextPage, pagePrompt } from "../flow";
+import { jobPrompt, journeyProblems, nextPage, pagePrompt } from "../flow";
 import { htmlToDsl } from "../html";
 import { DEFAULT_LOCAL_TOOLS, type FlowHooks } from "../local-tools";
+import { flowPageContext } from "../plan";
 import { createSession, loadSession, saveSession, summary, type Session } from "../sessions";
 import type { Connection } from "./connection";
 import { errorText, STOPPED } from "./util";
@@ -181,7 +182,14 @@ export class FlowRunner {
     const built = () => (page.status as string) === "done";
     // Review the page (one fix round) before moving on, so later pages copy a reviewed design language.
     if (!stopped && built() && page.frameId && this.conn.autoReview() && flow.kind !== "states") {
-      const review = await this.conn.reviews.run(sessionId, [page.frameId], `${page.name}: ${page.purpose}`, model, 1);
+      const review = await this.conn.reviews.run(
+        sessionId,
+        [page.frameId],
+        `${page.name}: ${page.purpose}`,
+        model,
+        1,
+        flowPageContext(flow, page.id),
+      );
       if (review?.status === "stopped" || this.stopRequested) stopped = true;
     }
 
@@ -235,6 +243,7 @@ export class FlowRunner {
       return;
     }
 
+    let edges: string[] | undefined;
     if (built.length) {
       try {
         const linked = (await this.conn.callTool(
@@ -250,8 +259,9 @@ export class FlowRunner {
             platform: flowPlatform(flow),
           },
           "agent",
-        )) as { links: number };
+        )) as { links: number; edges?: string[] };
         flow.linked = linked.links;
+        edges = linked.edges;
       } catch (err) {
         this.conn.send({ type: "error", message: `Could not link the prototype: ${errorText(err)}` });
       }
@@ -260,6 +270,9 @@ export class FlowRunner {
     this.conn.notify(
       `Built ${built.length}/${flow.pages.length} pages of "${flow.name}" in the "${flow.section}" section${flow.linked ? `, ${flow.linked} prototype links (press Present to click through)` : ""}.${failed.length ? ` ${failed.length} page(s) failed: press Continue to retry.` : ""}`,
     );
+    // The planned journeys, end to end: a page missing or a step without a link breaks one.
+    const problems = journeyProblems(flow, edges);
+    if (problems.length) this.conn.notify(`Journeys to check:\n${problems.map((p) => `- ${p}`).join("\n")}`);
   }
 
   private async save(sessionId: string) {

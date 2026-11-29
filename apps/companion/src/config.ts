@@ -29,6 +29,8 @@ export interface Config {
   port: number;
   /** Review every new design (fresh-context reviewer, then fixes). Default on. */
   autoReview?: boolean;
+  /** Plans for new screens and flows wait for the user's approval before they are built. Default on. */
+  approvePlans?: boolean;
   /** Monthly budget for API spend in US dollars (Claude API models); turns stop when it is reached. */
   budgetUsd?: number;
   /** Model for reviews and routine jobs. */

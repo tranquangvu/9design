@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Maximize2Icon } from "lucide-react";
+import { PHASE_LABEL } from "./activity";
 import type { AppState, Draft, TurnUsage } from "./store/app-store";
 import { app, useAppStore } from "./store/instance";
 
@@ -11,13 +12,14 @@ export const formatTokens = (n: number) =>
       ? `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`
       : `${(n / 1_000_000).toFixed(1)}M`;
 
-/** What the working line says, most specific first. */
-export function workingLabel(s: Pick<AppState, "quiet" | "draft" | "review">): string {
+/** What the working line says, most specific first: the phase of the turn (research → plan → build → verify), with detail. */
+export function workingLabel(s: Pick<AppState, "quiet" | "draft" | "review" | "phase">): string {
   if (s.quiet) return `Self-test · ${s.quiet.done} checks · ${s.quiet.label}`;
-  if (s.draft) return "Drafting · preview, not in Figma yet";
-  if (s.review?.status === "reviewing") return "Reviewing with fresh eyes";
-  if (s.review?.status === "fixing") return "Fixing what the review found";
-  return "Working";
+  if (s.draft) return "Building · drafting, not in Figma yet";
+  if (s.review?.status === "reviewing") return "Verifying · reviewing with fresh eyes";
+  if (s.review?.status === "fixing")
+    return s.phase === "verify" ? "Verifying the fixes" : "Building · fixing what the review found";
+  return s.phase ? PHASE_LABEL[s.phase] : "Working";
 }
 
 /** What the agent is doing now, and for how long. */
