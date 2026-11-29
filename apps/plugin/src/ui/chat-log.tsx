@@ -268,7 +268,7 @@ function List({ list }: { list: ListBlock }) {
   );
 }
 
-const HEADING_CLASS = ["", "text-[15px]", "text-[14px]", "text-[13px]", "text-[13px]", "text-[12px]", "text-[12px]"];
+const HEADING_CLASS = ["", "text-[14px]", "text-[13px]", "text-[12px]", "text-[12px]", "text-[12px]", "text-[12px]"];
 
 function MarkdownBlock({ b }: { b: Block }) {
   switch (b.k) {
@@ -301,7 +301,7 @@ function MarkdownBlock({ b }: { b: Block }) {
     case "table":
       return (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full border-collapse text-[12px]">
+          <table className="w-full border-collapse text-[11px]">
             <thead className="bg-muted/50">
               <tr>
                 {b.head.map((c, j) => (
@@ -357,13 +357,13 @@ const ChatRow = memo(function ChatRow({
   switch (item.kind) {
     case "user":
       return (
-        <div className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-secondary px-3 py-2 text-[13px] leading-normal whitespace-pre-wrap break-words">
+        <div className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-secondary px-3 py-2 text-[12px] leading-normal whitespace-pre-wrap break-words">
           {item.text}
         </div>
       );
     case "assistant":
       return (
-        <div className="flex flex-col gap-1.5 text-[13px] leading-[1.6] break-words">
+        <div className="flex flex-col gap-1.5 text-[12px] leading-[1.55] break-words">
           {showModel && item.model && (
             <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
               <SparklesIcon className="size-3" />
@@ -375,7 +375,7 @@ const ChatRow = memo(function ChatRow({
       );
     case "error":
       return (
-        <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12.5px] whitespace-pre-wrap text-destructive-foreground">
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11.5px] whitespace-pre-wrap text-destructive-foreground">
           <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
           <span className="min-w-0 flex-1">{item.text}</span>
         </div>
@@ -453,7 +453,7 @@ function Steps({ lines, bare }: { lines: ToolLine[]; bare?: boolean }) {
               ? CircleAlertIcon
               : (TOOL_ICONS[l.name] ?? WrenchIcon);
         return (
-          <div key={i} title={l.name} className="flex min-w-0 items-center gap-2 text-[12px] leading-5">
+          <div key={i} title={l.name} className="flex min-w-0 items-center gap-2 text-[11.5px] leading-5">
             <span className="flex size-[15px] shrink-0 items-center justify-center">
               <Icon
                 className={cn(
@@ -505,7 +505,7 @@ const ToolRun = memo(
     return (
       <div className="flex flex-col">
         <button
-          className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11.5px] text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-expanded={expanded}
           onClick={() => setOpen(!expanded)}
         >

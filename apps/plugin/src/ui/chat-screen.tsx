@@ -9,6 +9,7 @@ import { ScrollArea } from "./components/ui/scroll-area";
 import { Composer } from "./composer";
 import { FlowCard } from "./flow";
 import { GettingStarted } from "./getting-started";
+import { cn } from "./lib/utils";
 import { IconButton } from "./icon-button";
 import { ModelPicker } from "./models";
 import { PlanCard } from "./plan";
@@ -51,7 +52,7 @@ function ChatHeader() {
         onOpen={app.openSession}
       />
       <div className="flex min-w-0 flex-1 items-center px-1">
-        <span className="truncate text-[12.5px] font-medium" title={title}>
+        <span className="truncate text-[12px] font-medium" title={title}>
           {title}
         </span>
       </div>
@@ -89,7 +90,8 @@ function ChatBody() {
 
   return (
     <ScrollArea className="flex-1" viewportRef={setScrollEl}>
-      <div className="relative flex flex-col gap-3 p-3">
+      {/* min-h-full: an empty chat centers its start screen in the whole height. */}
+      <div className={cn("relative flex flex-col gap-3 p-3", items.length === 0 && "min-h-full")}>
         <UpdateNotice />
         {items.length === 0 && <FirstSteps />}
         <ChatLog items={items} working={working} scrollElement={scrollEl} />
