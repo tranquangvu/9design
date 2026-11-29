@@ -3,6 +3,7 @@ import { codexArgs } from "../src/cli/codex";
 import { createFlow, journeyGaps, journeyProblems, pagePrompt, PlanFlowInput } from "../src/flow";
 import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, writesCanvas } from "../src/plan";
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
+import { isBuiltinReference, isMobileDevice, mentionsMobileApp, MOBILE_REFERENCES } from "../src/reference-platform";
 import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
@@ -888,10 +889,71 @@ describe("references during research: the browser budget", () => {
       notify: () => {},
       workspaceChanged: () => {},
       callTool: () => Promise.reject(new Error("no canvas")),
-      references: { spend: (a: string) => budget.spend(a) },
+      references: { spend: (a: string) => budget.spend(a), mobile: () => false },
     } as LocalToolContext;
     await expect(
       LOCAL_TOOLS.browse_reference.run({ action: "open", url: "https://shadcnblocks.com/blocks/pricing" }, ctx),
     ).rejects.toThrow(/Reference budget for research used/);
+  });
+});
+
+describe("references for mobile apps", () => {
+  it("tells a mobile app from the user's words, a plan's platform or a device", () => {
+    for (const text of [
+      "Design a habit tracker mobile app",
+      "an iOS app for runners",
+      "Android onboarding",
+      "iPhone settings screen",
+      "thiết kế app mobile đặt lịch",
+      "ứng dụng di động cho quán cà phê",
+      "iOS app 393",
+    ])
+      expect(mentionsMobileApp(text), text).toBe(true);
+    for (const text of [
+      "A pricing page for a note-taking app",
+      "Responsive web 1440/768/390",
+      "a mobile-friendly landing page",
+      "",
+    ])
+      expect(mentionsMobileApp(text), text).toBe(false);
+    expect(isMobileDevice("iphone")).toBe(true);
+    expect(isMobileDevice("ipad")).toBe(true);
+    expect(isMobileDevice("desktop")).toBe(false);
+    expect(isMobileDevice(undefined)).toBe(false);
+  });
+
+  const mobileCtx = (hosts: string[], spent: string[]) =>
+    ({
+      projectId: "p",
+      notify: () => {},
+      workspaceChanged: () => {},
+      callTool: () => Promise.reject(new Error("no canvas")),
+      referenceHosts: () => Promise.resolve(hosts),
+      references: { spend: (a: string) => void spent.push(a), mobile: () => true },
+    }) as LocalToolContext;
+
+  it("refuses the web-only galleries for a mobile app before opening anything", async () => {
+    const spent: string[] = [];
+    const ctx = mobileCtx([], spent);
+    for (const url of [
+      "https://shadcnblocks.com/blocks/pricing",
+      "www.shadcnspace.com/blocks",
+      "https://motionsites.ai",
+    ])
+      await expect(LOCAL_TOOLS.browse_reference.run({ action: "open", url }, ctx)).rejects.toThrow(/web apps only/);
+    expect(spent).toEqual([]);
+    expect(isBuiltinReference("www.shadcnblocks.com")).toBe(true);
+    expect(isBuiltinReference("mobbin.com")).toBe(false);
+  });
+
+  it("searches only the user's own sites for a mobile app", async () => {
+    expect(await LOCAL_TOOLS.browse_reference.run({ action: "search", find: "onboarding" }, mobileCtx([], []))).toBe(
+      MOBILE_REFERENCES,
+    );
+    const own = await LOCAL_TOOLS.browse_reference.run(
+      { action: "search", find: "onboarding" },
+      mobileCtx(["mobbin.com"], []),
+    );
+    expect(own).not.toBe(MOBILE_REFERENCES);
   });
 });
