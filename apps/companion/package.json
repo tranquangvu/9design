@@ -17,7 +17,7 @@
   "files": [
     "dist",
     "skills",
-    "THIRD_PARTY_NOTICES.md"
+    "CREDITS.md"
   ],
   "engines": {
     "node": ">=22"

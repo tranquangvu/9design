@@ -1,4 +1,4 @@
-# Third-party notices
+# Credits
 
 ## shadcn/ui
 

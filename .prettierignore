@@ -6,5 +6,5 @@ packages/shared/src/themes.ts
 # Skill text is model instructions written by hand (and installed by users); keep it byte-stable.
 apps/companion/skills
 # Copied from the repository root at build time.
-apps/companion/THIRD_PARTY_NOTICES.md
+apps/companion/CREDITS.md
 **/*.md

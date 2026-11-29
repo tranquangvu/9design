@@ -77,4 +77,4 @@ Code map, conventions and testing: [docs/development.md](docs/development.md). R
 | [Protocol](docs/protocol.md) · [Data layout](docs/data.md) | Plugin ⇄ companion messages, what is stored where |
 | [Publishing](docs/publishing.md) · [QA checklist](docs/qa-checklist.md) · [Roadmap](docs/roadmap.md) | Shipping and what's next |
 
-Theme colors and style presets follow [shadcn/ui](https://ui.shadcn.com) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Theme colors and style presets follow [shadcn/ui](https://ui.shadcn.com) (MIT); see [CREDITS.md](CREDITS.md).

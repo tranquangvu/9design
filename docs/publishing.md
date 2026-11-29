@@ -65,7 +65,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 
 ## Publishing the companion to npm
 
-`apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. `npm pack` gives a 1.7 MB tarball with the bundle, the built-in skills, `README.md` and `THIRD_PARTY_NOTICES.md`.
+`apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. `npm pack` gives a 1.7 MB tarball with the bundle, the built-in skills, `README.md` and `CREDITS.md`.
 
 Before the first publish:
 
