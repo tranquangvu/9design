@@ -1,0 +1,42 @@
+# Models
+
+Open **Models** in the plugin (or the setup screen on first run) and connect any of these:
+
+| Provider | Needs | Models |
+| --- | --- | --- |
+| Anthropic API | API key | Opus 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5, or any id |
+| OpenAI API | API key | listed from your account, or any id |
+| Gemini API | API key ([AI Studio](https://aistudio.google.com/apikey)) | listed from your account, or any id |
+| OpenAI-compatible | base URL + key (optional for local servers) | listed from the endpoint, or any id |
+| Claude Code | installed and signed in (`claude`, `/login`) | default, opus, fable, sonnet, haiku, or any id. Uses your Claude plan |
+| Codex | installed and signed in (`codex login`) | default, or any id. Uses your ChatGPT plan |
+
+Then pick the model in the picker under the chat input. The choice applies to the next prompt and is remembered as the default. Use **Other … model** to type any model id.
+
+**Switching models mid-session.** Each model keeps its own native thread inside the session (full API transcript, or the CLI's own session). When you come back to a model, it gets a short recap of the turns it missed (user and assistant messages, not tool payloads). The canvas is the shared source of truth, and every model can re-read it with `get_selection` and `screenshot`. A good pattern: draft with a strong model, iterate with a fast one, ask another model for a second opinion.
+
+**Keys** are verified (by listing models) before they are saved, and stored in the OS keychain (fallback `config.json`, mode `0600`). Environment variables win: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `NINEDESIGN_COMPATIBLE_API_KEY`. OpenAI-compatible endpoints must use `https://`, except on `localhost`.
+
+## Claude Code and Codex (your own plan)
+
+The companion runs the CLI you installed on your machine for each message, headless: `claude -p` (stream-json) or `codex exec --json`. Both are locked down the same way:
+
+- No built-in tools: no shell, no file editing, no web. Claude Code: `--tools ""`, `--permission-mode dontAsk`. Codex: `features.shell_tool=false`, read-only sandbox, approval policy `never`, `--ignore-user-config`.
+- Only 9design's MCP server, with a token that works for that one turn and only reaches the plugin that sent the message. Codex reads the token from an environment variable.
+- 9design's own prompt, brief, memory and skills index. Claude Code: `--system-prompt-file`. Codex: developer instructions.
+- API keys held by the companion are removed from the CLI's environment, so the turn runs on your plan.
+
+The companion never reads the CLIs' credentials. It runs `claude auth status` / `codex login status` to show whether you are signed in, and keeps only the sign-in state, the auth method and the plan name. Codex replies arrive as whole messages, not token by token.
+
+> **Terms.** Anthropic and OpenAI do not allow third-party products to offer their consumer login or to handle subscription credentials. 9design does neither: you sign in to the unmodified CLI yourself, and 9design starts it on your own machine. Whether a third-party app may run these CLIs headless like this is not spelled out in their terms ([Claude Code](https://code.claude.com/docs/en/legal-and-compliance.md), [OpenAI](https://openai.com/policies/terms-of-use/)). Check them before you distribute a build. API keys have no such question. **Gemini CLI is not supported**: Google's [terms for Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md) say that using its Google-account login from third-party software may get the account suspended. Use a Gemini API key instead.
+
+## Driving it from a Claude Code terminal
+
+You can also register 9design as an MCP server in Claude Code and work from the terminal (`9design claude-code` prints the command, as does **Project → Drive from a Claude Code terminal**):
+
+```bash
+claude mcp add --transport http --scope user 9design http://localhost:7777/mcp \
+  --header "Authorization: Bearer <pairing token>"
+```
+
+Then ask Claude Code: *"Use 9design to design an onboarding flow in my open Figma file."* Tool calls go to the file you interacted with last.
