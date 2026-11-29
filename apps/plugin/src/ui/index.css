@@ -30,6 +30,8 @@
   --accent-foreground: var(--figma-color-text, #1e1e1e);
   --destructive: var(--figma-color-bg-danger, #f24822);
   --destructive-foreground: var(--figma-color-text-danger, #dc3412);
+  /* Text on a solid destructive fill (shadcn's destructive-foreground is the red text color here). */
+  --on-destructive: var(--figma-color-text-ondanger, #ffffff);
   --success: var(--figma-color-text-success, #14ae5c);
   --warning: var(--figma-color-text-warning, #b86200);
   --border: var(--figma-color-border, #e6e6e6);
@@ -59,6 +61,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-on-destructive: var(--on-destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-border: var(--border);

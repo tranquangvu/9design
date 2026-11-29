@@ -47,7 +47,11 @@ export const TAILWIND_TRACKING: Record<string, number> = {
   widest: 0.1,
 };
 
-const black = (a: number) => `#000000${Math.round(a * 255).toString(16).padStart(2, "0").toUpperCase()}`;
+const black = (a: number) =>
+  `#000000${Math.round(a * 255)
+    .toString(16)
+    .padStart(2, "0")
+    .toUpperCase()}`;
 
 /** shadow-* as DSL shadows (top first, like CSS). */
 export const TAILWIND_SHADOW: Record<string, Shadow[]> = {
@@ -72,9 +76,18 @@ export const TAILWIND_SHADOW: Record<string, Shadow[]> = {
   "2xl": [{ color: black(0.25), x: 0, y: 25, blur: 50, spread: -12 }],
 };
 
+const shadowKey = (shadows: Shadow[]) =>
+  shadows.map((s) => `${s.color.toUpperCase()}|${s.x}|${s.y}|${s.blur}|${s.spread ?? 0}|${s.inset ? 1 : 0}`).join(",");
+
+/** Layers → shadow-* step, built once: the HTML converter looks up every shadowed box. */
+const SHADOW_STEPS = new Map<string, string>();
+for (const [step, layers] of Object.entries(TAILWIND_SHADOW)) {
+  const key = shadowKey(layers);
+  // The first step wins on equal layers, as a search in declaration order would.
+  if (!SHADOW_STEPS.has(key)) SHADOW_STEPS.set(key, step);
+}
+
 /** The shadow-* step whose layers equal these shadows exactly (colors compared case-insensitively). */
 export function matchShadow(shadows: Shadow[]): string | undefined {
-  const norm = (s: Shadow) => `${s.color.toUpperCase()}|${s.x}|${s.y}|${s.blur}|${s.spread ?? 0}|${s.inset ? 1 : 0}`;
-  const key = shadows.map(norm).join(",");
-  return Object.entries(TAILWIND_SHADOW).find(([, v]) => v.map(norm).join(",") === key)?.[0];
+  return SHADOW_STEPS.get(shadowKey(shadows));
 }

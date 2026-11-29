@@ -33,7 +33,10 @@ export const MAX_COMPACTIONS_PER_TURN = 2;
  */
 export function compactLimit(window: number | undefined, cap?: number): number {
   if (cap !== undefined && cap <= 0) return 0;
-  const byWindow = window && window > 0 ? Math.max(Math.floor(window / 2), Math.min(Math.floor(window * NEARLY_FULL), window - RESERVE)) : FALLBACK_COMPACT_AT;
+  const byWindow =
+    window && window > 0
+      ? Math.max(Math.floor(window / 2), Math.min(Math.floor(window * NEARLY_FULL), window - RESERVE))
+      : FALLBACK_COMPACT_AT;
   return cap ? Math.min(byWindow, cap) : byWindow;
 }
 
@@ -41,11 +44,15 @@ export function compactLimit(window: number | undefined, cap?: number): number {
 export const estimateTokens = (text: string) => Math.ceil(text.length / 3.5);
 
 /** How Anthropic, OpenAI (and compatible endpoints) and Gemini word it. */
-const OVERFLOW = /prompt is too long|context[ _-]?(length|window|limit)|maximum context|too many (input )?tokens|input token count|reduce the length/i;
+const OVERFLOW =
+  /prompt is too long|context[ _-]?(length|window|limit)|maximum context|too many (input )?tokens|input token count|reduce the length/i;
 
 /** The provider refused a request because it does not fit the model's context window. */
 export function isContextOverflow(err: unknown): boolean {
-  const status = err instanceof Anthropic.APIError || err instanceof OpenAI.APIError ? err.status : (err as { status?: unknown } | null)?.status;
+  const status =
+    err instanceof Anthropic.APIError || err instanceof OpenAI.APIError
+      ? err.status
+      : (err as { status?: unknown } | null)?.status;
   if (typeof status === "number" && status !== 400 && status !== 413 && status !== 422) return false;
   const code = (err as { code?: unknown } | null)?.code;
   return code === "context_length_exceeded" || OVERFLOW.test(err instanceof Error ? err.message : String(err));

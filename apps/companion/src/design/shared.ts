@@ -36,7 +36,9 @@ export async function shareBlocks(
   const ds = await loadDesignSystem(projectId);
   const known = ds?.shared ?? {};
   const ids = [...groups.keys()].flatMap((n) => (known[n] ? [known[n]!] : []));
-  const alive = ids.length ? new Set(((await call("nodes_exist", { ids })) as { existing: string[] }).existing) : new Set<string>();
+  const alive = ids.length
+    ? new Set(((await call("nodes_exist", { ids })) as { existing: string[] }).existing)
+    : new Set<string>();
   const shared: SharedReport[] = [];
   const warnings: string[] = [];
   // Inner blocks first, so an outer block's component holds instances of the inner ones.

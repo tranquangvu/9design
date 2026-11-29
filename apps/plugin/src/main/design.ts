@@ -41,14 +41,18 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
         const id = collection!.addMode(name);
         mode = { modeId: id, name };
       } catch (err) {
-        warnings.push(`Could not add the "${name}" mode (${err instanceof Error ? err.message : err}); its values were skipped.`);
+        warnings.push(
+          `Could not add the "${name}" mode (${err instanceof Error ? err.message : err}); its values were skipped.`,
+        );
       }
     }
     modeIds[i] = mode?.modeId;
   });
 
   const existing = new Map(
-    (await figma.variables.getLocalVariablesAsync()).filter((v) => v.variableCollectionId === collection!.id).map((v) => [v.name, v]),
+    (await figma.variables.getLocalVariablesAsync())
+      .filter((v) => v.variableCollectionId === collection!.id)
+      .map((v) => [v.name, v]),
   );
   // Earlier names move to the new ones in place, so layers bound to them stay bound.
   for (const { from, to } of input.renames.variables) {
@@ -170,11 +174,20 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
     }
   }
 
-  return { collectionId: collection.id, modes: collection.modes.map((m) => m.name), variables: count, textStyles, effectStyles, warnings };
+  return {
+    collectionId: collection.id,
+    modes: collection.modes.map((m) => m.name),
+    variables: count,
+    textStyles,
+    effectStyles,
+    warnings,
+  };
 }
 
 /** DSL shadows (top first) → Figma effects (bottom to top). */
-export function shadowEffects(shadows: { color: string; x: number; y: number; blur: number; spread?: number; inset?: boolean }[]): Effect[] {
+export function shadowEffects(
+  shadows: { color: string; x: number; y: number; blur: number; spread?: number; inset?: boolean }[],
+): Effect[] {
   return [...shadows].reverse().flatMap((s): Effect[] => {
     const c = parseHex(s.color);
     if (!c) return [];
@@ -235,7 +248,8 @@ function boundOpacities(root: SceneNode): Kept[] {
 function restoreOpacities(kept: Kept[]) {
   for (const { node, field, opacities } of kept) {
     const now = node[field];
-    if (Array.isArray(now) && now.length === opacities.length) node[field] = now.map((p, i) => ({ ...p, opacity: opacities[i] }));
+    if (Array.isArray(now) && now.length === opacities.length)
+      node[field] = now.map((p, i) => ({ ...p, opacity: opacities[i] }));
   }
 }
 
@@ -267,7 +281,18 @@ function matchVariant(set: ComponentSetNode, oldName: string): ComponentNode {
     const own = c.name.split(",").map((p) => p.trim());
     return parts.every((p) => own.includes(p));
   }) as ComponentNode[];
-  return candidates.find((c) => /=Default\b/.test(c.name.split(",").filter((p) => !parts.includes(p.trim())).join(","))) ?? candidates[0] ?? set.defaultVariant;
+  return (
+    candidates.find((c) =>
+      /=Default\b/.test(
+        c.name
+          .split(",")
+          .filter((p) => !parts.includes(p.trim()))
+          .join(","),
+      ),
+    ) ??
+    candidates[0] ??
+    set.defaultVariant
+  );
 }
 
 export async function swapComponents(input: SwapComponentsInput) {
@@ -278,7 +303,9 @@ export async function swapComponents(input: SwapComponentsInput) {
     );
   const olds = await load(input.from);
   const byName = new Map((await load(input.to)).map((n) => [n.name, n]));
-  const oldIds = new Set(olds.flatMap((o) => (o.type === "COMPONENT_SET" ? [o.id, ...o.children.map((c) => c.id)] : [o.id])));
+  const oldIds = new Set(
+    olds.flatMap((o) => (o.type === "COMPONENT_SET" ? [o.id, ...o.children.map((c) => c.id)] : [o.id])),
+  );
   let swapped = 0;
   for (const inst of figma.root.findAllWithCriteria({ types: ["INSTANCE"] })) {
     // Instances inside other instances ("I…;…" ids) follow their main component, which is swapped on its own;

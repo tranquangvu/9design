@@ -111,7 +111,18 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return {
         nodes: found.flatMap((n) =>
-          n && !n.removed && "width" in n ? [{ id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height), top: topFrame(n).id }] : [],
+          n && !n.removed && "width" in n
+            ? [
+                {
+                  id: n.id,
+                  name: n.name,
+                  type: n.type,
+                  width: Math.round(n.width),
+                  height: Math.round(n.height),
+                  top: topFrame(n).id,
+                },
+              ]
+            : [],
         ),
       };
     }
@@ -158,10 +169,15 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
   }));
 
   const colorVariables: { token: string; color?: string }[] = [];
+  // Collections once, not one lookup per variable.
+  const collections = new Map(
+    (await figma.variables.getLocalVariableCollectionsAsync()).map((collection) => [collection.id, collection]),
+  );
   for (const v of (await figma.variables.getLocalVariablesAsync("COLOR")).slice(0, 300)) {
-    const collection = await figma.variables.getVariableCollectionByIdAsync(v.variableCollectionId);
+    const collection = collections.get(v.variableCollectionId);
     const value = collection && v.valuesByMode[collection.defaultModeId];
-    const color = value && typeof value === "object" && "r" in value ? toHex(value, "a" in value ? value.a : 1) : undefined;
+    const color =
+      value && typeof value === "object" && "r" in value ? toHex(value, "a" in value ? value.a : 1) : undefined;
     colorVariables.push({ token: `$${v.name}`, color });
   }
 
@@ -171,7 +187,7 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
     textStyles,
     components: includeComponents ? await components() : undefined,
     animationStyles: animationStyles(),
-    hint: "Use tokens as color values (e.g. fill: \"$color/primary\"), textStyle names on text nodes, and component ids in instance nodes.",
+    hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes.',
   };
 }
 
@@ -187,13 +203,22 @@ async function components() {
       properties = Object.fromEntries(
         Object.entries(c.componentPropertyDefinitions).map(([key, def]) => [
           key,
-          def.type === "VARIANT" ? { type: def.type, options: def.variantOptions, default: def.defaultValue } : { type: def.type, default: def.defaultValue },
+          def.type === "VARIANT"
+            ? { type: def.type, options: def.variantOptions, default: def.defaultValue }
+            : { type: def.type, default: def.defaultValue },
         ]),
       );
     } catch {
       // definitions can throw on broken component sets; list it without properties
     }
-    out.push({ id: c.id, name: c.name, page: pageOf(c)?.name, width: Math.round(c.width), height: Math.round(c.height), properties });
+    out.push({
+      id: c.id,
+      name: c.name,
+      page: pageOf(c)?.name,
+      width: Math.round(c.width),
+      height: Math.round(c.height),
+      properties,
+    });
     if (out.length >= MAX_COMPONENTS) break;
   }
   return out;
@@ -221,7 +246,12 @@ async function pageOverview() {
       .filter((n) => n.type === "FRAME" || n.type === "SECTION" || n.type === "COMPONENT" || n.type === "COMPONENT_SET")
       .slice(0, 40)
       .map((n) => ({ id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height) }));
-    pages.push({ name: page.name, current: page.id === figma.currentPage.id, topLevelCount: page.children.length, frames });
+    pages.push({
+      name: page.name,
+      current: page.id === figma.currentPage.id,
+      topLevelCount: page.children.length,
+      frames,
+    });
   }
   return { fileName: figma.root.name, pages };
 }

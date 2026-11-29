@@ -15,9 +15,29 @@ const MAX_NODES = 5000;
 const MAX_FINDINGS = 60;
 const MAX_IMAGES = 80;
 const SCALE = new Set(Object.values(TAILWIND_SPACING));
+const SYSTEM_BAR = /^(Status bar|Home indicator|Gesture handle)$/;
+const BOTTOM_BAR = /^(Home indicator|Gesture handle)$/;
 
 type RGB3 = { r: number; g: number; b: number };
 type Box = { x: number; y: number; width: number; height: number };
+
+/** What every check needs: the checked tree, its visible layers and where findings go. */
+interface Check {
+  top: SceneNode;
+  rootBox: Box;
+  scene: Scene;
+  /** Visible layers of the tree (capped at MAX_NODES), in document order. */
+  shown: SceneNode[];
+  /** Visible text layers with non-blank text. */
+  texts: TextNode[];
+  /** Phone-sized root: touch targets and screen-edge margins apply. */
+  mobile: boolean;
+  /** Fixed layers of a device screen (system bars, tab bar) and how far its content scrolls under them. */
+  fixedLayers: SceneNode[];
+  scrollMax: number;
+  interactive: (n: SceneNode) => boolean;
+  f: Findings;
+}
 
 export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckResult> {
   const id = nodeId ?? getLastRenderedId() ?? figma.currentPage.selection[0]?.id;
@@ -28,275 +48,644 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   const rootBox = box(top);
   if (!rootBox) throw new Error(`Node ${id} has no bounds.`);
 
-  const all: SceneNode[] = [top, ...("findAll" in top ? (top as FrameNode).findAll(() => true) : [])].slice(0, MAX_NODES);
-  const shown = all.filter((n) => isShown(n, top));
-  // dynamic-page forbids the sync mainComponent getter; resolve instance names up front.
+  const scene = new Scene(top);
+  const all: SceneNode[] = [top, ...("findAll" in top ? (top as FrameNode).findAll(() => true) : [])].slice(
+    0,
+    MAX_NODES,
+  );
+  const shown = all.filter((n) => scene.isShown(n));
+  // dynamic-page forbids the sync mainComponent getter; resolve instance names up front (in parallel: read-only).
+  const instances = shown.filter((n): n is InstanceNode => n.type === "INSTANCE");
+  const mains = await Promise.all(instances.map((n) => n.getMainComponentAsync().catch(() => null)));
   const componentNames = new Map<SceneNode, string>();
-  for (const n of shown) {
-    if (n.type !== "INSTANCE") continue;
-    const main = await n.getMainComponentAsync().catch(() => null);
-    componentNames.set(n, main?.parent?.type === "COMPONENT_SET" ? main.parent.name : main?.name ?? "");
-  }
-  const interactive = (n: SceneNode) => isInteractive(n, componentNames);
+  instances.forEach((n, i) => {
+    const main = mains[i];
+    componentNames.set(n, main?.parent?.type === "COMPONENT_SET" ? main.parent.name : (main?.name ?? ""));
+  });
 
   // Device screens: fixed layers (system bars, tab bar) stay put while the content scrolls under them.
   const screen = top.type === "FRAME" ? (top as FrameNode) : null;
-  const fixedLayers = screen ? fixedChildren(screen) : [];
-  const scrollMax = screen ? scrollRange(screen) : 0;
-  const systemBar = (n: SceneNode) => /^(Status bar|Home indicator|Gesture handle)$/.test(n.name);
-  const f = new Findings();
-  const mobile = rootBox.width <= 480;
-  const texts = shown.filter((n): n is TextNode => n.type === "TEXT" && n.characters.trim().length > 0);
+  const c: Check = {
+    top,
+    rootBox,
+    scene,
+    shown,
+    texts: shown.filter((n): n is TextNode => n.type === "TEXT" && n.characters.trim().length > 0),
+    mobile: rootBox.width <= 480,
+    fixedLayers: screen ? fixedChildren(screen) : [],
+    scrollMax: screen ? scrollRange(screen) : 0,
+    interactive: (n) => isInteractive(n, componentNames),
+    f: new Findings(),
+  };
 
-  // ---------- text ----------
-  const sizes = new Map<number, number>(); // font size → characters
-  const families = new Set<string>();
-  for (const t of texts) {
-    const b = box(t);
-    if (!b) continue;
-    const segs = segments(t);
-    for (const s of segs) {
-      sizes.set(s.fontSize, (sizes.get(s.fontSize) ?? 0) + s.characters.length);
-      families.add(s.fontName.family);
-    }
-    const size = Math.max(...segs.map((s) => s.fontSize));
-    const minSize = Math.min(...segs.map((s) => s.fontSize));
-    const lh = lineHeightPx(segs[0]);
-    const lines = Math.max(1, Math.round(b.height / lh));
-
-    // Overflow: cut off by a clipping ancestor, or spilling out of its parent.
-    const clip = clippingAncestor(t, top);
-    const clipBox = clip && box(clip);
-    if (clipBox && outsideUnscrolled(b, clipBox, clip!) > 1) f.add("text-overflow", "P1", t, `Text is cut off by "${clip!.name}" (${Math.round(outsideUnscrolled(b, clipBox, clip!))}px outside).`, "Let the container grow (hug), shorten the copy or reduce the size.");
-    else {
-      const parent = t.parent && "absoluteBoundingBox" in t.parent ? box(t.parent as SceneNode) : null;
-      if (parent && t.parent !== top && outside(b, parent) > 2) f.add("text-overflow", "P2", t, `Text spills ${Math.round(outside(b, parent))}px out of "${t.parent!.name}".`, "Make the text fill its container width or let the container hug its content.");
-    }
-
-    // Legibility.
-    if (minSize < 12) f.add("tiny-text", minSize < 10 ? "P1" : "P2", t, `${minSize}px text.`, "Use at least 12px (14–16px for body copy).");
-    if (lines >= 2 && size <= 20) {
-      const ratio = lh / size;
-      if (ratio < 1.3) f.add("tight-leading", "P2", t, `Line height ${Math.round(lh)}px on ${size}px text (${ratio.toFixed(2)}×) across ${lines} lines.`, "Use 1.4–1.7× for multi-line body text.");
-      const perLine = t.characters.length / (lines - 0.4);
-      if (perLine > 90) f.add("line-length", "P2", t, `About ${Math.round(perLine)} characters per line.`, "Keep body copy around 45–75 characters per line: narrow the text column.");
-    }
-    if (segs.some((s) => s.textCase === "UPPER") && t.characters.length > 80) f.add("all-caps-body", "P2", t, `${t.characters.length} characters set in uppercase.`, "Reserve uppercase for short labels.");
-
-    // Contrast against what is painted behind the text.
-    const bg = background(t, top);
-    for (const s of segs) {
-      const paint = s.fills.find((p) => p.visible !== false);
-      if (!paint) continue;
-      if (paint.type === "GRADIENT_LINEAR" || paint.type === "GRADIENT_RADIAL" || paint.type === "GRADIENT_ANGULAR" || paint.type === "GRADIENT_DIAMOND") {
-        f.add("gradient-text", "P3", t, "Gradient-filled text.", "Emphasize with weight or size and a solid color.", "slop");
-        continue;
-      }
-      if (paint.type !== "SOLID" || bg.kind !== "solid") continue;
-      const alpha = (paint.opacity ?? 1) * opacityChain(t, top);
-      const fg = mix(paint.color, bg.color, alpha);
-      const ratio = contrast(fg, bg.color);
-      const large = s.fontSize >= 24 || (s.fontSize >= 18.5 && s.fontWeight >= 700);
-      const need = large ? 3 : 4.5;
-      if (ratio < need) {
-        f.add("low-contrast", ratio < need - 1.5 ? "P1" : "P2", t, `Contrast ${ratio.toFixed(2)}:1 (needs ${need}:1) for ${s.fontSize}px text on ${hex(bg.color)}.`, "Darken/lighten the text or the background (WCAG AA).");
-        break;
-      }
-    }
-    if (bg.kind === "image" && size < 24) f.add("text-on-image", "P3", t, "Text sits directly on a photo; contrast depends on the image.", "Add a scrim (gradient or solid overlay) behind the text, or move it off the photo.");
-
-    // Phone frames: text must keep a margin from the screen edge.
-    if (mobile && b.width > 40) {
-      const edge = Math.min(b.x - rootBox.x, rootBox.x + rootBox.width - (b.x + b.width));
-      if (edge < 12 && edge > -1) f.add("body-text-viewport-edge", "P2", t, `Text ${Math.round(edge)}px from the screen edge.`, "Keep at least 16px side padding on phones.");
-    }
-  }
-
-  // Type system as a whole.
-  if (texts.length >= 4 && sizes.size) {
-    const body = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0]![0];
-    const largest = Math.max(...sizes.keys());
-    if (largest / body < 1.25) f.add("flat-type-hierarchy", "P2", top, `Largest text ${largest}px vs body ${body}px (${(largest / body).toFixed(2)}×).`, "Give headings a clearly larger step (≥1.25× per level) or more weight.");
-    if (sizes.size > 8) f.add("type-scale-sprawl", "P3", top, `${sizes.size} different font sizes (${[...sizes.keys()].sort((a, b) => a - b).join(", ")}).`, "Consolidate on the type scale (text styles).");
-    if (families.size > 3) f.add("font-sprawl", "P3", top, `${families.size} font families (${[...families].join(", ")}).`, "Use one or two families.");
-  }
-
-  // ---------- kickers above headings (an AI-template tell) ----------
-  for (const t of texts) {
-    const parent = t.parent;
-    if (!parent || !("children" in parent)) continue;
-    const kids = (parent as FrameNode).children.filter((c) => isShown(c, top));
-    const next = kids[kids.indexOf(t) + 1];
-    if (!next || next.type !== "TEXT") continue;
-    const a = segments(t)[0], b = segments(next)[0];
-    if (!a || !b) continue;
-    const tracked = a.textCase === "UPPER" || (a.letterSpacing.unit === "PERCENT" ? a.letterSpacing.value >= 5 : a.letterSpacing.value / a.fontSize >= 0.05);
-    if (tracked && a.fontSize <= 14 && b.fontSize >= a.fontSize * 2 && t.characters.length <= 40)
-      f.add("kicker-above-heading", "P3", t, `Small tracked label "${t.characters.slice(0, 30)}" right above a ${b.fontSize}px heading.`, "Let the heading carry itself; drop the eyebrow or fold it into the copy.", "slop");
-  }
-
-  // ---------- layout ----------
-  for (const n of shown) {
-    if (!isFrameLike(n)) continue;
-    const frame = n as FrameNode;
-    const kids = frame.children.filter((c) => isShown(c, top) && !("layoutPositioning" in c && c.layoutPositioning === "ABSOLUTE"));
-
-    if (frame.layoutMode === "HORIZONTAL" && kids.length >= 2) {
-      const boxes = kids.map((k) => box(k)).filter(Boolean) as Box[];
-      const frameBox = box(frame);
-      const widths = boxes.map((b) => b.width);
-      const heights = boxes.map((b) => b.height);
-      const similar = Math.max(...widths) / Math.max(1, Math.min(...widths)) <= 1.15 && Math.min(...widths) >= 120;
-      if (similar && kids.every(isFrameLike)) {
-        const hi = Math.max(...heights), lo = Math.min(...heights);
-        if (hi - lo > 8 && (hi - lo) / hi > 0.05)
-          f.add("row-imbalance", "P2", frame, `Cards in this row have different heights (${unique(heights).join(" / ")}px).`, "Make them fill the row height (items-stretch / Fill) so their edges line up.");
-        else {
-          // Same height: do the last elements (usually the actions) line up?
-          const lasts = kids.map((k) => lastShown(k as FrameNode, top)).map((c) => (c ? box(c) : null));
-          if (lasts.every(Boolean)) {
-            const ys = lasts.map((b) => Math.round(b!.y));
-            if (Math.max(...ys) - Math.min(...ys) > 4 && kids.every((k) => (k as FrameNode).children.length >= 3))
-              f.add("misaligned-actions", "P2", frame, `The cards' last elements start at different heights (${unique(ys.map((y) => y - Math.round(frameBox?.y ?? 0))).join(" / ")}px).`, "Push the actions to the bottom (mt-auto / a spacer) so they align across the row.");
-          }
-        }
-      }
-      // Wide columns side by side: one much taller than the others leaves dead space.
-      const rowW = frameBox?.width ?? 0;
-      if (rowW > 0 && boxes.length <= 4 && boxes.every((b) => b.width >= rowW * 0.25)) {
-        const hi = Math.max(...heights), lo = Math.min(...heights);
-        if (hi > lo * 1.6 && hi - lo > 160 && !similar)
-          f.add("column-imbalance", "P2", frame, `Columns are ${unique(heights).join(" / ")}px tall: the short one floats in empty space.`, "Rebalance the content, align the short column to the center, or stack them.");
-      }
-    }
-
-    // Overlapping layers: text covered by an opaque sibling (free-positioned frames and absolute children).
-    const free = frame.layoutMode === "NONE" ? frame.children.filter((c) => isShown(c, top)) : frame.children.filter((c) => isShown(c, top) && "layoutPositioning" in c && c.layoutPositioning === "ABSOLUTE");
-    if (free.length) {
-      const all = frame.children.filter((c) => isShown(c, top));
-      for (const upper of free) {
-        if (!opaque(upper)) continue;
-        const ub = box(upper);
-        if (!ub) continue;
-        for (const lower of all.slice(0, all.indexOf(upper))) {
-          for (const t of textsIn(lower)) {
-            const tb = box(t);
-            // Content scrolls out from under a fixed layer: covered only if it is covered at rest and fully scrolled.
-            const covered = (b: Box) => intersection(b, ub) > 0.15 * b.width * b.height;
-            const sm = fixedChildren(frame).includes(upper) ? scrollRange(frame) : 0;
-            if (tb && covered(tb) && !(sm > 0 && !covered(shifted(tb, sm)))) {
-              f.add("text-occlusion", "P1", t, `Covered by "${upper.name}".`, "Move the overlapping layer or the text so the text stays readable.");
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // Spacing off the Tailwind scale (bound spacing variables are on the scale by definition).
-    if (frame.layoutMode !== "NONE") {
-      const bound = (frame.boundVariables ?? {}) as Record<string, unknown>;
-      const values: [string, number][] = [
-        ["gap", frame.itemSpacing],
-        ["padding-top", frame.paddingTop],
-        ["padding-right", frame.paddingRight],
-        ["padding-bottom", frame.paddingBottom],
-        ["padding-left", frame.paddingLeft],
-      ];
-      const keys: Record<string, string> = { gap: "itemSpacing", "padding-top": "paddingTop", "padding-right": "paddingRight", "padding-bottom": "paddingBottom", "padding-left": "paddingLeft" };
-      const fb = box(frame);
-      const atTop = !!fb && fixedLayers.some((c) => c.name === "Status bar") && Math.abs(fb.y - rootBox.y) < 1;
-      const atBottom = !!fb && fixedLayers.some((c) => /^(Home indicator|Gesture handle)$/.test(c.name)) && Math.abs(fb.y + fb.height - (rootBox.y + rootBox.height)) < 1;
-      const safeArea = (k: string) => (k === "padding-top" && atTop) || (k === "padding-bottom" && atBottom);
-      const off = values.filter(([k, v]) => v > 0 && !bound[keys[k]!] && !SCALE.has(v) && !safeArea(k) && !(k === "gap" && frame.primaryAxisAlignItems === "SPACE_BETWEEN"));
-      if (off.length) f.add("off-scale-spacing", "P3", frame, off.map(([k, v]) => `${k} ${v}px`).join(", ") + " off the spacing scale.", "Use Tailwind steps (4, 8, 12, 16, 20, 24, 32…).");
-    }
-
-    // Cards nested in cards.
-    if (n.type !== "INSTANCE" && cardLike(frame)) {
-      const fb = box(frame);
-      const inner = fb && frame.findAll((c) => c.type !== "INSTANCE" && isFrameLike(c) && cardLike(c as FrameNode) && isShown(c, top)).find((c) => (box(c)?.width ?? 0) >= fb.width * 0.5);
-      if (inner) f.add("nested-cards", "P3", inner, `Card inside the card "${frame.name}".`, "Flatten: separate with spacing, a divider or a tint instead of a second card.", "slop");
-    }
-
-    // A colored stripe down one side of a rounded box.
-    if (typeof frame.cornerRadius === "number" && frame.cornerRadius >= 4 && "strokeLeftWeight" in frame) {
-      const sides = [frame.strokeTopWeight, frame.strokeRightWeight, frame.strokeBottomWeight, frame.strokeLeftWeight];
-      if (frame.strokes.some((s) => s.visible !== false) && sides.filter((w) => w > 0).length === 1 && Math.max(...sides) >= 2)
-        f.add("side-tab", "P3", frame, "Accent border on one side of a rounded card.", "Use a full border, a tint or a leading icon instead.", "slop");
-    }
-  }
-
-  // Glows: zero-offset colored shadows.
-  for (const n of shown) {
-    if (!("effects" in n)) continue;
-    const glow = (n.effects as Effect[]).find((e) => e.visible !== false && e.type === "DROP_SHADOW" && e.offset.x === 0 && e.offset.y === 0 && e.radius >= 8 && chroma(e.color) > 0.25);
-    if (glow) f.add("dark-glow", "P3", n, "Colored glow shadow (zero offset).", "Use a soft offset shadow for depth, or none.", "slop");
-  }
-
-  // ---------- touch targets (phones) ----------
-  if (mobile) {
-    for (const n of shown) {
-      if (!interactive(n)) continue;
-      const b = box(n);
-      if (!b) continue;
-      const min = Math.min(b.width, b.height);
-      if (min < 44) f.add("touch-target", min < 24 ? "P1" : "P2", n, `Tap target ${Math.round(b.width)}×${Math.round(b.height)}px.`, "Make tap targets at least 44×44px (pad the hit area).");
-    }
-  }
-
-  // ---------- safe areas (device screens: system bars drawn as fixed layers) ----------
-  if (fixedLayers.length) {
-    const bars = fixedLayers.filter(systemBar).map((c) => ({ node: c, b: box(c) })).filter((x) => x.b);
-    const inFixed = (n: SceneNode) => fixedLayers.some((c) => c === n || isInside(n, c));
-    for (const n of shown) {
-      if (n === top || inFixed(n) || !(n.type === "TEXT" || interactive(n))) continue;
-      const b = box(n);
-      const bar = b && bars.find((x) => overlaps(x.node.name === "Status bar" ? b : shifted(b, scrollMax), x.b!));
-      if (bar) f.add("safe-area", "P1", n, `Sits under the ${bar.node.name.toLowerCase()}.`, bar.node.name === "Status bar" ? "Start the content below the safe area: pt-(--safe-top) on the screen or the top bar." : "Keep the content above the safe area: pb-(--safe-bottom) on the bottom bar.");
-    }
-  }
-
-  // ---------- images ----------
-  let imagesChecked = 0;
-  for (const n of shown) {
-    if (n.getPluginData(PLACEHOLDER_KEY)) {
-      f.add("broken-image", "P1", n, "Image failed to load; a gray placeholder is shown.", "Use another image.");
-      continue;
-    }
-    if (!("fills" in n) || !Array.isArray(n.fills) || imagesChecked >= MAX_IMAGES) continue;
-    const img = (n.fills as Paint[]).find((p): p is ImagePaint => p.type === "IMAGE" && p.visible !== false && !!p.imageHash);
-    const b = box(n);
-    if (!img || !b || b.width < 24 || b.height < 24) continue;
-    imagesChecked++;
-    const size = await figma.getImageByHash(img.imageHash!)?.getSizeAsync().catch(() => null);
-    if (!size) continue;
-    const need = img.scaleMode === "FIT" ? Math.min(b.width / size.width, b.height / size.height) : Math.max(b.width / size.width, b.height / size.height);
-    if (need > 1.05 && img.scaleMode !== "TILE")
-      f.add("low-res-image", need > 1.6 ? "P1" : "P2", n, `${size.width}×${size.height}px image shown at ${Math.round(b.width)}×${Math.round(b.height)}px (${need.toFixed(1)}× upscale, blurry).`, "Use a larger image (2× the frame for sharp exports).");
-    const crop = size.width / size.height / (b.width / b.height);
-    if (img.scaleMode === "FILL" && Math.max(crop, 1 / crop) > 2.2)
-      f.add("heavy-crop", "P3", n, `Only about ${Math.round(100 / Math.max(crop, 1 / crop))}% of the photo is visible.`, "Pick an image whose shape fits the frame.");
-  }
+  // The order of the checks is the order of equally severe findings in the result.
+  for (const t of c.texts) checkText(c, t);
+  checkTypeSystem(c);
+  checkKickers(c);
+  for (const n of shown) if (isFrameLike(n)) checkFrame(c, n);
+  checkGlows(c);
+  if (c.mobile) checkTouchTargets(c);
+  if (c.fixedLayers.length) checkSafeAreas(c);
+  await checkImages(c);
 
   const sections = ("children" in top ? (top as FrameNode).children : [])
-    .filter((c) => isShown(c, top))
+    .filter((n) => scene.isShown(n))
     .slice(0, 30)
-    .map((c) => ({ id: c.id, name: c.name, y: Math.round(c.y), height: Math.round(c.height) }));
+    .map((n) => ({ id: n.id, name: n.name, y: Math.round(n.y), height: Math.round(n.height) }));
   return {
     root: { id: top.id, name: top.name, width: Math.round(rootBox.width), height: Math.round(rootBox.height) },
     sections,
-    findings: f.list(),
-    counts: f.counts(),
+    findings: c.f.list(),
+    counts: c.f.counts(),
     checkedNodes: shown.length,
     note: "Deterministic checks on the Figma layout. They cannot judge hierarchy, balance, taste or whether images fit the content: look at screenshots for that, and treat a finding as a false positive when the design clearly intends it.",
   };
 }
 
+// ---------- text ----------
+
+/** Overflow, legibility, contrast and screen-edge margin of one text layer. */
+function checkText({ top, rootBox, scene, mobile, f }: Check, t: TextNode) {
+  const b = box(t);
+  if (!b) return;
+  const segs = scene.segments(t);
+  const size = Math.max(...segs.map((s) => s.fontSize));
+  const minSize = Math.min(...segs.map((s) => s.fontSize));
+  const lh = lineHeightPx(segs[0]);
+  const lines = Math.max(1, Math.round(b.height / lh));
+
+  // Overflow: cut off by a clipping ancestor, or spilling out of its parent.
+  const clip = clippingAncestor(t, top);
+  const clipBox = clip && box(clip);
+  const clipped = clipBox ? outsideUnscrolled(b, clipBox, clip!) : 0;
+  if (clipped > 1)
+    f.add(
+      "text-overflow",
+      "P1",
+      t,
+      `Text is cut off by "${clip!.name}" (${Math.round(clipped)}px outside).`,
+      "Let the container grow (hug), shorten the copy or reduce the size.",
+    );
+  else {
+    const parent = t.parent && "absoluteBoundingBox" in t.parent ? box(t.parent as SceneNode) : null;
+    if (parent && t.parent !== top && outside(b, parent) > 2)
+      f.add(
+        "text-overflow",
+        "P2",
+        t,
+        `Text spills ${Math.round(outside(b, parent))}px out of "${t.parent!.name}".`,
+        "Make the text fill its container width or let the container hug its content.",
+      );
+  }
+
+  // Legibility.
+  if (minSize < 12)
+    f.add(
+      "tiny-text",
+      minSize < 10 ? "P1" : "P2",
+      t,
+      `${minSize}px text.`,
+      "Use at least 12px (14–16px for body copy).",
+    );
+  if (lines >= 2 && size <= 20) {
+    const ratio = lh / size;
+    if (ratio < 1.3)
+      f.add(
+        "tight-leading",
+        "P2",
+        t,
+        `Line height ${Math.round(lh)}px on ${size}px text (${ratio.toFixed(2)}×) across ${lines} lines.`,
+        "Use 1.4–1.7× for multi-line body text.",
+      );
+    const perLine = t.characters.length / (lines - 0.4);
+    if (perLine > 90)
+      f.add(
+        "line-length",
+        "P2",
+        t,
+        `About ${Math.round(perLine)} characters per line.`,
+        "Keep body copy around 45–75 characters per line: narrow the text column.",
+      );
+  }
+  if (segs.some((s) => s.textCase === "UPPER") && t.characters.length > 80)
+    f.add(
+      "all-caps-body",
+      "P2",
+      t,
+      `${t.characters.length} characters set in uppercase.`,
+      "Reserve uppercase for short labels.",
+    );
+
+  // Contrast against what is painted behind the text.
+  const bg = background(t, top);
+  for (const s of segs) {
+    const paint = s.fills.find((p) => p.visible !== false);
+    if (!paint) continue;
+    if (
+      paint.type === "GRADIENT_LINEAR" ||
+      paint.type === "GRADIENT_RADIAL" ||
+      paint.type === "GRADIENT_ANGULAR" ||
+      paint.type === "GRADIENT_DIAMOND"
+    ) {
+      f.add(
+        "gradient-text",
+        "P3",
+        t,
+        "Gradient-filled text.",
+        "Emphasize with weight or size and a solid color.",
+        "slop",
+      );
+      continue;
+    }
+    if (paint.type !== "SOLID" || bg.kind !== "solid") continue;
+    const alpha = (paint.opacity ?? 1) * opacityChain(t, top);
+    const fg = mix(paint.color, bg.color, alpha);
+    const ratio = contrast(fg, bg.color);
+    const large = s.fontSize >= 24 || (s.fontSize >= 18.5 && s.fontWeight >= 700);
+    const need = large ? 3 : 4.5;
+    if (ratio < need) {
+      f.add(
+        "low-contrast",
+        ratio < need - 1.5 ? "P1" : "P2",
+        t,
+        `Contrast ${ratio.toFixed(2)}:1 (needs ${need}:1) for ${s.fontSize}px text on ${hex(bg.color)}.`,
+        "Darken/lighten the text or the background (WCAG AA).",
+      );
+      break;
+    }
+  }
+  if (bg.kind === "image" && size < 24)
+    f.add(
+      "text-on-image",
+      "P3",
+      t,
+      "Text sits directly on a photo; contrast depends on the image.",
+      "Add a scrim (gradient or solid overlay) behind the text, or move it off the photo.",
+    );
+
+  // Phone frames: text must keep a margin from the screen edge.
+  if (mobile && b.width > 40) {
+    const edge = Math.min(b.x - rootBox.x, rootBox.x + rootBox.width - (b.x + b.width));
+    if (edge < 12 && edge > -1)
+      f.add(
+        "body-text-viewport-edge",
+        "P2",
+        t,
+        `Text ${Math.round(edge)}px from the screen edge.`,
+        "Keep at least 16px side padding on phones.",
+      );
+  }
+}
+
+/** The type system as a whole: hierarchy, number of sizes and families. */
+function checkTypeSystem({ top, scene, texts, f }: Check) {
+  const sizes = new Map<number, number>(); // font size → characters
+  const families = new Set<string>();
+  for (const t of texts) {
+    if (!box(t)) continue;
+    for (const s of scene.segments(t)) {
+      sizes.set(s.fontSize, (sizes.get(s.fontSize) ?? 0) + s.characters.length);
+      families.add(s.fontName.family);
+    }
+  }
+  if (texts.length < 4 || !sizes.size) return;
+
+  const body = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+  const largest = Math.max(...sizes.keys());
+  if (largest / body < 1.25)
+    f.add(
+      "flat-type-hierarchy",
+      "P2",
+      top,
+      `Largest text ${largest}px vs body ${body}px (${(largest / body).toFixed(2)}×).`,
+      "Give headings a clearly larger step (≥1.25× per level) or more weight.",
+    );
+  if (sizes.size > 8)
+    f.add(
+      "type-scale-sprawl",
+      "P3",
+      top,
+      `${sizes.size} different font sizes (${[...sizes.keys()].sort((a, b) => a - b).join(", ")}).`,
+      "Consolidate on the type scale (text styles).",
+    );
+  if (families.size > 3)
+    f.add(
+      "font-sprawl",
+      "P3",
+      top,
+      `${families.size} font families (${[...families].join(", ")}).`,
+      "Use one or two families.",
+    );
+}
+
+/** Small tracked labels right above a heading (an AI-template tell). */
+function checkKickers({ scene, texts, f }: Check) {
+  for (const t of texts) {
+    const parent = t.parent;
+    if (!parent || !("children" in parent)) continue;
+    const kids = scene.shownChildren(parent as FrameNode);
+    const next = kids[kids.indexOf(t) + 1];
+    if (!next || next.type !== "TEXT") continue;
+    const a = scene.segments(t)[0];
+    const b = scene.segments(next)[0];
+    if (!a || !b) continue;
+    const tracked =
+      a.textCase === "UPPER" ||
+      (a.letterSpacing.unit === "PERCENT" ? a.letterSpacing.value >= 5 : a.letterSpacing.value / a.fontSize >= 0.05);
+    if (tracked && a.fontSize <= 14 && b.fontSize >= a.fontSize * 2 && t.characters.length <= 40)
+      f.add(
+        "kicker-above-heading",
+        "P3",
+        t,
+        `Small tracked label "${t.characters.slice(0, 30)}" right above a ${b.fontSize}px heading.`,
+        "Let the heading carry itself; drop the eyebrow or fold it into the copy.",
+        "slop",
+      );
+  }
+}
+
+// ---------- layout ----------
+
+/** Layout checks on one frame-like layer: rows, occlusion, spacing scale, nested cards, side tabs. */
+function checkFrame(c: Check, n: SceneNode) {
+  // Frames, components and instances share the frame API read here.
+  const frame = n as FrameNode;
+  const kids = c.scene.shownChildren(frame);
+  const flow = kids.filter((k) => !("layoutPositioning" in k && k.layoutPositioning === "ABSOLUTE"));
+  if (frame.layoutMode === "HORIZONTAL" && flow.length >= 2) checkRow(c, frame, flow);
+  checkOcclusion(c, frame, kids);
+  if (frame.layoutMode !== "NONE") checkSpacing(c, frame);
+  if (n.type !== "INSTANCE" && cardLike(frame)) checkNestedCards(c, frame);
+  checkSideTab(c, frame);
+}
+
+/** Cards side by side: equal heights, aligned actions, balanced columns. */
+function checkRow({ scene, f }: Check, frame: FrameNode, kids: SceneNode[]) {
+  const boxes = kids.map((k) => box(k)).filter(Boolean) as Box[];
+  const frameBox = box(frame);
+  const widths = boxes.map((b) => b.width);
+  const heights = boxes.map((b) => b.height);
+  const similar = Math.max(...widths) / Math.max(1, Math.min(...widths)) <= 1.15 && Math.min(...widths) >= 120;
+  if (similar && kids.every(isFrameLike)) {
+    const hi = Math.max(...heights);
+    const lo = Math.min(...heights);
+    if (hi - lo > 8 && (hi - lo) / hi > 0.05)
+      f.add(
+        "row-imbalance",
+        "P2",
+        frame,
+        `Cards in this row have different heights (${unique(heights).join(" / ")}px).`,
+        "Make them fill the row height (items-stretch / Fill) so their edges line up.",
+      );
+    else {
+      // Same height: do the last elements (usually the actions) line up?
+      const lasts = kids
+        .map((k) => {
+          const shown = scene.shownChildren(k as FrameNode);
+          return shown[shown.length - 1];
+        })
+        .map((n) => (n ? box(n) : null));
+      if (lasts.every(Boolean)) {
+        const ys = lasts.map((b) => Math.round(b!.y));
+        if (Math.max(...ys) - Math.min(...ys) > 4 && kids.every((k) => (k as FrameNode).children.length >= 3))
+          f.add(
+            "misaligned-actions",
+            "P2",
+            frame,
+            `The cards' last elements start at different heights (${unique(ys.map((y) => y - Math.round(frameBox?.y ?? 0))).join(" / ")}px).`,
+            "Push the actions to the bottom (mt-auto / a spacer) so they align across the row.",
+          );
+      }
+    }
+  }
+  // Wide columns side by side: one much taller than the others leaves dead space.
+  const rowW = frameBox?.width ?? 0;
+  if (rowW > 0 && boxes.length <= 4 && boxes.every((b) => b.width >= rowW * 0.25)) {
+    const hi = Math.max(...heights);
+    const lo = Math.min(...heights);
+    if (hi > lo * 1.6 && hi - lo > 160 && !similar)
+      f.add(
+        "column-imbalance",
+        "P2",
+        frame,
+        `Columns are ${unique(heights).join(" / ")}px tall: the short one floats in empty space.`,
+        "Rebalance the content, align the short column to the center, or stack them.",
+      );
+  }
+}
+
+/** Text covered by an opaque sibling drawn above it (free-positioned frames and absolute children). */
+function checkOcclusion({ f }: Check, frame: FrameNode, kids: SceneNode[]) {
+  const free =
+    frame.layoutMode === "NONE"
+      ? kids
+      : kids.filter((k) => "layoutPositioning" in k && k.layoutPositioning === "ABSOLUTE");
+  if (!free.length) return;
+
+  const fixed = fixedChildren(frame);
+  const scroll = fixed.length ? scrollRange(frame) : 0;
+  for (const upper of free) {
+    if (!opaque(upper)) continue;
+    const ub = box(upper);
+    if (!ub) continue;
+    const covered = (b: Box) => intersection(b, ub) > 0.15 * b.width * b.height;
+    // Content scrolls out from under a fixed layer: covered only if it is covered at rest and fully scrolled.
+    const sm = fixed.includes(upper) ? scroll : 0;
+    for (const lower of kids.slice(0, kids.indexOf(upper))) {
+      for (const t of textsIn(lower)) {
+        const tb = box(t);
+        if (tb && covered(tb) && !(sm > 0 && !covered(shifted(tb, sm)))) {
+          f.add(
+            "text-occlusion",
+            "P1",
+            t,
+            `Covered by "${upper.name}".`,
+            "Move the overlapping layer or the text so the text stays readable.",
+          );
+          break;
+        }
+      }
+    }
+  }
+}
+
+const SPACING_FIELDS: [
+  label: string,
+  field: "itemSpacing" | "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft",
+][] = [
+  ["gap", "itemSpacing"],
+  ["padding-top", "paddingTop"],
+  ["padding-right", "paddingRight"],
+  ["padding-bottom", "paddingBottom"],
+  ["padding-left", "paddingLeft"],
+];
+
+/** Auto-layout spacing off the Tailwind scale (bound spacing variables are on the scale by definition). */
+function checkSpacing({ rootBox, fixedLayers, f }: Check, frame: FrameNode) {
+  const bound = (frame.boundVariables ?? {}) as Record<string, unknown>;
+  const fb = box(frame);
+  // Safe-area padding under a system bar is the device's measure, not a spacing step.
+  const atTop = !!fb && fixedLayers.some((l) => l.name === "Status bar") && Math.abs(fb.y - rootBox.y) < 1;
+  const atBottom =
+    !!fb &&
+    fixedLayers.some((l) => BOTTOM_BAR.test(l.name)) &&
+    Math.abs(fb.y + fb.height - (rootBox.y + rootBox.height)) < 1;
+  const safeArea = (k: string) => (k === "padding-top" && atTop) || (k === "padding-bottom" && atBottom);
+  const off = SPACING_FIELDS.map(([k, field]) => [k, field, frame[field]] as const).filter(
+    ([k, field, v]) =>
+      v > 0 &&
+      !bound[field] &&
+      !SCALE.has(v) &&
+      !safeArea(k) &&
+      !(k === "gap" && frame.primaryAxisAlignItems === "SPACE_BETWEEN"),
+  );
+  if (off.length)
+    f.add(
+      "off-scale-spacing",
+      "P3",
+      frame,
+      off.map(([k, , v]) => `${k} ${v}px`).join(", ") + " off the spacing scale.",
+      "Use Tailwind steps (4, 8, 12, 16, 20, 24, 32…).",
+    );
+}
+
+/** A card inside a card (at least half as wide). */
+function checkNestedCards({ scene, f }: Check, frame: FrameNode) {
+  const fb = box(frame);
+  if (!fb) return;
+  const inner = frame
+    .findAll((n) => n.type !== "INSTANCE" && isFrameLike(n) && cardLike(n as FrameNode) && scene.isShown(n))
+    .find((n) => (box(n)?.width ?? 0) >= fb.width * 0.5);
+  if (inner)
+    f.add(
+      "nested-cards",
+      "P3",
+      inner,
+      `Card inside the card "${frame.name}".`,
+      "Flatten: separate with spacing, a divider or a tint instead of a second card.",
+      "slop",
+    );
+}
+
+/** A colored stripe down one side of a rounded box. */
+function checkSideTab({ f }: Check, frame: FrameNode) {
+  if (typeof frame.cornerRadius !== "number" || frame.cornerRadius < 4 || !("strokeLeftWeight" in frame)) return;
+  const sides = [frame.strokeTopWeight, frame.strokeRightWeight, frame.strokeBottomWeight, frame.strokeLeftWeight];
+  if (
+    frame.strokes.some((s) => s.visible !== false) &&
+    sides.filter((w) => w > 0).length === 1 &&
+    Math.max(...sides) >= 2
+  )
+    f.add(
+      "side-tab",
+      "P3",
+      frame,
+      "Accent border on one side of a rounded card.",
+      "Use a full border, a tint or a leading icon instead.",
+      "slop",
+    );
+}
+
+/** Glows: zero-offset colored shadows. */
+function checkGlows({ shown, f }: Check) {
+  for (const n of shown) {
+    if (!("effects" in n)) continue;
+    const glow = (n.effects as Effect[]).find(
+      (e) =>
+        e.visible !== false &&
+        e.type === "DROP_SHADOW" &&
+        e.offset.x === 0 &&
+        e.offset.y === 0 &&
+        e.radius >= 8 &&
+        chroma(e.color) > 0.25,
+    );
+    if (glow)
+      f.add(
+        "dark-glow",
+        "P3",
+        n,
+        "Colored glow shadow (zero offset).",
+        "Use a soft offset shadow for depth, or none.",
+        "slop",
+      );
+  }
+}
+
+// ---------- phones ----------
+
+function checkTouchTargets({ shown, interactive, f }: Check) {
+  for (const n of shown) {
+    if (!interactive(n)) continue;
+    const b = box(n);
+    if (!b) continue;
+    const min = Math.min(b.width, b.height);
+    if (min < 44)
+      f.add(
+        "touch-target",
+        min < 24 ? "P1" : "P2",
+        n,
+        `Tap target ${Math.round(b.width)}×${Math.round(b.height)}px.`,
+        "Make tap targets at least 44×44px (pad the hit area).",
+      );
+  }
+}
+
+/** Device screens: text and controls must not sit under the system bars (drawn as fixed layers). */
+function checkSafeAreas({ top, shown, fixedLayers, scrollMax, interactive, f }: Check) {
+  const bars = fixedLayers
+    .filter((n) => SYSTEM_BAR.test(n.name))
+    .map((n) => ({ node: n, b: box(n) }))
+    .filter((x) => x.b);
+  const inFixed = (n: SceneNode) => fixedLayers.some((l) => l === n || isInside(n, l));
+  for (const n of shown) {
+    if (n === top || inFixed(n) || !(n.type === "TEXT" || interactive(n))) continue;
+    const b = box(n);
+    const bar = b && bars.find((x) => overlaps(x.node.name === "Status bar" ? b : shifted(b, scrollMax), x.b!));
+    if (bar)
+      f.add(
+        "safe-area",
+        "P1",
+        n,
+        `Sits under the ${bar.node.name.toLowerCase()}.`,
+        bar.node.name === "Status bar"
+          ? "Start the content below the safe area: pt-(--safe-top) on the screen or the top bar."
+          : "Keep the content above the safe area: pb-(--safe-bottom) on the bottom bar.",
+      );
+  }
+}
+
+// ---------- images ----------
+
+type ImageEntry = { node: SceneNode; broken: true } | { node: SceneNode; broken: false; img: ImagePaint; b: Box };
+
+/** Broken, upscaled and heavily cropped images. */
+async function checkImages({ shown, f }: Check) {
+  const entries: ImageEntry[] = [];
+  let images = 0;
+  for (const n of shown) {
+    if (n.getPluginData(PLACEHOLDER_KEY)) {
+      entries.push({ node: n, broken: true });
+      continue;
+    }
+    if (!("fills" in n) || !Array.isArray(n.fills) || images >= MAX_IMAGES) continue;
+    const img = (n.fills as Paint[]).find(
+      (p): p is ImagePaint => p.type === "IMAGE" && p.visible !== false && !!p.imageHash,
+    );
+    const b = box(n);
+    if (!img || !b || b.width < 24 || b.height < 24) continue;
+    images++;
+    entries.push({ node: n, broken: false, img, b });
+  }
+  // One round trip per image: read the sizes together, then report in layer order.
+  const sizes = await Promise.all(
+    entries.map(async (e) =>
+      e.broken
+        ? null
+        : ((await figma
+            .getImageByHash(e.img.imageHash!)
+            ?.getSizeAsync()
+            .catch(() => null)) ?? null),
+    ),
+  );
+
+  entries.forEach((e, i) => {
+    if (e.broken) {
+      f.add("broken-image", "P1", e.node, "Image failed to load; a gray placeholder is shown.", "Use another image.");
+      return;
+    }
+    const size = sizes[i];
+    if (!size) return;
+    const { node: n, img, b } = e;
+    const need =
+      img.scaleMode === "FIT"
+        ? Math.min(b.width / size.width, b.height / size.height)
+        : Math.max(b.width / size.width, b.height / size.height);
+    if (need > 1.05 && img.scaleMode !== "TILE")
+      f.add(
+        "low-res-image",
+        need > 1.6 ? "P1" : "P2",
+        n,
+        `${size.width}×${size.height}px image shown at ${Math.round(b.width)}×${Math.round(b.height)}px (${need.toFixed(1)}× upscale, blurry).`,
+        "Use a larger image (2× the frame for sharp exports).",
+      );
+    const crop = size.width / size.height / (b.width / b.height);
+    if (img.scaleMode === "FILL" && Math.max(crop, 1 / crop) > 2.2)
+      f.add(
+        "heavy-crop",
+        "P3",
+        n,
+        `Only about ${Math.round(100 / Math.max(crop, 1 / crop))}% of the photo is visible.`,
+        "Pick an image whose shape fits the frame.",
+      );
+  });
+}
+
+const SEGMENT_FIELDS = [
+  "fontSize",
+  "fontWeight",
+  "fontName",
+  "fills",
+  "lineHeight",
+  "letterSpacing",
+  "textCase",
+] as const;
+type Segment = Pick<StyledTextSegment, (typeof SEGMENT_FIELDS)[number] | "characters" | "start" | "end">;
+
+/**
+ * Per-call caches over the checked tree. The tree does not change while a check runs, but it does between
+ * calls (the model hides a layer, fixes a text), so nothing is kept at module level.
+ */
+class Scene {
+  private shownCache = new Map<BaseNode, boolean>();
+  private segmentCache = new Map<TextNode, Segment[]>();
+  private childrenCache = new Map<BaseNode, SceneNode[]>();
+
+  constructor(private readonly root: SceneNode) {}
+
+  /** Visible (and not fully transparent) itself and in every ancestor up to the page. */
+  isShown(n: BaseNode): boolean {
+    if (n === this.root) return !("visible" in n) || (n as SceneNode).visible;
+    const cached = this.shownCache.get(n);
+    if (cached !== undefined) return cached;
+    const self =
+      !("visible" in n) || ((n as SceneNode).visible && ("opacity" in n ? (n as BlendMixin).opacity > 0.01 : true));
+    const result = self && (!n.parent || n.parent.type === "PAGE" || this.isShown(n.parent));
+    this.shownCache.set(n, result);
+    return result;
+  }
+
+  /** The shown children of a frame, in layer order (bottom first). */
+  shownChildren(frame: BaseNode & ChildrenMixin): SceneNode[] {
+    let kids = this.childrenCache.get(frame);
+    if (!kids) {
+      kids = frame.children.filter((n) => this.isShown(n));
+      this.childrenCache.set(frame, kids);
+    }
+    return kids;
+  }
+
+  /** Styled runs of a text layer (several checks read them; Figma computes them on every call). */
+  segments(t: TextNode): Segment[] {
+    let segs = this.segmentCache.get(t);
+    if (!segs) {
+      segs = t.getStyledTextSegments([...SEGMENT_FIELDS]);
+      this.segmentCache.set(t, segs);
+    }
+    return segs;
+  }
+}
+
 class Findings {
   private items: CheckFinding[] = [];
   private seen = new Set<string>();
-  add(rule: string, severity: CheckFinding["severity"], node: BaseNode, detail: string, fix: string, kind: CheckFinding["kind"] = "quality") {
+  add(
+    rule: string,
+    severity: CheckFinding["severity"],
+    node: BaseNode,
+    detail: string,
+    fix: string,
+    kind: CheckFinding["kind"] = "quality",
+  ) {
     const key = `${rule}:${node.id}`;
     if (this.seen.has(key)) return;
     this.seen.add(key);
@@ -323,7 +712,13 @@ const unique = (xs: number[]) => [...new Set(xs.map((x) => Math.round(x)))];
 
 /** How far `inner` reaches outside `outer`, in px. */
 function outside(inner: Box, outer: Box): number {
-  return Math.max(0, outer.x - inner.x, outer.y - inner.y, inner.x + inner.width - (outer.x + outer.width), inner.y + inner.height - (outer.y + outer.height));
+  return Math.max(
+    0,
+    outer.x - inner.x,
+    outer.y - inner.y,
+    inner.x + inner.width - (outer.x + outer.width),
+    inner.y + inner.height - (outer.y + outer.height),
+  );
 }
 
 function intersection(a: Box, b: Box): number {
@@ -332,22 +727,7 @@ function intersection(a: Box, b: Box): number {
   return w > 0 && h > 0 ? w * h : 0;
 }
 
-const shownCache = new WeakMap<BaseNode, boolean>();
-function isShown(n: BaseNode, root: BaseNode): boolean {
-  if (n === root) return !("visible" in n) || (n as SceneNode).visible;
-  const cached = shownCache.get(n);
-  if (cached !== undefined) return cached;
-  const self = !("visible" in n) || ((n as SceneNode).visible && ("opacity" in n ? (n as BlendMixin).opacity > 0.01 : true));
-  const result = self && (!n.parent || n.parent.type === "PAGE" || isShown(n.parent, root));
-  shownCache.set(n, result);
-  return result;
-}
-
 const isFrameLike = (n: BaseNode): boolean => n.type === "FRAME" || n.type === "COMPONENT" || n.type === "INSTANCE";
-
-function segments(t: TextNode) {
-  return t.getStyledTextSegments(["fontSize", "fontWeight", "fontName", "fills", "lineHeight", "letterSpacing", "textCase"]);
-}
 
 function lineHeightPx(s: { fontSize: number; lineHeight: LineHeight } | undefined): number {
   if (!s) return 16;
@@ -364,10 +744,15 @@ function fixedChildren(frame: SceneNode): SceneNode[] {
 
 /** How far a vertically scrolling frame's content can move up (0 when it does not scroll). */
 function scrollRange(frame: SceneNode): number {
-  if (frame.type !== "FRAME" || frame.overflowDirection === "NONE" || frame.overflowDirection === "HORIZONTAL") return 0;
+  if (frame.type !== "FRAME" || frame.overflowDirection === "NONE" || frame.overflowDirection === "HORIZONTAL")
+    return 0;
   const fb = box(frame);
   const fixed = fixedChildren(frame);
-  const bottoms = frame.children.filter((c) => c.visible && !fixed.includes(c)).map((c) => box(c)).filter((b): b is Box => !!b).map((b) => b.y + b.height);
+  const bottoms = frame.children
+    .filter((c) => c.visible && !fixed.includes(c))
+    .map((c) => box(c))
+    .filter((b): b is Box => !!b)
+    .map((b) => b.y + b.height);
   return fb && bottoms.length ? Math.max(0, Math.max(...bottoms) - (fb.y + fb.height)) : 0;
 }
 
@@ -376,8 +761,14 @@ const shifted = (b: Box, dy: number): Box => ({ ...b, y: b.y - dy });
 /** Like outside(), but a frame that scrolls along an axis reveals what lies beyond it on that axis. */
 function outsideUnscrolled(inner: Box, outer: Box, clip: FrameNode): number {
   const dir = clip.overflowDirection;
-  const v = dir === "VERTICAL" || dir === "BOTH" ? 0 : Math.max(0, outer.y - inner.y, inner.y + inner.height - (outer.y + outer.height));
-  const h = dir === "HORIZONTAL" || dir === "BOTH" ? 0 : Math.max(0, outer.x - inner.x, inner.x + inner.width - (outer.x + outer.width));
+  const v =
+    dir === "VERTICAL" || dir === "BOTH"
+      ? 0
+      : Math.max(0, outer.y - inner.y, inner.y + inner.height - (outer.y + outer.height));
+  const h =
+    dir === "HORIZONTAL" || dir === "BOTH"
+      ? 0
+      : Math.max(0, outer.x - inner.x, inner.x + inner.width - (outer.x + outer.width));
   return Math.max(v, h);
 }
 
@@ -389,34 +780,36 @@ function clippingAncestor(n: SceneNode, root: SceneNode): FrameNode | null {
   return null;
 }
 
-function lastShown(frame: FrameNode, root: SceneNode): SceneNode | null {
-  const kids = frame.children.filter((c) => isShown(c, root));
-  return kids[kids.length - 1] ?? null;
-}
-
 function textsIn(n: SceneNode): TextNode[] {
   if (n.type === "TEXT") return [n];
   return "findAllWithCriteria" in n ? (n as FrameNode).findAllWithCriteria({ types: ["TEXT"] }) : [];
 }
 
 function visiblePaints(n: BaseNode): Paint[] {
-  return "fills" in n && Array.isArray((n as GeometryMixin).fills) ? ((n as GeometryMixin).fills as Paint[]).filter((p) => p.visible !== false && (p.opacity ?? 1) > 0.01) : [];
+  return "fills" in n && Array.isArray((n as GeometryMixin).fills)
+    ? ((n as GeometryMixin).fills as Paint[]).filter((p) => p.visible !== false && (p.opacity ?? 1) > 0.01)
+    : [];
 }
 
 function opaque(n: SceneNode): boolean {
-  return visiblePaints(n).some((p) => (p.type === "SOLID" && (p.opacity ?? 1) > 0.85) || p.type === "IMAGE") && ("opacity" in n ? n.opacity > 0.85 : true);
+  return (
+    visiblePaints(n).some((p) => (p.type === "SOLID" && (p.opacity ?? 1) > 0.85) || p.type === "IMAGE") &&
+    ("opacity" in n ? n.opacity > 0.85 : true)
+  );
 }
 
 function cardLike(f: FrameNode): boolean {
   const radius = typeof f.cornerRadius === "number" ? f.cornerRadius : f.topLeftRadius;
-  const edged = f.strokes.some((s) => s.visible !== false) || f.effects.some((e) => e.visible !== false && e.type === "DROP_SHADOW");
+  const edged =
+    f.strokes.some((s) => s.visible !== false) ||
+    f.effects.some((e) => e.visible !== false && e.type === "DROP_SHADOW");
   return radius >= 6 && edged && f.width >= 120 && f.height >= 80;
 }
 
 function isInteractive(n: SceneNode, componentNames: Map<SceneNode, string>): boolean {
   if (n.type === "TEXT") return false;
   if (n.getPluginData(LINK_KEY) || ("reactions" in n && n.reactions.length > 0)) return true;
-  const name = n.type === "INSTANCE" ? componentNames.get(n) ?? "" : n.name;
+  const name = n.type === "INSTANCE" ? (componentNames.get(n) ?? "") : n.name;
   return /^(button|icon ?button|checkbox|switch|toggle|radio|tab)\b/i.test(name);
 }
 
@@ -430,12 +823,16 @@ function opacityChain(n: SceneNode, root: SceneNode): number {
 }
 
 /** What is painted behind a node: walk up to the first ancestor with an opaque paint, compositing translucent ones. */
-function background(n: SceneNode, root: SceneNode): { kind: "solid"; color: RGB3 } | { kind: "image" } | { kind: "unknown" } {
+function background(
+  n: SceneNode,
+  root: SceneNode,
+): { kind: "solid"; color: RGB3 } | { kind: "image" } | { kind: "unknown" } {
   const layers: { color: RGB3; alpha: number }[] = [];
   for (let p = n.parent; p && p.type !== "PAGE"; p = p.parent) {
     const paints = visiblePaints(p).reverse(); // topmost first
     for (const paint of paints) {
-      if (paint.type === "IMAGE" || paint.type === "VIDEO") return layers.length && layers.some((l) => l.alpha > 0.85) ? solidOf(layers) : { kind: "image" };
+      if (paint.type === "IMAGE" || paint.type === "VIDEO")
+        return layers.length && layers.some((l) => l.alpha > 0.85) ? solidOf(layers) : { kind: "image" };
       if (paint.type === "SOLID") {
         const alpha = (paint.opacity ?? 1) * ("opacity" in p ? (p as BlendMixin).opacity : 1);
         layers.push({ color: paint.color, alpha });
@@ -462,7 +859,11 @@ function solidOf(layers: { color: RGB3; alpha: number }[]): { kind: "solid"; col
   return { kind: "solid", color: c };
 }
 
-const mix = (fg: RGB3, bg: RGB3, a: number): RGB3 => ({ r: fg.r * a + bg.r * (1 - a), g: fg.g * a + bg.g * (1 - a), b: fg.b * a + bg.b * (1 - a) });
+const mix = (fg: RGB3, bg: RGB3, a: number): RGB3 => ({
+  r: fg.r * a + bg.r * (1 - a),
+  g: fg.g * a + bg.g * (1 - a),
+  b: fg.b * a + bg.b * (1 - a),
+});
 
 function luminance(c: RGB3): number {
   const ch = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -479,7 +880,10 @@ function chroma(c: RGB3): number {
 }
 
 function hex(c: RGB3): string {
-  const ch = (v: number) => Math.round(v * 255).toString(16).padStart(2, "0");
+  const ch = (v: number) =>
+    Math.round(v * 255)
+      .toString(16)
+      .padStart(2, "0");
   return `#${ch(c.r)}${ch(c.g)}${ch(c.b)}`;
 }
 

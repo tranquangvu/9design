@@ -1,5 +1,6 @@
 import type { AuditInput } from "@9design/shared";
 import { toHex } from "./color";
+import { loadFont } from "./fonts";
 
 /**
  * Design-system drift: colors, type, spacing and radius that are not bound to
@@ -27,8 +28,12 @@ export async function auditDesignSystem(input: AuditInput) {
   const colorVars = new Map<string, Variable>();
   const spacingVars = new Map<number, Variable>();
   const radiusVars = new Map<number, Variable>();
+  // Collections once, not one lookup per variable (a design system has hundreds).
+  const collections = new Map(
+    (await figma.variables.getLocalVariableCollectionsAsync()).map((collection) => [collection.id, collection]),
+  );
   for (const v of await figma.variables.getLocalVariablesAsync()) {
-    const collection = await figma.variables.getVariableCollectionByIdAsync(v.variableCollectionId);
+    const collection = collections.get(v.variableCollectionId);
     const value = collection ? v.valuesByMode[collection.defaultModeId] : undefined;
     if (v.resolvedType === "COLOR" && value && typeof value === "object" && "r" in value) {
       const rgba = value as RGBA;
@@ -49,14 +54,19 @@ export async function auditDesignSystem(input: AuditInput) {
         s.fontName.family === font.family &&
         s.fontName.style === font.style &&
         s.fontSize === t.fontSize &&
-        (!lh || lh.unit === "AUTO" || s.lineHeight.unit === "AUTO" || (s.lineHeight.unit === lh.unit && Math.abs(s.lineHeight.value - lh.value) < 0.5)),
+        (!lh ||
+          lh.unit === "AUTO" ||
+          s.lineHeight.unit === "AUTO" ||
+          (s.lineHeight.unit === lh.unit && Math.abs(s.lineHeight.value - lh.value) < 0.5)),
     );
   };
   const componentNames = new Set(
-    (await (async () => {
-      await figma.loadAllPagesAsync();
-      return figma.root.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] });
-    })())
+    (
+      await (async () => {
+        await figma.loadAllPagesAsync();
+        return figma.root.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] });
+      })()
+    )
       .filter((c) => !(c.type === "COMPONENT" && c.parent?.type === "COMPONENT_SET"))
       .map((c) => c.name.toLowerCase()),
   );
@@ -67,7 +77,10 @@ export async function auditDesignSystem(input: AuditInput) {
     const n = await figma.getNodeByIdAsync(input.nodeId);
     if (!n || n.type === "PAGE" || n.type === "DOCUMENT") throw new Error(`Node ${input.nodeId} not found.`);
     roots.push(n as SceneNode);
-  } else roots.push(...figma.currentPage.children.filter((c) => c.name !== "Design System" && !c.name.startsWith("Components")));
+  } else
+    roots.push(
+      ...figma.currentPage.children.filter((c) => c.name !== "Design System" && !c.name.startsWith("Components")),
+    );
   const nodes: SceneNode[] = [];
   for (const r of roots) {
     nodes.push(r);
@@ -75,7 +88,13 @@ export async function auditDesignSystem(input: AuditInput) {
     if (nodes.length > MAX_NODES) break;
   }
 
-  const colors = drift(), offPalette = drift(), type = drift(), offScaleType = drift(), spacing = drift(), radius = drift(), drawn = drift();
+  const colors = drift(),
+    offPalette = drift(),
+    type = drift(),
+    offScaleType = drift(),
+    spacing = drift(),
+    radius = drift(),
+    drawn = drift();
 
   for (const node of nodes) {
     if (node.type === "INSTANCE" || node.type === "COMPONENT" || node.type === "COMPONENT_SET") continue;
@@ -88,7 +107,8 @@ export async function auditDesignSystem(input: AuditInput) {
       const next = (paints as Paint[]).map((p) => {
         if (p.type !== "SOLID" || p.visible === false || p.boundVariables?.color) return p;
         if (node.type === "TEXT" && field === "fills" && (node as TextNode).fillStyleId) return p;
-        if ("fillStyleId" in node && field === "fills" && typeof node.fillStyleId === "string" && node.fillStyleId) return p;
+        if ("fillStyleId" in node && field === "fills" && typeof node.fillStyleId === "string" && node.fillStyleId)
+          return p;
         const hex = toHex(p.color, p.opacity ?? 1).toUpperCase();
         const token = colorVars.get(hex);
         if (!token) {
@@ -112,14 +132,19 @@ export async function auditDesignSystem(input: AuditInput) {
           note(type, t, `${String(t.fontSize)}px → ${style.name}`);
           if (input.fix) {
             try {
-              await figma.loadFontAsync(style.fontName);
+              await loadFont(style.fontName);
               await t.setTextStyleIdAsync(style.id);
               type.fixed++;
             } catch {
               // font unavailable: leave it
             }
           }
-        } else note(offScaleType, t, `${t.fontName === figma.mixed ? "mixed" : (t.fontName as FontName).family} ${String(t.fontSize)}px`);
+        } else
+          note(
+            offScaleType,
+            t,
+            `${t.fontName === figma.mixed ? "mixed" : (t.fontName as FontName).family} ${String(t.fontSize)}px`,
+          );
       }
     }
     // Spacing and radius.
@@ -145,13 +170,15 @@ export async function auditDesignSystem(input: AuditInput) {
       if (!bound && token) {
         note(radius, f, `radius ${r} → ${token.name}`);
         if (input.fix) {
-          for (const k of ["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"] as const) f.setBoundVariable(k, token);
+          for (const k of ["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"] as const)
+            f.setBoundVariable(k, token);
           radius.fixed++;
         }
       }
     }
     // Drawn layers named like a component of the file.
-    if (node.type === "FRAME" && componentNames.has(node.name.toLowerCase()) && node.parent?.type !== "PAGE") note(drawn, node, node.name);
+    if (node.type === "FRAME" && componentNames.has(node.name.toLowerCase()) && node.parent?.type !== "PAGE")
+      note(drawn, node, node.name);
   }
 
   const repeated = repeatedPatterns(nodes);
@@ -183,12 +210,20 @@ function repeatedPatterns(nodes: SceneNode[]) {
     if (n.type !== "FRAME" || !("children" in n) || n.children.length < 2 || n.width < 60 || n.height < 32) continue;
     const key = `${signature(n)}|${Math.round(n.width / 16)}x${Math.round(n.height / 16)}`;
     if (key.length > 600) continue;
-    groups.set(key, [...(groups.get(key) ?? []), n as FrameNode]);
+    const group = groups.get(key);
+    if (group) group.push(n as FrameNode);
+    else groups.set(key, [n as FrameNode]);
   }
   // Keep the outermost repeats (a card's inner rows repeat with the cards).
   const all = [...groups.values()].filter((g) => g.length >= 3);
   const ids = new Set(all.flatMap((g) => g.map((n) => n.id)));
-  const outer = all.filter((g) => !g.some((n) => { for (let p = n.parent; p; p = p.parent) if (ids.has(p.id)) return true; return false; }));
+  const outer = all.filter(
+    (g) =>
+      !g.some((n) => {
+        for (let p = n.parent; p; p = p.parent) if (ids.has(p.id)) return true;
+        return false;
+      }),
+  );
   return outer
     .sort((a, b) => b.length - a.length)
     .slice(0, 10)

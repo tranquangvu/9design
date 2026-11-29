@@ -30,7 +30,11 @@ interface Options {
 
 function makeAdapter(opts: Options): ApiAdapter {
   return async (p) => {
-    const client = new OpenAI({ apiKey: p.apiKey || "not-needed", ...(p.baseUrl ? { baseURL: p.baseUrl } : {}), maxRetries: 2 });
+    const client = new OpenAI({
+      apiKey: p.apiKey || "not-needed",
+      ...(p.baseUrl ? { baseURL: p.baseUrl } : {}),
+      maxRetries: 2,
+    });
     const messages = p.messages as ChatCompletionMessageParam[];
     // System prompt lives at the start of the thread (stable prefix for automatic prompt caching).
     if (messages.length === 0) {
@@ -39,7 +43,11 @@ function makeAdapter(opts: Options): ApiAdapter {
     const tools = p.tools.map(toTool);
     const usage = zeroUsage();
     let contextTokens = 0;
-    const done = (stopReason: string): TurnResult => ({ stopReason, usage, ...(contextTokens ? { contextTokens } : {}) });
+    const done = (stopReason: string): TurnResult => ({
+      stopReason,
+      usage,
+      ...(contextTokens ? { contextTokens } : {}),
+    });
     let extras: Partial<ChatCompletionCreateParamsStreaming> = {
       stream_options: { include_usage: true },
       ...(opts.reasoning ? { reasoning_effort: p.effort } : {}),
@@ -55,7 +63,11 @@ function makeAdapter(opts: Options): ApiAdapter {
       } catch (err) {
         if (p.signal.aborted) return done("aborted");
         // Some models/endpoints reject optional params: retry once with the bare request.
-        if (err instanceof OpenAI.BadRequestError && Object.keys(extras).length && /reasoning|stream_options|unsupported|unrecognized/i.test(err.message)) {
+        if (
+          err instanceof OpenAI.BadRequestError &&
+          Object.keys(extras).length &&
+          /reasoning|stream_options|unsupported|unrecognized/i.test(err.message)
+        ) {
           extras = {};
           step--;
           continue;
@@ -85,7 +97,10 @@ function makeAdapter(opts: Options): ApiAdapter {
         messages.push({ role: "tool", tool_call_id: call.id, content: out.ok ? out.text : `ERROR: ${out.error}` });
         if (out.ok && out.image) {
           images.push({ type: "text", text: `Screenshot from ${call.function.name} (call ${call.id}):` });
-          images.push({ type: "image_url", image_url: { url: `data:${out.image.mediaType};base64,${out.image.base64}` } });
+          images.push({
+            type: "image_url",
+            image_url: { url: `data:${out.image.mediaType};base64,${out.image.base64}` },
+          });
         }
       }
       if (images.length) messages.push({ role: "user", content: images });
@@ -103,7 +118,11 @@ interface StepResult {
   usage: { input: number; cached: number; output: number };
 }
 
-async function streamStep(client: OpenAI, body: ChatCompletionCreateParamsStreaming, p: ApiTurnParams): Promise<StepResult> {
+async function streamStep(
+  client: OpenAI,
+  body: ChatCompletionCreateParamsStreaming,
+  p: ApiTurnParams,
+): Promise<StepResult> {
   const stream = await client.chat.completions.create(body, { signal: p.signal });
   const result: StepResult = { text: "", toolCalls: [], finish: null, usage: { input: 0, cached: 0, output: 0 } };
   const calls = new Map<number, { id: string; name: string; args: string }>();
@@ -129,7 +148,11 @@ async function streamStep(client: OpenAI, body: ChatCompletionCreateParamsStream
   }
   result.toolCalls = [...calls.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([i, c]): ChatCompletionMessageFunctionToolCall => ({ id: c.id || `call_${i}`, type: "function", function: { name: c.name, arguments: c.args } }));
+    .map(([i, c]): ChatCompletionMessageFunctionToolCall => ({
+      id: c.id || `call_${i}`,
+      type: "function",
+      function: { name: c.name, arguments: c.args },
+    }));
   return result;
 }
 
@@ -139,11 +162,21 @@ export const runCompatibleTurn = makeAdapter({ reasoning: false });
 // ---------- models ----------
 
 /** Ids that are not chat models (audio, images, embeddings, moderation, legacy completions). */
-const NOT_CHAT = /(embed|whisper|tts|audio|realtime|transcribe|dall-e|image|moderation|davinci|babbage|search|computer-use|sora)/i;
+const NOT_CHAT =
+  /(embed|whisper|tts|audio|realtime|transcribe|dall-e|image|moderation|davinci|babbage|search|computer-use|sora)/i;
 
 /** List chat models (also verifies the key). */
-export async function listOpenAIModels(apiKey: string, baseUrl: string | undefined, filterChat: boolean): Promise<ModelInfo[]> {
-  const client = new OpenAI({ apiKey: apiKey || "not-needed", ...(baseUrl ? { baseURL: baseUrl } : {}), maxRetries: 1, timeout: 15_000 });
+export async function listOpenAIModels(
+  apiKey: string,
+  baseUrl: string | undefined,
+  filterChat: boolean,
+): Promise<ModelInfo[]> {
+  const client = new OpenAI({
+    apiKey: apiKey || "not-needed",
+    ...(baseUrl ? { baseURL: baseUrl } : {}),
+    maxRetries: 1,
+    timeout: 15_000,
+  });
   const windows = new Map<string, number | undefined>();
   for await (const m of client.models.list()) windows.set(m.id, reportedWindow(m));
   return [...windows.keys()]

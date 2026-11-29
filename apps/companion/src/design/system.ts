@@ -24,7 +24,7 @@ import { writePrivate } from "../config";
 import { projectDir } from "../sessions";
 import { ICON_COMPONENT_SIZE, ICON_REF, instanceResolver } from "./components";
 import { KIT_REFERENCE, KITS, kitCss } from "./kit";
-import { mobileKitCss, mobileKitReference } from "./mobileKit";
+import { mobileKitCss, mobileKitReference } from "./mobile-kit";
 
 /**
  * A project's design system: stored in design-system.json, written into the
@@ -44,8 +44,17 @@ export async function loadDesignSystem(projectId: string): Promise<DesignSystemS
     const raw = JSON.parse(await readFile(file(projectId), "utf8")) as Partial<DesignSystemState>;
     const system = parseDesignSystem(raw.system);
     if (!system) return null;
+    const icons = idMap(raw.icons);
+    const shared = idMap(raw.shared);
     const components = Array.isArray(raw.components)
-      ? raw.components.filter((c) => c && typeof c.name === "string" && typeof c.id === "string" && c.properties && typeof c.properties === "object")
+      ? raw.components.filter(
+          (c) =>
+            c &&
+            typeof c.name === "string" &&
+            typeof c.id === "string" &&
+            c.properties &&
+            typeof c.properties === "object",
+        )
       : undefined;
     return {
       system,
@@ -53,9 +62,9 @@ export async function loadDesignSystem(projectId: string): Promise<DesignSystemS
       ...(typeof raw.styleGuideId === "string" ? { styleGuideId: raw.styleGuideId } : {}),
       ...(components?.length ? { components } : {}),
       ...(typeof raw.componentsId === "string" ? { componentsId: raw.componentsId } : {}),
-      ...(idMap(raw.icons) ? { icons: idMap(raw.icons)! } : {}),
+      ...(icons ? { icons } : {}),
       ...(typeof raw.iconsId === "string" ? { iconsId: raw.iconsId } : {}),
-      ...(idMap(raw.shared) ? { shared: idMap(raw.shared)! } : {}),
+      ...(shared ? { shared } : {}),
     };
   } catch {
     return null;
@@ -65,7 +74,9 @@ export async function loadDesignSystem(projectId: string): Promise<DesignSystemS
 /** A stored name → Figma id map, or null when it is missing or malformed. */
 function idMap(raw: unknown): Record<string, string> | null {
   if (!raw || typeof raw !== "object") return null;
-  const entries = Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && e[0].length <= 120);
+  const entries = Object.entries(raw as Record<string, unknown>).filter(
+    (e): e is [string, string] => typeof e[1] === "string" && e[0].length <= 120,
+  );
   return entries.length ? Object.fromEntries(entries) : null;
 }
 
@@ -79,6 +90,8 @@ const stack = (family: string) => {
   return `"${family}", ${kind === "mono" ? "ui-monospace, monospace" : kind === "serif" ? "ui-serif, Georgia, serif" : "ui-sans-serif, system-ui, sans-serif"}`;
 };
 const headingFont = (ds: DesignSystem) => ds.headingFont ?? ds.font;
+/** A monospace body font doubles as the code font; otherwise code is in JetBrains Mono. */
+const monoFont = (ds: DesignSystem) => (fontKind(ds.font) === "mono" ? ds.font : "JetBrains Mono");
 
 export function colorsFor(ds: DesignSystem): ThemeColors {
   return resolveColors(ds)[ds.mode];
@@ -99,7 +112,7 @@ export function designCss(ds: DesignSystem): string {
   const radii = Object.entries({ sm: -4, md: -2, lg: 0, xl: 4, "2xl": 8, "3xl": 12, "4xl": 16 })
     .map(([k, d]) => `  --radius-${k}: max(0px, calc(var(--radius) + ${d}px));`)
     .join("\n");
-  const mono = fontKind(ds.font) === "mono" ? ds.font : "JetBrains Mono";
+  const mono = monoFont(ds);
   return `:root {
 ${vars}
   --radius: ${ds.radius}rem;
@@ -143,7 +156,11 @@ const HEADING_FROM = 5; // index of "2xl"
  */
 export function textStyles(ds: DesignSystem): TextStyleSpec[] {
   const out: TextStyleSpec[] = [];
-  const family = { sans: ds.font, heading: headingFont(ds), mono: fontKind(ds.font) === "mono" ? ds.font : "JetBrains Mono" };
+  const family = {
+    sans: ds.font,
+    heading: headingFont(ds),
+    mono: monoFont(ds),
+  };
   TEXT_STYLE_SIZES.forEach((size, i) => {
     const [fontSize, lineHeight] = TAILWIND_TEXT[size]!;
     const heading = i >= HEADING_FROM;
@@ -207,7 +224,11 @@ export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
   const order = ds.mode === "dark" ? (["Dark", "Light"] as const) : (["Light", "Dark"] as const);
   const value = (m: string) => (m === "Dark" ? dark : light);
   const radius = radiusScale(ds);
-  const fonts = { sans: ds.font, heading: headingFont(ds), mono: fontKind(ds.font) === "mono" ? ds.font : "JetBrains Mono" };
+  const fonts = {
+    sans: ds.font,
+    heading: headingFont(ds),
+    mono: monoFont(ds),
+  };
   return {
     collection: COLLECTION,
     modes: [...order],
@@ -220,15 +241,30 @@ export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
     numbers: [
       ...Object.entries(TAILWIND_SPACING)
         .filter(([, v]) => v > 0)
-        .map(([k, v]) => ({ name: spacingVariable(k), value: v, codeSyntax: `--spacing(${k === "px" ? "1px" : k})`, description: `p-${k} · m-${k} · gap-${k} · ${v}px` })),
-      ...Object.entries(radius).map(([k, v]) => ({ name: `rounded/${k}`, value: v, codeSyntax: `var(--radius-${k})`, description: `rounded-${k} · ${v}px` })),
+        .map(([k, v]) => ({
+          name: spacingVariable(k),
+          value: v,
+          codeSyntax: `--spacing(${k === "px" ? "1px" : k})`,
+          description: `p-${k} · m-${k} · gap-${k} · ${v}px`,
+        })),
+      ...Object.entries(radius).map(([k, v]) => ({
+        name: `rounded/${k}`,
+        value: v,
+        codeSyntax: `var(--radius-${k})`,
+        description: `rounded-${k} · ${v}px`,
+      })),
       ...Object.entries(TAILWIND_TEXT).map(([k, [size, lh]]) => ({
         name: `text/${k}`,
         value: size,
         codeSyntax: `var(--text-${k})`,
         description: `text-${k} · ${size}px, line height ${lh}px`,
       })),
-      ...Object.entries(TAILWIND_FONT_WEIGHT).map(([k, w]) => ({ name: `font-weight/${k}`, value: w, codeSyntax: `var(--font-weight-${k})`, description: `font-${k} · ${w}` })),
+      ...Object.entries(TAILWIND_FONT_WEIGHT).map(([k, w]) => ({
+        name: `font-weight/${k}`,
+        value: w,
+        codeSyntax: `var(--font-weight-${k})`,
+        description: `font-${k} · ${w}`,
+      })),
     ],
     strings: (["sans", "heading", "mono"] as const).map((k) => ({
       name: `font/${k}`,
@@ -237,7 +273,11 @@ export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
       description: `font-${k} · ${fonts[k]}`,
     })),
     textStyles: textStyles(ds),
-    effectStyles: Object.entries(TAILWIND_SHADOW).map(([k, shadows]) => ({ name: `shadow/${k}`, description: `shadow-${k}`, shadows })),
+    effectStyles: Object.entries(TAILWIND_SHADOW).map(([k, shadows]) => ({
+      name: `shadow/${k}`,
+      description: `shadow-${k}`,
+      shadows,
+    })),
     renames: {
       variables: Object.keys(radius).map((k) => ({ from: `radius/${k}`, to: `rounded/${k}` })),
       textStyles: Object.entries(LEGACY_TEXT_STYLES).map(([from, to]) => ({ from, to })),
@@ -275,7 +315,9 @@ export function htmlDesign(ds: DesignSystem, components: DesignSystemState["comp
     snapSpacing: true,
     effectStyles: true,
     // With components in the file, kit markup becomes instances and so do icons (of icon components made on demand).
-    ...(components.length ? { instance: instanceResolver(components), iconInstances: { prefix: ICON_REF, size: ICON_COMPONENT_SIZE } } : {}),
+    ...(components.length
+      ? { instance: instanceResolver(components), iconInstances: { prefix: ICON_REF, size: ICON_COMPONENT_SIZE } }
+      : {}),
   };
 }
 
@@ -285,7 +327,21 @@ export function designSystemPrompt(ds: DesignSystem, components: DesignSystemSta
   const icons = ICON_LIBRARIES.find((i) => i.id === ds.icons)!;
   const colors = colorsFor(ds);
   const r = radiusScale(ds);
-  const main = ["background", "foreground", "card", "primary", "primary-foreground", "secondary", "muted", "muted-foreground", "accent", "destructive", "border", "input", "ring"] as const;
+  const main = [
+    "background",
+    "foreground",
+    "card",
+    "primary",
+    "primary-foreground",
+    "secondary",
+    "muted",
+    "muted-foreground",
+    "accent",
+    "destructive",
+    "border",
+    "input",
+    "ring",
+  ] as const;
   const kit = KIT_REFERENCE.replace(/ICON\(([a-z-]+)\)/g, (_, name: string) => iconName(ds, name));
   return `# Design system (set up by the user for this project: follow it in every design)
 Style: ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
@@ -300,12 +356,20 @@ With render_html (the theme and kit are preloaded):
 - Colors: only semantic classes: bg-background text-foreground, bg-card text-card-foreground, bg-primary text-primary-foreground, bg-secondary text-secondary-foreground, bg-muted text-muted-foreground, bg-accent text-accent-foreground, text-destructive, border-border, border-input, ring-ring, bg-chart-1…5, bg-sidebar…; opacity modifiers are fine (bg-primary/10). No palette colors (bg-blue-500) or hex, except inside imagery. They become variable-bound fills.
 - Radius: rounded-sm/md/lg/xl/2xl/3xl/4xl follow the theme radius. Type: font-sans, font-heading (h1–h6 use it), Tailwind sizes (text-4xl font-bold maps to Heading/H1, text-sm to Body/Small).
 - Components: use the kit classes, already styled for ${style.title}:
-${kit}${ds.platforms?.length ? `
+${kit}${
+    ds.platforms?.length
+      ? `
 App screens use the native kit of their platform instead of the web controls (same theme colors):
-${mobileKitReference(ds)}` : ""}
+${mobileKitReference(ds)}`
+      : ""
+  }
 - Spacing follows the Tailwind scale only (gap-*, p-*, m-*, space-*: 1 = 4px, 2 = 8px, 3 = 12px, 4 = 16px, 6 = 24px, 8 = 32px, 12 = 48px, 16 = 64px, 24 = 96px); no arbitrary values like p-[18px]. Gaps and padding snap to the scale and bind to the file's spacing/* variables.
-${components.length ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Every component on a page must be an instance of the design system, as a designer's file would be, so editing a component changes every design that uses it. Kit markup becomes instances automatically: buttons (a label with an icon before and/or after it, or one icon with ds-btn-icon), badges, inputs, checkboxes, switches, radios, chips, tabs, nav items and menu items (label with an optional icon before it), alerts and toasts (a title and a description), tooltips, skeletons, pagination, avatars (initials), kbd, separators. Icons become instances of icon components. A <button> drawn with plain classes in the kit's colors also becomes a Button. Write controls with the kit classes, never as hand-made look-alikes.
-` : ""}- Composed blocks are components too: put data-shared="<Name>" on every card (ds-card), table, dialog, empty state, menu and composed alert, on a block that appears on several pages (header / nav, footer, sidebar) and on each copy of a repeated item (pricing tier, product card, list row, testimonial, feature): every copy becomes an instance of one component kept on the "${STYLE_GUIDE_PAGE}" page, made the first time and reused on every later page, each with its own texts and images. Keep every copy of a name the same structure (same layers, different content); a different structure needs a different name. Use the same names on every page of a product. render_html warns about kit blocks left without data-shared: fix them.
+${
+  components.length
+    ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Every component on a page must be an instance of the design system, as a designer's file would be, so editing a component changes every design that uses it. Kit markup becomes instances automatically: buttons (a label with an icon before and/or after it, or one icon with ds-btn-icon), badges, inputs, checkboxes, switches, radios, chips, tabs, nav items and menu items (label with an optional icon before it), alerts and toasts (a title and a description), tooltips, skeletons, pagination, avatars (initials), kbd, separators. Icons become instances of icon components. A <button> drawn with plain classes in the kit's colors also becomes a Button. Write controls with the kit classes, never as hand-made look-alikes.
+`
+    : ""
+}- Composed blocks are components too: put data-shared="<Name>" on every card (ds-card), table, dialog, empty state, menu and composed alert, on a block that appears on several pages (header / nav, footer, sidebar) and on each copy of a repeated item (pricing tier, product card, list row, testimonial, feature): every copy becomes an instance of one component kept on the "${STYLE_GUIDE_PAGE}" page, made the first time and reused on every later page, each with its own texts and images. Keep every copy of a name the same structure (same layers, different content); a different structure needs a different name. Use the same names on every page of a product. render_html warns about kit blocks left without data-shared: fix them.
 With render (DSL): use $tokens ($primary, $background, $muted-foreground, …), textStyle names, gap/padding on the Tailwind scale (4, 8, 12, 16, 24, 32, 48, 64…)${components.length ? `, and instance nodes of the components (ids: ${components.map((c) => `${c.name} ${c.id}`).join(", ")}; properties as listed by get_design_context)` : ""}.
 
 Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
@@ -319,25 +383,49 @@ export const NO_DESIGN_SYSTEM_PROMPT = `# Design system (none yet)
 This project has no design system yet. Before the first new design in it, call set_design_system with choices that fit the product and the request: style, brandColor (the brand's main color, or a base color and accent for a neutral product), font and headingFont, radius, mode, and platforms for app screens. It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
 
 const title = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
-const accentLabel = (ds: DesignSystem) => (ds.brandColor ? `brand color ${ds.brandColor}` : ds.accent ? `${title(ds.accent)} accent` : "neutral primary");
+const accentLabel = (ds: DesignSystem) =>
+  ds.brandColor ? `brand color ${ds.brandColor}` : ds.accent ? `${title(ds.accent)} accent` : "neutral primary";
+
+/** Lucide names the kit and style guide use, in the libraries that name them differently (by Iconify prefix). */
+const ICON_NAMES: Record<string, Record<string, string>> = {
+  ri: {
+    "chevron-down": "arrow-down-s-line",
+    check: "check-line",
+    info: "information-line",
+    "arrow-right": "arrow-right-line",
+    plus: "add-line",
+    search: "search-line",
+    star: "star-line",
+    mail: "mail-line",
+  },
+  hugeicons: {
+    "chevron-down": "arrow-down-01",
+    check: "tick-02",
+    info: "information-circle",
+    "arrow-right": "arrow-right-01",
+    plus: "add-01",
+    search: "search-01",
+    star: "star",
+    mail: "mail-01",
+  },
+  tabler: { info: "info-circle" },
+  ph: { "chevron-down": "caret-down", info: "info", mail: "envelope" },
+};
 
 /** Best-effort icon name in the chosen library for a lucide-style name. */
 export function iconName(ds: DesignSystem, name: string): string {
   const prefix = iconPrefix(ds);
-  const remix: Record<string, string> = { "chevron-down": "arrow-down-s-line", check: "check-line", info: "information-line", "arrow-right": "arrow-right-line", plus: "add-line", search: "search-line", star: "star-line", mail: "mail-line" };
-  const huge: Record<string, string> = { "chevron-down": "arrow-down-01", check: "tick-02", info: "information-circle", "arrow-right": "arrow-right-01", plus: "add-01", search: "search-01", star: "star", mail: "mail-01" };
-  const tabler: Record<string, string> = { info: "info-circle" };
-  const phosphor: Record<string, string> = { "chevron-down": "caret-down", info: "info", mail: "envelope" };
-  const map: Record<string, Record<string, string>> = { ri: remix, hugeicons: huge, tabler, ph: phosphor };
-  return `${prefix}:${map[prefix]?.[name] ?? name}`;
+  return `${prefix}:${ICON_NAMES[prefix]?.[name] ?? name}`;
 }
 
 /** HTML of the style guide page (colors, type, components), rendered with render_html. */
 export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
   const style = STYLE_PRESETS.find((s) => s.id === ds.style)!;
   const colors = colorsFor(ds);
+  const radii = radiusScale(ds);
   const icon = (n: string, cls = "size-4") => `<iconify-icon icon="${iconName(ds, n)}" class="${cls}"></iconify-icon>`;
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  const esc = (s: string) =>
+    s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
   const swatch = (t: string) => `
       <div class="flex flex-col gap-2" data-name="${t}">
         <div class="h-16 rounded-lg ring-1 ring-foreground/10" style="background:${colors[t as keyof ThemeColors]}" data-fill="$${t}"></div>
@@ -345,7 +433,18 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
       </div>`;
   const groups: [string, string[]][] = [
     ["Surfaces", ["background", "foreground", "card", "card-foreground", "popover", "muted", "muted-foreground"]],
-    ["Brand & actions", ["primary", "primary-foreground", "secondary", "secondary-foreground", "accent", "accent-foreground", "destructive"]],
+    [
+      "Brand & actions",
+      [
+        "primary",
+        "primary-foreground",
+        "secondary",
+        "secondary-foreground",
+        "accent",
+        "accent-foreground",
+        "destructive",
+      ],
+    ],
     ["Lines & charts", ["border", "input", "ring", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5"]],
   ];
   // One row per size (the style a designer reaches for first); every weight exists as a text style.
@@ -413,7 +512,7 @@ export function styleGuideHtml(ds: DesignSystem, projectName: string): string {
         (k) => `
       <div class="flex flex-col gap-2" data-name="rounded/${k}">
         <div class="size-20 bg-muted ring-1 ring-foreground/10 rounded-${k}"></div>
-        <span class="text-xs text-muted-foreground font-mono">rounded-${k} · ${radiusScale(ds)[k]}px</span>
+        <span class="text-xs text-muted-foreground font-mono">rounded-${k} · ${radii[k]}px</span>
       </div>`,
       )
       .join("")}</div>
@@ -497,24 +596,42 @@ export function snapDslSpacing(tool: "render" | "update", input: unknown): unkno
     const out = { ...p };
     if (typeof out.gap === "number") out.gap = snapSpacing(out.gap);
     if (typeof out.padding === "number") out.padding = snapSpacing(out.padding);
-    else if (Array.isArray(out.padding)) out.padding = out.padding.map((v) => (typeof v === "number" ? snapSpacing(v) : v));
+    else if (Array.isArray(out.padding))
+      out.padding = out.padding.map((v) => (typeof v === "number" ? snapSpacing(v) : v));
     return out;
   };
   if (!input || typeof input !== "object") return input;
   const i = input as Record<string, unknown>;
-  if (tool === "render" && Array.isArray(i.nodes)) return { ...i, nodes: i.nodes.map((n) => (n && typeof n === "object" ? snapProps(n as Record<string, unknown>) : n)) };
+  if (tool === "render" && Array.isArray(i.nodes))
+    return {
+      ...i,
+      nodes: i.nodes.map((n) => (n && typeof n === "object" ? snapProps(n as Record<string, unknown>) : n)),
+    };
   if (tool === "update" && Array.isArray(i.changes)) {
-    return { ...i, changes: i.changes.map((c) => (c && typeof c === "object" && (c as { set?: unknown }).set ? { ...c, set: snapProps((c as { set: Record<string, unknown> }).set) } : c)) };
+    return {
+      ...i,
+      changes: i.changes.map((c) =>
+        c && typeof c === "object" && (c as { set?: unknown }).set
+          ? { ...c, set: snapProps((c as { set: Record<string, unknown> }).set) }
+          : c,
+      ),
+    };
   }
   return input;
 }
 
 /** The project's components that still exist in the file (the user may delete them). */
-export async function liveComponents(state: DesignSystemState, callTool: (name: "nodes_exist", input: unknown) => Promise<unknown>) {
+export async function liveComponents(
+  state: DesignSystemState,
+  callTool: (name: "nodes_exist", input: unknown) => Promise<unknown>,
+) {
   if (!state.components?.length) return [];
   try {
-    const { existing } = (await callTool("nodes_exist", { ids: state.components.map((c) => c.id) })) as { existing: string[] };
-    return state.components.filter((c) => existing.includes(c.id));
+    const { existing } = (await callTool("nodes_exist", { ids: state.components.map((c) => c.id) })) as {
+      existing: string[];
+    };
+    const alive = new Set(existing);
+    return state.components.filter((c) => alive.has(c.id));
   } catch {
     return [];
   }

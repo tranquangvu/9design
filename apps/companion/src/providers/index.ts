@@ -11,7 +11,7 @@ import {
   type ProviderId,
   type ProviderInfo,
 } from "@9design/shared";
-import { claudeCode } from "../cli/claudeCode";
+import { claudeCode } from "../cli/claude-code";
 import { codex } from "../cli/codex";
 import { findBinary, type CliDriver } from "../cli/common";
 import { removeKey, resolveKey, saveConfig, storeKey, type Config } from "../config";
@@ -50,7 +50,8 @@ const WINDOW_TTL_MS = 24 * 60 * 60_000;
  * installed and signed in, and their models. Shared by all plugin connections.
  */
 export class Catalog {
-  private cli = new Map<CliProviderId, { at: number; bin?: string; status: CliStatus }>();
+  private cli = new Map<CliProviderId, CliEntry>();
+  private probing = new Map<CliProviderId, Promise<CliEntry>>();
   private models = new Map<ApiProviderId, ModelCache>();
   /** Context windows by "provider:model": what the provider reports, and what a refused request taught us. */
   private windows = new Map<string, { at: number; tokens?: number }>();
@@ -59,8 +60,11 @@ export class Catalog {
   constructor(private config: Config) {}
 
   async list(force = false): Promise<ProviderInfo[]> {
-    const api = await Promise.all(API_PROVIDERS.map((id) => this.apiInfo(id, force)));
-    const cli = await Promise.all(CLI_PROVIDERS.map((id) => this.cliInfo(id, force)));
+    // API key checks and CLI probes are independent: one wait for all of them.
+    const [api, cli] = await Promise.all([
+      Promise.all(API_PROVIDERS.map((id) => this.apiInfo(id, force))),
+      Promise.all(CLI_PROVIDERS.map((id) => this.cliInfo(id, force))),
+    ]);
     return [...api, ...cli];
   }
 
@@ -79,7 +83,8 @@ export class Catalog {
   }
 
   checkRef(ref: ModelRef) {
-    if (!ref || ![...API_PROVIDERS, ...CLI_PROVIDERS].includes(ref.provider as never)) throw new Error("Unknown provider");
+    if (!ref || ![...API_PROVIDERS, ...CLI_PROVIDERS].includes(ref.provider as never))
+      throw new Error("Unknown provider");
     if (typeof ref.model !== "string" || !MODEL_ID.test(ref.model)) throw new Error("Invalid model id");
   }
 
@@ -122,13 +127,25 @@ export class Catalog {
   }
 
   /** Binary and status of a CLI provider. */
-  async cliState(id: CliProviderId, force = false) {
+  async cliState(id: CliProviderId, force = false): Promise<CliEntry> {
     const hit = this.cli.get(id);
     if (!force && hit && Date.now() - hit.at < CLI_TTL_MS) return hit;
+
+    // Callers that arrive while a probe runs (every plugin on connect, a prompt) share it: each
+    // probe spawns the CLI's status commands.
+    const running = this.probing.get(id);
+    if (running) return running;
+
+    const probe = this.probeCli(id).finally(() => this.probing.delete(id));
+    this.probing.set(id, probe);
+    return probe;
+  }
+
+  private async probeCli(id: CliProviderId): Promise<CliEntry> {
     const driver = CLI_DRIVERS[id];
     const bin = await findBinary(driver);
     const status: CliStatus = bin ? await driver.probe(bin) : { installed: false, loggedIn: false };
-    const entry = { at: Date.now(), status, ...(bin ? { bin } : {}) };
+    const entry: CliEntry = { at: Date.now(), status, ...(bin ? { bin } : {}) };
     this.cli.set(id, entry);
     return entry;
   }
@@ -136,15 +153,18 @@ export class Catalog {
   /** Why a provider can't run, or "" if it can. */
   async problem(id: ProviderId): Promise<string> {
     if (isApiProvider(id)) {
-      if (id === "compatible" && !this.config.compatibleBaseUrl) return "Set up the OpenAI-compatible endpoint first (Project → Models).";
-      if (id !== "compatible" && !(await resolveKey(this.config, id))) return `No ${API_LABELS[id]} key saved (Project → Models).`;
+      if (id === "compatible" && !this.config.compatibleBaseUrl)
+        return "Set up the OpenAI-compatible endpoint first (Project → Models).";
+      if (id !== "compatible" && !(await resolveKey(this.config, id)))
+        return `No ${API_LABELS[id]} key saved (Project → Models).`;
       return "";
     }
     const driver = CLI_DRIVERS[id];
     let { status } = await this.cliState(id);
     if (!status.installed || !status.loggedIn) status = (await this.cliState(id, true)).status; // re-check before failing
     if (!status.installed) return `${driver.label} is not installed. ${driver.installHint}, then press Refresh.`;
-    if (!status.loggedIn) return status.error ?? `${driver.label} is not signed in. ${driver.loginHint} Then press Refresh.`;
+    if (!status.loggedIn)
+      return status.error ?? `${driver.label} is not signed in. ${driver.loginHint} Then press Refresh.`;
     return "";
   }
 
@@ -161,7 +181,10 @@ export class Catalog {
     } else if (id === "anthropic") {
       await verifyAnthropicKey(trimmed, this.config.model, process.env.ANTHROPIC_BASE_URL);
     } else {
-      const models = id === "openai" ? await listOpenAIModels(trimmed, process.env.OPENAI_BASE_URL, true) : await listGeminiModels(trimmed);
+      const models =
+        id === "openai"
+          ? await listOpenAIModels(trimmed, process.env.OPENAI_BASE_URL, true)
+          : await listGeminiModels(trimmed);
       this.models.set(id, { at: Date.now(), models });
     }
     if (id === "compatible" && !trimmed) {
@@ -185,15 +208,29 @@ export class Catalog {
     const ready = id === "compatible" ? !!this.config.compatibleBaseUrl : !!key;
     const base = { id, label: API_LABELS[id], kind: "api" as const, ready, customModels: true };
     if (id === "anthropic") {
-      return { ...base, status: ready ? "Key saved" : "No key", models: ANTHROPIC_MODELS, defaultModel: this.config.model };
+      return {
+        ...base,
+        status: ready ? "Key saved" : "No key",
+        models: ANTHROPIC_MODELS,
+        defaultModel: this.config.model,
+      };
     }
     let models: ModelInfo[] = [];
     let error: string | undefined;
     if (ready) ({ models, error } = await this.apiModels(id, key ?? "", force));
-    const status = !ready ? (id === "compatible" ? "Not set up" : "No key") : error ? `Key saved · couldn't list models` : `Key saved · ${models.length} models`;
+    const status = !ready
+      ? id === "compatible"
+        ? "Not set up"
+        : "No key"
+      : error
+        ? `Key saved · couldn't list models`
+        : `Key saved · ${models.length} models`;
     return {
       ...base,
-      status: id === "compatible" && ready ? `${this.config.compatibleBaseUrl}${error ? " · couldn't list models" : ""}` : status,
+      status:
+        id === "compatible" && ready
+          ? `${this.config.compatibleBaseUrl}${error ? " · couldn't list models" : ""}`
+          : status,
       models,
       defaultModel: models[0]?.id ?? "",
       ...(id === "compatible" && this.config.compatibleBaseUrl ? { baseUrl: this.config.compatibleBaseUrl } : {}),
@@ -207,13 +244,21 @@ export class Catalog {
       const models =
         id === "gemini"
           ? await listGeminiModels(key)
-          : await listOpenAIModels(key, id === "compatible" ? this.config.compatibleBaseUrl : process.env.OPENAI_BASE_URL, id === "openai");
+          : await listOpenAIModels(
+              key,
+              id === "compatible" ? this.config.compatibleBaseUrl : process.env.OPENAI_BASE_URL,
+              id === "openai",
+            );
       const entry: ModelCache = { at: Date.now(), models };
       this.models.set(id, entry);
       return entry;
     } catch (err) {
       // Keep the provider usable with a typed model id; retry the list in a minute.
-      const entry = { at: Date.now() - MODELS_TTL_MS + 60_000, models: hit?.models ?? [], error: err instanceof Error ? err.message : String(err) };
+      const entry = {
+        at: Date.now() - MODELS_TTL_MS + 60_000,
+        models: hit?.models ?? [],
+        error: err instanceof Error ? err.message : String(err),
+      };
       this.models.set(id, entry);
       return entry;
     }
@@ -241,6 +286,12 @@ export class Catalog {
   }
 }
 
+interface CliEntry {
+  at: number;
+  bin?: string;
+  status: CliStatus;
+}
+
 interface ModelCache {
   at: number;
   models: ModelInfo[];
@@ -256,7 +307,8 @@ export function normalizeBaseUrl(raw: string | undefined): string {
   } catch {
     throw new Error("Enter the endpoint's base URL, e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1");
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("The base URL must start with https:// or http://");
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new Error("The base URL must start with https:// or http://");
   if (url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
     throw new Error("Use https:// for remote endpoints (http:// is only allowed for localhost).");
   }

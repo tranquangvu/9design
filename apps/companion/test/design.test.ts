@@ -14,12 +14,22 @@ import {
   type DesignSystem,
 } from "@9design/shared";
 import { componentsHtml, instanceResolver } from "../src/design/components";
-import { applyPayload, designCss, designSystemPrompt, htmlDesign, iconName, loadDesignSystem, radiusScale, saveDesignSystem, styleGuideHtml } from "../src/design/system";
+import {
+  applyPayload,
+  designCss,
+  designSystemPrompt,
+  htmlDesign,
+  iconName,
+  loadDesignSystem,
+  radiusScale,
+  saveDesignSystem,
+  styleGuideHtml,
+} from "../src/design/system";
 import { browserPool, findBrowser } from "../src/html/browser";
 import { convert } from "../src/html/convert";
 import type { RawEl } from "../src/html/extract";
 import { htmlToDsl } from "../src/html";
-import { dslToHtml } from "../src/html/fromDsl";
+import { dslToHtml } from "../src/html/from-dsl";
 import { tailwindCss } from "../src/html/tailwind";
 
 const ds = (over: Partial<DesignSystem> = {}): DesignSystem => ({ ...DEFAULT_DESIGN_SYSTEM, ...over });
@@ -44,36 +54,70 @@ describe("design system: choices and tokens", () => {
     const charts = [1, 2, 3, 4, 5].map((i) => hexToOklch(navy.light[`chart-${i}` as "chart-1"])!.l);
     expect(charts).toEqual([...charts].sort((a, b) => b - a));
     // A brand color wins over an accent; overrides win over both.
-    const mixed = resolveColors(ds({ accent: "blue", brandColor: "#10B981", overrides: { light: { primary: "#000000" } } }));
+    const mixed = resolveColors(
+      ds({ accent: "blue", brandColor: "#10B981", overrides: { light: { primary: "#000000" } } }),
+    );
     expect(mixed.light.primary).toBe("#000000");
     expect(mixed.dark.primary).toBe("#10B981");
-    expect(contrastIssues(resolveColors(ds({ overrides: { light: { "primary-foreground": "#222222" } } })).light)).toEqual([
-      expect.stringMatching(/^primary-foreground on primary/),
-    ]);
+    expect(
+      contrastIssues(resolveColors(ds({ overrides: { light: { "primary-foreground": "#222222" } } })).light),
+    ).toEqual([expect.stringMatching(/^primary-foreground on primary/)]);
   });
 
   it("snaps spacing to the Tailwind scale", () => {
-    expect([0, 1, 3, 5, 13, 18, 22, 30, 45, 70, 90, 500, -9].map(snapSpacing)).toEqual([0, 1, 2, 4, 12, 16, 20, 28, 44, 64, 96, 500, -8]);
+    expect([0, 1, 3, 5, 13, 18, 22, 30, 45, 70, 90, 500, -9].map(snapSpacing)).toEqual([
+      0, 1, 2, 4, 12, 16, 20, 28, 44, 64, 96, 500, -8,
+    ]);
     const payload = applyPayload(ds());
     expect(payload.numbers.find((n) => n.name === "spacing/4")).toMatchObject({ name: "spacing/4", value: 16 });
     // Figma refuses "." in variable names: fractional steps use "_", their code syntax keeps the class.
-    expect(payload.numbers.find((n) => n.name === "spacing/0_5")).toMatchObject({ value: 2, codeSyntax: "--spacing(0.5)", description: expect.stringContaining("p-0.5") });
+    expect(payload.numbers.find((n) => n.name === "spacing/0_5")).toMatchObject({
+      value: 2,
+      codeSyntax: "--spacing(0.5)",
+      description: expect.stringContaining("p-0.5"),
+    });
     expect(payload.numbers.every((n) => !n.name.includes("."))).toBe(true);
   });
 
   it("names every token like its Tailwind class, with the CSS variable as Dev Mode code syntax", () => {
     const p = applyPayload(ds({ headingFont: "Playfair Display" }));
     const num = (name: string) => p.numbers.find((n) => n.name === name);
-    expect(num("spacing/4")).toEqual({ name: "spacing/4", value: 16, codeSyntax: "--spacing(4)", description: "p-4 · m-4 · gap-4 · 16px" });
-    expect(num("rounded/md")).toMatchObject({ value: 8, codeSyntax: "var(--radius-md)", description: "rounded-md · 8px" });
+    expect(num("spacing/4")).toEqual({
+      name: "spacing/4",
+      value: 16,
+      codeSyntax: "--spacing(4)",
+      description: "p-4 · m-4 · gap-4 · 16px",
+    });
+    expect(num("rounded/md")).toMatchObject({
+      value: 8,
+      codeSyntax: "var(--radius-md)",
+      description: "rounded-md · 8px",
+    });
     expect(num("text/sm")).toMatchObject({ value: 14, codeSyntax: "var(--text-sm)" });
     expect(num("font-weight/semibold")).toMatchObject({ value: 600, description: "font-semibold · 600" });
-    expect(p.strings.find((s) => s.name === "font/heading")).toMatchObject({ value: "Playfair Display", codeSyntax: "var(--font-heading)" });
-    expect(p.colors.find((c) => c.name === "muted-foreground")).toMatchObject({ codeSyntax: "var(--muted-foreground)", description: expect.stringContaining("text-muted-foreground") });
+    expect(p.strings.find((s) => s.name === "font/heading")).toMatchObject({
+      value: "Playfair Display",
+      codeSyntax: "var(--font-heading)",
+    });
+    expect(p.colors.find((c) => c.name === "muted-foreground")).toMatchObject({
+      codeSyntax: "var(--muted-foreground)",
+      description: expect.stringContaining("text-muted-foreground"),
+    });
     const h1 = p.textStyles.find((t) => t.name === "text-4xl/font-bold tracking-tight")!;
-    expect(h1).toMatchObject({ fontFamily: "Playfair Display", fontSize: 36, lineHeight: 40, fontWeight: 700, letterSpacing: -0.9 });
+    expect(h1).toMatchObject({
+      fontFamily: "Playfair Display",
+      fontSize: 36,
+      lineHeight: 40,
+      fontWeight: 700,
+      letterSpacing: -0.9,
+    });
     expect(h1.bind).toEqual({ fontSize: "text/4xl", fontWeight: "font-weight/bold", fontFamily: "font/heading" });
-    expect(p.textStyles.find((t) => t.name === "text-sm/font-medium")).toMatchObject({ fontFamily: "Inter", fontSize: 14, lineHeight: 20, fontWeight: 500 });
+    expect(p.textStyles.find((t) => t.name === "text-sm/font-medium")).toMatchObject({
+      fontFamily: "Inter",
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: 500,
+    });
     expect(p.effectStyles.find((e) => e.name === "shadow/md")!.shadows).toHaveLength(2);
     expect(p.renames.variables).toContainEqual({ from: "radius/md", to: "rounded/md" });
     expect(p.renames.textStyles).toContainEqual({ from: "Heading/H1", to: "text-4xl/font-bold tracking-tight" });
@@ -83,23 +127,31 @@ describe("design system: choices and tokens", () => {
     const families = FONTS.map((f) => f.family);
     expect(new Set(families).size).toBe(families.length);
     expect(FONTS.length).toBeGreaterThanOrEqual(80);
-    for (const kind of ["sans", "serif", "display", "mono"] as const) expect(FONTS.some((f) => f.kind === kind)).toBe(true);
+    for (const kind of ["sans", "serif", "display", "mono"] as const)
+      expect(FONTS.some((f) => f.kind === kind)).toBe(true);
     expect(FONTS.find((f) => f.family === "Be Vietnam Pro")).toMatchObject({ kind: "sans", vietnamese: true });
     expect(FONTS.find((f) => f.family === "Bebas Neue")).toMatchObject({ kind: "display", weights: [400, 400] });
-    expect(parseDesignSystem(ds({ font: "Be Vietnam Pro", headingFont: "Fraunces" }))).toMatchObject({ font: "Be Vietnam Pro" });
+    expect(parseDesignSystem(ds({ font: "Be Vietnam Pro", headingFont: "Fraunces" }))).toMatchObject({
+      font: "Be Vietnam Pro",
+    });
     // A display font for headings only, mono stacks for code.
     expect(designCss(ds({ headingFont: "Unbounded" }))).toContain('--font-heading: "Unbounded", ui-sans-serif');
   });
 
   it("validates untrusted settings", () => {
-    expect(parseDesignSystem(ds({ style: "maia", accent: "violet", headingFont: "Playfair Display" }))).toMatchObject({ style: "maia" });
+    expect(parseDesignSystem(ds({ style: "maia", accent: "violet", headingFont: "Playfair Display" }))).toMatchObject({
+      style: "maia",
+    });
     expect(parseDesignSystem({ ...ds(), style: "nope" })).toBeNull();
     expect(parseDesignSystem({ ...ds(), font: "Comic Sans MS" })).toBeNull();
     expect(parseDesignSystem({ ...ds(), radius: 99 })).toBeNull();
     expect(parseDesignSystem({ ...ds(), brandColor: "red" })).toBeNull();
     expect(parseDesignSystem({ ...ds(), overrides: { light: { primary: "javascript:" } } })).toBeNull();
     expect(parseDesignSystem({ ...ds(), overrides: { light: { nope: "#000000" } } })).toBeNull();
-    expect(parseDesignSystem({ ...ds(), accent: "blue", brandColor: "#10b981" })).toMatchObject({ accent: null, brandColor: "#10B981" });
+    expect(parseDesignSystem({ ...ds(), accent: "blue", brandColor: "#10b981" })).toMatchObject({
+      accent: null,
+      brandColor: "#10B981",
+    });
   });
 
   it("derives the radius scale from the base radius", () => {
@@ -129,7 +181,10 @@ describe("design system: choices and tokens", () => {
 
   it("compiles the theme and component kit for every style", async () => {
     for (const s of STYLE_PRESETS) {
-      const css = await tailwindCss(`<button class="ds-btn ds-btn-outline"></button><div class="ds-card bg-primary"></div>`, [designCss(ds({ style: s.id }))]);
+      const css = await tailwindCss(
+        `<button class="ds-btn ds-btn-outline"></button><div class="ds-card bg-primary"></div>`,
+        [designCss(ds({ style: s.id }))],
+      );
       expect(css, s.id).toContain(".ds-btn-outline");
       expect(css, s.id).toContain("--primary: #171717");
     }
@@ -141,26 +196,50 @@ describe("design system: choices and tokens", () => {
       `<nav class="ios-tabbar"><a class="ios-tab ios-tab-active">Home</a></nav><button class="ios-btn ios-btn-tinted"></button><nav class="md-navbar"><a class="md-nav-item md-nav-item-active"><span class="md-nav-indicator"></span></a></nav><span class="md-switch md-switch-on"><span class="md-switch-thumb"></span></span>`,
       [designCss(mobile)],
     );
-    for (const c of [".ios-tabbar", ".ios-tab-active", ".ios-btn-tinted", ".md-navbar", ".md-nav-item-active .md-nav-indicator", ".md-switch-on .md-switch-thumb"]) expect(css).toContain(c);
-    expect(css.slice(css.indexOf(".ios-tabbar {"), css.indexOf(".ios-tabbar {") + 700)).toContain("padding-bottom: var(--safe-bottom)");
+    for (const c of [
+      ".ios-tabbar",
+      ".ios-tab-active",
+      ".ios-btn-tinted",
+      ".md-navbar",
+      ".md-nav-item-active .md-nav-indicator",
+      ".md-switch-on .md-switch-thumb",
+    ])
+      expect(css).toContain(c);
+    expect(css.slice(css.indexOf(".ios-tabbar {"), css.indexOf(".ios-tabbar {") + 700)).toContain(
+      "padding-bottom: var(--safe-bottom)",
+    );
     const prompt = designSystemPrompt(mobile);
     expect(prompt).toContain('class="ios-navbar"');
     expect(prompt).toContain('class="md-appbar"');
     expect(designSystemPrompt(ds())).not.toContain("ios-navbar");
     const sheet = componentsHtml(mobile, "vega");
-    for (const name of ["iOS Button", "iOS Switch", "iOS List row", "M3 Button", "M3 Chip", "M3 Switch", "M3 FAB"]) expect(sheet).toContain(`data-component="${name}"`);
+    for (const name of ["iOS Button", "iOS Switch", "iOS List row", "M3 Button", "M3 Chip", "M3 Switch", "M3 FAB"])
+      expect(sheet).toContain(`data-component="${name}"`);
     expect(componentsHtml(ds(), "vega")).not.toContain("iOS Button");
     expect(parseDesignSystem({ ...mobile, platforms: ["ios", "windows"] })?.platforms).toEqual(["ios"]);
 
     const prop = (opts: string[]) => ({ type: "VARIANT", options: opts });
     const resolve = instanceResolver([
-      { name: "iOS Button", id: "1:1", properties: { Style: prop(["Filled", "Tinted", "Gray", "Plain"]), "Label#1:0": { type: "TEXT" } } },
+      {
+        name: "iOS Button",
+        id: "1:1",
+        properties: { Style: prop(["Filled", "Tinted", "Gray", "Plain"]), "Label#1:0": { type: "TEXT" } },
+      },
       { name: "M3 Chip", id: "2:1", properties: { Selected: prop(["False", "True"]), "Label#2:0": { type: "TEXT" } } },
       { name: "M3 Switch", id: "3:1", properties: { Selected: prop(["False", "True"]) } },
     ] as any);
-    expect(resolve({ classes: ["ios-btn", "ios-btn-tinted"], text: "Next" } as any)).toMatchObject({ componentId: "1:1", properties: { Style: "Tinted", "Label#1:0": "Next" } });
-    expect(resolve({ classes: ["md-chip", "md-chip-selected"], text: "Open now" } as any)).toMatchObject({ componentId: "2:1", properties: { Selected: "True", "Label#2:0": "Open now" } });
-    expect(resolve({ classes: ["md-switch"], text: "" } as any)).toMatchObject({ componentId: "3:1", properties: { Selected: "False" } });
+    expect(resolve({ classes: ["ios-btn", "ios-btn-tinted"], text: "Next" } as any)).toMatchObject({
+      componentId: "1:1",
+      properties: { Style: "Tinted", "Label#1:0": "Next" },
+    });
+    expect(resolve({ classes: ["md-chip", "md-chip-selected"], text: "Open now" } as any)).toMatchObject({
+      componentId: "2:1",
+      properties: { Selected: "True", "Label#2:0": "Open now" },
+    });
+    expect(resolve({ classes: ["md-switch"], text: "" } as any)).toMatchObject({
+      componentId: "3:1",
+      properties: { Selected: "False" },
+    });
     expect(resolve({ classes: ["ios-switch"], text: "" } as any)).toBeNull(); // no iOS Switch in the file
   });
 
@@ -183,22 +262,56 @@ describe("design system: choices and tokens", () => {
     };
     const resolve = instanceResolver([button] as any);
     // Label + trailing icon: the icon goes into the Trailing slot (resolved to a component later).
-    expect(resolve({ classes: ["ds-btn", "ds-btn-outline"], text: null, icons: { text: "Next", trailing: "lucide:arrow-right" } })).toMatchObject({
+    expect(
+      resolve({
+        classes: ["ds-btn", "ds-btn-outline"],
+        text: null,
+        icons: { text: "Next", trailing: "lucide:arrow-right" },
+      }),
+    ).toMatchObject({
       componentId: "5:1",
-      properties: { Variant: "Outline", Size: "Default", State: "Default", "Label#5:0": "Next", "Trailing#5:3": "icon:lucide:arrow-right", "Trailing icon#5:4": true },
+      properties: {
+        Variant: "Outline",
+        Size: "Default",
+        State: "Default",
+        "Label#5:0": "Next",
+        "Trailing#5:3": "icon:lucide:arrow-right",
+        "Trailing icon#5:4": true,
+      },
     });
     // Icon only.
-    expect(resolve({ classes: ["ds-btn", "ds-btn-ghost", "ds-btn-icon"], text: null, icons: { text: "", only: "lucide:x" } })).toMatchObject({
+    expect(
+      resolve({
+        classes: ["ds-btn", "ds-btn-ghost", "ds-btn-icon"],
+        text: null,
+        icons: { text: "", only: "lucide:x" },
+      }),
+    ).toMatchObject({
       componentId: "5:1",
       properties: { Variant: "Ghost", Size: "Icon", State: "Default", "Icon#5:5": "icon:lucide:x" },
     });
     // A <button> drawn with plain classes in the primary color is the Button; a custom color stays drawn.
-    expect(resolve({ classes: ["bg-primary", "px-4"], text: "Book", look: { tag: "button", fill: "$primary", height: 36 } })).toMatchObject({ properties: { Variant: "Default", Size: "Default", "Label#5:0": "Book" } });
-    expect(resolve({ classes: [], text: "Cancel", look: { tag: "button", stroke: "$border", height: 32 } })).toMatchObject({ properties: { Variant: "Outline", Size: "Sm" } });
-    expect(resolve({ classes: ["bg-[#1F4D3A]"], text: "Book", look: { tag: "button", fill: "#1F4D3A", height: 36 } })).toBeNull();
+    expect(
+      resolve({ classes: ["bg-primary", "px-4"], text: "Book", look: { tag: "button", fill: "$primary", height: 36 } }),
+    ).toMatchObject({ properties: { Variant: "Default", Size: "Default", "Label#5:0": "Book" } });
+    expect(
+      resolve({ classes: [], text: "Cancel", look: { tag: "button", stroke: "$border", height: 32 } }),
+    ).toMatchObject({ properties: { Variant: "Outline", Size: "Sm" } });
+    expect(
+      resolve({ classes: ["bg-[#1F4D3A]"], text: "Book", look: { tag: "button", fill: "#1F4D3A", height: 36 } }),
+    ).toBeNull();
     expect(resolve({ classes: [], text: "Read more", look: { tag: "a", height: 20 } })).toBeNull();
     // A Button made before icon slots existed keeps icon buttons drawn.
-    const old = instanceResolver([{ ...button, properties: { Variant: button.properties.Variant, Size: prop(["Sm", "Default", "Lg"]), "Label#5:0": { type: "TEXT" } } }] as any);
+    const old = instanceResolver([
+      {
+        ...button,
+        properties: {
+          Variant: button.properties.Variant,
+          Size: prop(["Sm", "Default", "Lg"]),
+          "Label#5:0": { type: "TEXT" },
+        },
+      },
+    ] as any);
     expect(old({ classes: ["ds-btn"], text: null, icons: { text: "New", leading: "lucide:plus" } })).toBeNull();
     expect(old({ classes: ["ds-btn"], text: "Save" })).toMatchObject({ properties: { "Label#5:0": "Save" } });
   });
@@ -206,37 +319,148 @@ describe("design system: choices and tokens", () => {
   it("maps nav and menu items, alerts, toasts and skeletons onto their components", () => {
     const prop = (opts: string[]) => ({ type: "VARIANT", options: opts });
     const resolve = instanceResolver([
-      { name: "Nav item", id: "6:1", properties: { State: prop(["Default", "Hover", "Active"]), "Label#6:0": { type: "TEXT" }, "Icon#6:2": { type: "INSTANCE_SWAP" }, "Show icon#6:3": { type: "BOOLEAN" } } },
-      { name: "Menu item", id: "7:1", properties: { State: prop(["Default", "Hover", "Disabled"]), "Label#7:0": { type: "TEXT" }, "Icon#7:2": { type: "INSTANCE_SWAP" }, "Show icon#7:3": { type: "BOOLEAN" } } },
-      { name: "Alert", id: "8:1", properties: { Variant: prop(["Default", "Destructive"]), "Title#8:0": { type: "TEXT" }, "Description#8:2": { type: "TEXT" } } },
-      { name: "Toast", id: "9:1", properties: { Variant: prop(["Default", "Success", "Destructive"]), "Title#9:0": { type: "TEXT" }, "Description#9:2": { type: "TEXT" } } },
+      {
+        name: "Nav item",
+        id: "6:1",
+        properties: {
+          State: prop(["Default", "Hover", "Active"]),
+          "Label#6:0": { type: "TEXT" },
+          "Icon#6:2": { type: "INSTANCE_SWAP" },
+          "Show icon#6:3": { type: "BOOLEAN" },
+        },
+      },
+      {
+        name: "Menu item",
+        id: "7:1",
+        properties: {
+          State: prop(["Default", "Hover", "Disabled"]),
+          "Label#7:0": { type: "TEXT" },
+          "Icon#7:2": { type: "INSTANCE_SWAP" },
+          "Show icon#7:3": { type: "BOOLEAN" },
+        },
+      },
+      {
+        name: "Alert",
+        id: "8:1",
+        properties: {
+          Variant: prop(["Default", "Destructive"]),
+          "Title#8:0": { type: "TEXT" },
+          "Description#8:2": { type: "TEXT" },
+        },
+      },
+      {
+        name: "Toast",
+        id: "9:1",
+        properties: {
+          Variant: prop(["Default", "Success", "Destructive"]),
+          "Title#9:0": { type: "TEXT" },
+          "Description#9:2": { type: "TEXT" },
+        },
+      },
       { name: "Skeleton", id: "10:1", properties: { Shape: prop(["Line", "Circle", "Block"]) } },
     ] as any);
-    expect(resolve({ classes: ["ds-nav-item", "ds-nav-item-active"], text: null, icons: { text: "Inbox", leading: "lucide:inbox" } })).toMatchObject({
+    expect(
+      resolve({
+        classes: ["ds-nav-item", "ds-nav-item-active"],
+        text: null,
+        icons: { text: "Inbox", leading: "lucide:inbox" },
+      }),
+    ).toMatchObject({
       componentId: "6:1",
       properties: { State: "Active", "Label#6:0": "Inbox", "Show icon#6:3": true, "Icon#6:2": "icon:lucide:inbox" },
     });
-    expect(resolve({ classes: ["ds-menu-item"], text: "Profile" })).toMatchObject({ componentId: "7:1", properties: { State: "Default", "Label#7:0": "Profile", "Show icon#7:3": false } });
-    expect(resolve({ classes: ["ds-alert", "ds-alert-destructive"], text: null, texts: ["Payment failed", "Update your card."] })).toMatchObject({
+    expect(resolve({ classes: ["ds-menu-item"], text: "Profile" })).toMatchObject({
+      componentId: "7:1",
+      properties: { State: "Default", "Label#7:0": "Profile", "Show icon#7:3": false },
+    });
+    expect(
+      resolve({
+        classes: ["ds-alert", "ds-alert-destructive"],
+        text: null,
+        texts: ["Payment failed", "Update your card."],
+      }),
+    ).toMatchObject({
       componentId: "8:1",
       properties: { Variant: "Destructive", "Title#8:0": "Payment failed", "Description#8:2": "Update your card." },
     });
-    expect(resolve({ classes: ["ds-toast", "ds-toast-success"], text: null, texts: ["Saved", "Your changes are live."] })).toMatchObject({ properties: { Variant: "Success" } });
+    expect(
+      resolve({ classes: ["ds-toast", "ds-toast-success"], text: null, texts: ["Saved", "Your changes are live."] }),
+    ).toMatchObject({ properties: { Variant: "Success" } });
     expect(resolve({ classes: ["ds-alert"], text: null, texts: ["Only a title"] })).toBeNull();
-    expect(resolve({ classes: ["ds-skeleton", "rounded-full", "size-10"], text: "", look: { tag: "div", height: 40 } })).toMatchObject({ componentId: "10:1", properties: { Shape: "Circle" }, fixedHeight: true });
-    expect(resolve({ classes: ["ds-skeleton", "h-4"], text: "", look: { tag: "div", height: 16 } })).toMatchObject({ properties: { Shape: "Line" } });
+    expect(
+      resolve({ classes: ["ds-skeleton", "rounded-full", "size-10"], text: "", look: { tag: "div", height: 40 } }),
+    ).toMatchObject({ componentId: "10:1", properties: { Shape: "Circle" }, fixedHeight: true });
+    expect(resolve({ classes: ["ds-skeleton", "h-4"], text: "", look: { tag: "div", height: 16 } })).toMatchObject({
+      properties: { Shape: "Line" },
+    });
   });
 
   it("makes icons instances of icon components with a design system, and reports kit blocks left drawn", () => {
-    const S = (over: Record<string, string>) => ({ display: "block", "background-color": "rgba(0, 0, 0, 0)", "background-image": "none", "box-shadow": "none", opacity: "1", ...over });
-    const icon: RawEl = { t: "el", tag: "iconify-icon", x: 10, y: 10, w: 24, h: 24, s: S({ color: "rgb(23, 23, 23)" }), a: {}, kids: [], autoW: false, autoH: false, icon: "lucide:zap" } as any;
-    const card: RawEl = { t: "el", tag: "div", x: 0, y: 0, w: 200, h: 60, s: S({ "background-color": "rgb(255, 255, 255)" }), a: { class: "ds-card" }, kids: [icon], autoW: false, autoH: false };
-    const body: RawEl = { t: "el", tag: "body", x: 0, y: 0, w: 200, h: 60, s: S({}), a: {}, kids: [card], autoW: false, autoH: false };
-    const { nodes, warnings } = convert(body, { width: 200, tokens: { foreground: "#171717", card: "#FFFFFF" }, instance: () => null, iconInstances: { prefix: "icon:", size: 16 } });
-    expect(nodes.find((n: any) => n.componentId === "icon:lucide:zap")).toMatchObject({ type: "instance", scale: 1.5, color: "$foreground" });
+    const S = (over: Record<string, string>) => ({
+      display: "block",
+      "background-color": "rgba(0, 0, 0, 0)",
+      "background-image": "none",
+      "box-shadow": "none",
+      opacity: "1",
+      ...over,
+    });
+    const icon: RawEl = {
+      t: "el",
+      tag: "iconify-icon",
+      x: 10,
+      y: 10,
+      w: 24,
+      h: 24,
+      s: S({ color: "rgb(23, 23, 23)" }),
+      a: {},
+      kids: [],
+      autoW: false,
+      autoH: false,
+      icon: "lucide:zap",
+    } as any;
+    const card: RawEl = {
+      t: "el",
+      tag: "div",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 60,
+      s: S({ "background-color": "rgb(255, 255, 255)" }),
+      a: { class: "ds-card" },
+      kids: [icon],
+      autoW: false,
+      autoH: false,
+    };
+    const body: RawEl = {
+      t: "el",
+      tag: "body",
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 60,
+      s: S({}),
+      a: {},
+      kids: [card],
+      autoW: false,
+      autoH: false,
+    };
+    const { nodes, warnings } = convert(body, {
+      width: 200,
+      tokens: { foreground: "#171717", card: "#FFFFFF" },
+      instance: () => null,
+      iconInstances: { prefix: "icon:", size: 16 },
+    });
+    expect(nodes.find((n: any) => n.componentId === "icon:lucide:zap")).toMatchObject({
+      type: "instance",
+      scale: 1.5,
+      color: "$foreground",
+    });
     expect(warnings.join(" ")).toContain("ds-card ×1");
     // Inside a shared block the card is part of that component: no warning.
-    const shared = convert({ ...body, kids: [{ ...card, a: { class: "ds-card", "data-shared": "Feature" } }] }, { width: 200, instance: () => null });
+    const shared = convert(
+      { ...body, kids: [{ ...card, a: { class: "ds-card", "data-shared": "Feature" } }] },
+      { width: 200, instance: () => null },
+    );
     expect(shared.warnings.join(" ")).not.toContain("ds-card");
     expect(shared.shared).toEqual([{ id: expect.any(String), name: "Feature" }]);
   });
@@ -246,7 +470,19 @@ describe("design system: choices and tokens", () => {
       [
         { id: "1:1", parent: null, type: "frame", layout: "horizontal", width: "hug", height: "hug" },
         { id: "1:2", parent: "1:1", type: "instance", componentId: "40:1", width: 24, height: 24 },
-        { id: "1:3", parent: "1:1", type: "instance", componentId: "5:1", properties: { Variant: "Outline", Size: "Default", "Label#5:0": "Next", "Trailing icon#5:4": true, "Trailing#5:3": "40:2" } },
+        {
+          id: "1:3",
+          parent: "1:1",
+          type: "instance",
+          componentId: "5:1",
+          properties: {
+            Variant: "Outline",
+            Size: "Default",
+            "Label#5:0": "Next",
+            "Trailing icon#5:4": true,
+            "Trailing#5:3": "40:2",
+          },
+        },
       ] as any,
       { components: [{ id: "5:1", name: "Button" }], icons: { "40:1": "lucide:zap", "40:2": "lucide:arrow-right" } },
     );
@@ -256,7 +492,9 @@ describe("design system: choices and tokens", () => {
 
   it("gives the Button sheet icon slots and icon-only variants when icon components exist", () => {
     const sheet = componentsHtml(ds(), "vega", { leading: "7:1", trailing: "7:2", only: "7:3" });
-    expect(sheet).toContain('<figma-instance component="7:1" class="size-4 shrink-0" data-name="Leading icon" data-swap="Leading" data-toggle="Leading icon" data-hidden>');
+    expect(sheet).toContain(
+      '<figma-instance component="7:1" class="size-4 shrink-0" data-name="Leading icon" data-swap="Leading" data-toggle="Leading icon" data-hidden>',
+    );
     expect(sheet).toContain('data-variant="Variant=Ghost, Size=Icon, State=Default"');
     expect(componentsHtml(ds(), "vega")).not.toContain("data-swap");
   });
@@ -264,13 +502,36 @@ describe("design system: choices and tokens", () => {
   it("stores the design system per project", async () => {
     expect(await loadDesignSystem("proj-ds-store")).toBeNull();
     await saveDesignSystem("proj-ds-store", { system: ds({ style: "nova" }), appliedAt: "2026-01-01T00:00:00.000Z" });
-    expect(await loadDesignSystem("proj-ds-store")).toEqual({ system: ds({ style: "nova" }), appliedAt: "2026-01-01T00:00:00.000Z" });
+    expect(await loadDesignSystem("proj-ds-store")).toEqual({
+      system: ds({ style: "nova" }),
+      appliedAt: "2026-01-01T00:00:00.000Z",
+    });
   });
 });
 
 describe("design system: binding converted layers to tokens", () => {
-  const S = (over: Record<string, string>) => ({ display: "block", "background-color": "rgba(0, 0, 0, 0)", "background-image": "none", "box-shadow": "none", opacity: "1", "line-height": "20px", ...over });
-  const el = (s: Record<string, string>, a: Record<string, string>, kids: RawEl["kids"] = [], y = 0): RawEl => ({ t: "el", tag: "div", x: 0, y, w: 200, h: 40, s, a, kids, autoW: false, autoH: false });
+  const S = (over: Record<string, string>) => ({
+    display: "block",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "background-image": "none",
+    "box-shadow": "none",
+    opacity: "1",
+    "line-height": "20px",
+    ...over,
+  });
+  const el = (s: Record<string, string>, a: Record<string, string>, kids: RawEl["kids"] = [], y = 0): RawEl => ({
+    t: "el",
+    tag: "div",
+    x: 0,
+    y,
+    w: 200,
+    h: 40,
+    s,
+    a,
+    kids,
+    autoW: false,
+    autoH: false,
+  });
   const text = (color: string): RawEl["kids"][number] => ({
     t: "text",
     x: 10,
@@ -282,10 +543,33 @@ describe("design system: binding converted layers to tokens", () => {
   });
 
   it("prefers the class's token, then the usual token for that use, and matches text styles", () => {
-    const tokens = { background: "#FFFFFF", card: "#FFFFFF", primary: "#171717", "primary-foreground": "#FAFAFA", foreground: "#0A0A0A", border: "#E5E5E5", input: "#E5E5E5" };
+    const tokens = {
+      background: "#FFFFFF",
+      card: "#FFFFFF",
+      primary: "#171717",
+      "primary-foreground": "#FAFAFA",
+      foreground: "#0A0A0A",
+      border: "#E5E5E5",
+      input: "#E5E5E5",
+    };
     const body = el(S({ "background-color": "rgb(255, 255, 255)" }), {}, [
-      el(S({ "background-color": "rgb(255, 255, 255)", "border-top-width": "1px", "border-top-style": "solid", "border-top-color": "rgb(229, 229, 229)" }), { class: "ds-card", "data-name": "Card" }, [], 0),
-      el(S({ "background-color": "rgb(23, 23, 23)" }), { class: "ds-btn", "data-name": "Btn" }, [text("rgb(250, 250, 250)")], 50),
+      el(
+        S({
+          "background-color": "rgb(255, 255, 255)",
+          "border-top-width": "1px",
+          "border-top-style": "solid",
+          "border-top-color": "rgb(229, 229, 229)",
+        }),
+        { class: "ds-card", "data-name": "Card" },
+        [],
+        0,
+      ),
+      el(
+        S({ "background-color": "rgb(23, 23, 23)" }),
+        { class: "ds-btn", "data-name": "Btn" },
+        [text("rgb(250, 250, 250)")],
+        50,
+      ),
     ]);
     body.h = 100;
     const { nodes } = convert(body, {
@@ -302,15 +586,30 @@ describe("design system: binding converted layers to tokens", () => {
 
   it("binds text to the token its text-* class names, even when another token has the same color", () => {
     // In light mode primary and secondary-foreground share #171717; in dark mode they differ.
-    const tokens = { background: "#FFFFFF", foreground: "#0A0A0A", primary: "#171717", "secondary-foreground": "#171717" };
-    const run = (c?: string) => ({ ...text("rgb(23, 23, 23)"), runs: [{ text: "Save", s: { color: "rgb(23, 23, 23)", "font-family": "Inter", "font-size": "14px", "font-weight": "500" }, ...(c ? { c } : {}) }] });
+    const tokens = {
+      background: "#FFFFFF",
+      foreground: "#0A0A0A",
+      primary: "#171717",
+      "secondary-foreground": "#171717",
+    };
+    const run = (c?: string) => ({
+      ...text("rgb(23, 23, 23)"),
+      runs: [
+        {
+          text: "Save",
+          s: { color: "rgb(23, 23, 23)", "font-family": "Inter", "font-size": "14px", "font-weight": "500" },
+          ...(c ? { c } : {}),
+        },
+      ],
+    });
     const body = el(S({ "background-color": "rgb(255, 255, 255)" }), {}, [
       el(S({}), { "data-name": "Named" }, [run("text-xs text-muted-foreground text-primary")], 0),
       el(S({}), { "data-name": "Guessed" }, [run()], 50),
     ]);
     body.h = 100;
     const { nodes } = convert(body, { width: 200, tokens });
-    const color = (parent: string) => (nodes.find((n) => n.type === "text" && n.parent === nodes.find((p) => p.name === parent)?.id) as any)?.color;
+    const color = (parent: string) =>
+      (nodes.find((n) => n.type === "text" && n.parent === nodes.find((p) => p.name === parent)?.id) as any)?.color;
     expect(color("Named")).toBe("$primary");
     expect(color("Guessed")).toBe("$secondary-foreground");
   });
@@ -319,7 +618,12 @@ describe("design system: binding converted layers to tokens", () => {
     const tokens = { background: "#FFFFFF", primary: "#171717", secondary: "#F5F5F5", border: "#FFFFFF1A" };
     const body = el(S({ "background-color": "rgb(255, 255, 255)" }), {}, [
       el(S({ "background-color": "rgba(23, 23, 23, 0.1)" }), { class: "bg-primary/10", "data-name": "Tint" }, [], 0),
-      el(S({ "background-color": "rgba(245, 245, 245, 0.5)" }), { class: "bg-secondary/50", "data-name": "Half" }, [], 20),
+      el(
+        S({ "background-color": "rgba(245, 245, 245, 0.5)" }),
+        { class: "bg-secondary/50", "data-name": "Half" },
+        [],
+        20,
+      ),
       // A token that itself has alpha matches exactly, without a modifier.
       el(S({ "background-color": "rgba(255, 255, 255, 0.1)" }), { "data-name": "Border" }, [], 40),
       el(S({ "background-color": "rgba(0, 0, 0, 0)" }), { "data-name": "Clear" }, [], 60),
@@ -340,15 +644,27 @@ describe.skipIf(!browser)("design system: style guide in headless Chrome", () =>
 
   it("draws a style guide bound to the theme variables and text styles", async () => {
     const system = ds({ style: "maia", accent: "violet" });
-    const { nodes, warnings } = await htmlToDsl({ html: styleGuideHtml(system, "Quill"), width: 1440, design: htmlDesign(system) });
+    const { nodes, warnings } = await htmlToDsl({
+      html: styleGuideHtml(system, "Quill"),
+      width: 1440,
+      design: htmlDesign(system),
+    });
     expect(warnings).toEqual([]);
     const fills = new Set(nodes.map((n: any) => n.fill).filter((f) => typeof f === "string" && f.startsWith("$")));
     for (const t of ["$primary", "$card", "$muted", "$chart-1", "$destructive"]) expect(fills).toContain(t);
     const styles = new Set(nodes.map((n: any) => n.textStyle).filter(Boolean));
-    for (const t of ["text-5xl/font-bold tracking-tight", "text-4xl/font-bold tracking-tight", "text-base/font-normal", "text-sm/font-medium", "font-mono/text-sm"]) {
+    for (const t of [
+      "text-5xl/font-bold tracking-tight",
+      "text-4xl/font-bold tracking-tight",
+      "text-base/font-normal",
+      "text-sm/font-medium",
+      "font-mono/text-sm",
+    ]) {
       expect(styles).toContain(t);
     }
-    expect(new Set(nodes.map((n: any) => n.effectStyle).filter(Boolean))).toEqual(new Set(["shadow/2xs", "shadow/xs", "shadow/sm", "shadow/md", "shadow/lg", "shadow/xl", "shadow/2xl"]));
+    expect(new Set(nodes.map((n: any) => n.effectStyle).filter(Boolean))).toEqual(
+      new Set(["shadow/2xs", "shadow/xs", "shadow/sm", "shadow/md", "shadow/lg", "shadow/xl", "shadow/2xl"]),
+    );
     // Maia buttons are pills: radius is half the 36px control height.
     const primary = nodes.find((n: any) => n.type === "text" && n.text === "Primary") as any;
     expect(nodes.find((n) => n.id === primary.parent)).toMatchObject({ fill: "$primary", height: 36, radius: 18 });

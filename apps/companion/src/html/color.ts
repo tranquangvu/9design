@@ -36,8 +36,10 @@ const LINEAR_P3_TO_XYZ_D65 = [
   [0, 0.04511338185890264, 1.043944368900976],
 ];
 
-const gamma = (c: number) => (Math.abs(c) <= 0.0031308 ? 12.92 * c : Math.sign(c) * (1.055 * Math.abs(c) ** (1 / 2.4) - 0.055));
-const linear = (c: number) => (Math.abs(c) <= 0.04045 ? c / 12.92 : Math.sign(c) * ((Math.abs(c) + 0.055) / 1.055) ** 2.4);
+const gamma = (c: number) =>
+  Math.abs(c) <= 0.0031308 ? 12.92 * c : Math.sign(c) * (1.055 * Math.abs(c) ** (1 / 2.4) - 0.055);
+const linear = (c: number) =>
+  Math.abs(c) <= 0.04045 ? c / 12.92 : Math.sign(c) * ((Math.abs(c) + 0.055) / 1.055) ** 2.4;
 
 function oklabToLinear([L, a, b]: Vec3): Vec3 {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
@@ -63,7 +65,11 @@ function labToLinear([L, a, b]: Vec3): Vec3 {
   return mul(XYZ_D65_TO_LINEAR_SRGB, mul(D50_TO_D65, d50));
 }
 
-const polar = (L: number, c: number, h: number): Vec3 => [L, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)];
+const polar = (L: number, c: number, h: number): Vec3 => [
+  L,
+  c * Math.cos((h * Math.PI) / 180),
+  c * Math.sin((h * Math.PI) / 180),
+];
 
 /** Number, percentage (scaled to `pct`), or "none" (0). */
 function num(token: string | undefined, pct = 1): number {
@@ -105,7 +111,11 @@ export function parseColor(input: string): Rgba | null {
     case "hsl":
     case "hsla": {
       if (parts.length === 4 && alphaPart === undefined) alpha = num(parts[3], 1);
-      rgb = hslToRgb(num(parts[0]), num(parts[1], 1) * (parts[1]?.endsWith("%") ? 1 : 0.01), num(parts[2], 1) * (parts[2]?.endsWith("%") ? 1 : 0.01));
+      rgb = hslToRgb(
+        num(parts[0]),
+        num(parts[1], 1) * (parts[1]?.endsWith("%") ? 1 : 0.01),
+        num(parts[2], 1) * (parts[2]?.endsWith("%") ? 1 : 0.01),
+      );
       break;
     }
     case "oklab":
@@ -125,7 +135,8 @@ export function parseColor(input: string): Rgba | null {
       const v: Vec3 = [num(rest[0], 1), num(rest[1], 1), num(rest[2], 1)];
       if (space === "srgb") rgb = v;
       else if (space === "srgb-linear") rgbLinear = v;
-      else if (space === "display-p3") rgbLinear = mul(XYZ_D65_TO_LINEAR_SRGB, mul(LINEAR_P3_TO_XYZ_D65, v.map(linear) as Vec3));
+      else if (space === "display-p3")
+        rgbLinear = mul(XYZ_D65_TO_LINEAR_SRGB, mul(LINEAR_P3_TO_XYZ_D65, v.map(linear) as Vec3));
       else if (space === "xyz" || space === "xyz-d65") rgbLinear = mul(XYZ_D65_TO_LINEAR_SRGB, v);
       else if (space === "xyz-d50") rgbLinear = mul(XYZ_D65_TO_LINEAR_SRGB, mul(D50_TO_D65, v));
       else return null;

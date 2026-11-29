@@ -9,18 +9,33 @@ import { z } from "zod";
  * re-scores them (verdict pass), up to a few rounds.
  */
 
-export const CRITERIA = ["hierarchy", "layout", "spacing", "typography", "color", "imagery", "consistency", "content"] as const;
+export const CRITERIA = [
+  "hierarchy",
+  "layout",
+  "spacing",
+  "typography",
+  "color",
+  "imagery",
+  "consistency",
+  "content",
+] as const;
 const Score = z.number().int().min(0).max(4).nullable();
 
 export const SubmitReviewInput = z.object({
-  scores: z.object(Object.fromEntries(CRITERIA.map((c) => [c, Score])) as Record<(typeof CRITERIA)[number], typeof Score>).describe("0-4 per criterion, null when it cannot apply"),
+  scores: z
+    .object(Object.fromEntries(CRITERIA.map((c) => [c, Score])) as Record<(typeof CRITERIA)[number], typeof Score>)
+    .describe("0-4 per criterion, null when it cannot apply"),
   specificity: z.string().max(400).describe("Authored for this product, or generic? One or two sentences"),
   issues: z
     .array(
       z.object({
         severity: z.enum(["P0", "P1", "P2", "P3"]),
         criterion: z.enum(CRITERIA).optional(),
-        nodeId: z.string().max(40).optional().describe("Figma id of the layer (from check_design or the sections list)"),
+        nodeId: z
+          .string()
+          .max(40)
+          .optional()
+          .describe("Figma id of the layer (from check_design or the sections list)"),
         problem: z.string().min(1).max(300).describe("What is wrong, with the evidence (measured or seen)"),
         fix: z.string().min(1).max(400).describe("A concrete change the designer can make on the canvas"),
       }),
@@ -46,7 +61,16 @@ export interface ReviewTarget {
 }
 
 export function newReview(targets: ReviewTarget[], maxRounds: number): Review {
-  return { id: randomUUID(), nodeIds: targets.map((t) => t.id), names: targets.map((t) => t.name), status: "reviewing", round: 1, maxRounds, issues: [], history: [] };
+  return {
+    id: randomUUID(),
+    nodeIds: targets.map((t) => t.id),
+    names: targets.map((t) => t.name),
+    status: "reviewing",
+    round: 1,
+    maxRounds,
+    issues: [],
+    history: [],
+  };
 }
 
 const BLOCKING = new Set(["P0", "P1", "P2"]);
@@ -63,7 +87,16 @@ export function applySubmission(review: Review, s: SubmitReviewInput): void {
   }
   const next = review.issues.length;
   s.issues.slice(0, review.round > 1 ? 3 : 12).forEach((i, k) =>
-    review.issues.push({ n: next + k + 1, severity: i.severity, ...(i.criterion ? { criterion: i.criterion } : {}), ...(i.nodeId ? { nodeId: i.nodeId } : {}), problem: i.problem, fix: i.fix, status: "open", round: review.round }),
+    review.issues.push({
+      n: next + k + 1,
+      severity: i.severity,
+      ...(i.criterion ? { criterion: i.criterion } : {}),
+      ...(i.nodeId ? { nodeId: i.nodeId } : {}),
+      problem: i.problem,
+      fix: i.fix,
+      status: "open",
+      round: review.round,
+    }),
   );
   const values = Object.values(s.scores).filter((v): v is number => typeof v === "number");
   review.score = values.reduce((a, b) => a + b, 0);
@@ -74,7 +107,12 @@ export function applySubmission(review: Review, s: SubmitReviewInput): void {
   review.keep = s.keep;
   const blocking = review.issues.filter((i) => isOpen(i) && BLOCKING.has(i.severity)).length;
   review.disposition = s.disposition === "rebuild" ? "rebuild" : blocking ? "fix" : "ship";
-  review.history.push({ round: review.round, score: review.score, maxScore: review.maxScore, open: review.issues.filter(isOpen).length });
+  review.history.push({
+    round: review.round,
+    score: review.score,
+    maxScore: review.maxScore,
+    open: review.issues.filter(isOpen).length,
+  });
 }
 
 export function openIssues(review: Review): ReviewIssue[] {
@@ -85,7 +123,13 @@ const issueLine = (i: ReviewIssue, n: number) =>
   `${n}. [${i.severity}${i.criterion ? ` · ${i.criterion}` : ""}] ${i.problem}${i.nodeId ? ` (layer ${i.nodeId})` : ""} → ${i.fix}`;
 
 /** The reviewer's prompt: what to review, the rubric, and in later rounds the issues to give verdicts on. */
-export function reviewPrompt(review: Review, targets: ReviewTarget[], request: string, rubric: string, opts: { placeholderPhotos?: boolean } = {}): string {
+export function reviewPrompt(
+  review: Review,
+  targets: ReviewTarget[],
+  request: string,
+  rubric: string,
+  opts: { placeholderPhotos?: boolean } = {},
+): string {
   const what = targets.map((t) => `- "${t.name}" (id ${t.id}, ${t.width}×${t.height}px)`).join("\n");
   const previous = openIssues(review);
   const verdict = review.round > 1 && previous.length;
@@ -95,11 +139,15 @@ ${what}
 The user asked for: "${request.slice(0, 600)}"
 Check that the design covers what they asked for.
 ${opts.placeholderPhotos ? "\nThe photos are random placeholders (no photo service is set up), so their subjects cannot match the content. Judge photo slots by size, crop, placement and contrast with text, not by what they show, and do not file issues about a photo's subject.\n" : ""}
-${verdict ? `This is a verdict pass (round ${review.round}). The designer changed the canvas to fix these issues from the last round:
+${
+  verdict
+    ? `This is a verdict pass (round ${review.round}). The designer changed the canvas to fix these issues from the last round:
 ${previous.map((i, k) => issueLine(i, k + 1)).join("\n")}
 Give a verdict for each by its number in \`verdicts\`, judged only by fresh screenshots and check_design. Report only regressions the fixes introduced as new issues (at most 3).
 
-` : ""}You can look (screenshot, check_design, get_design_context) but not edit. Follow the rubric below, then call submit_review exactly once and stop.
+`
+    : ""
+}You can look (screenshot, check_design, get_design_context) but not edit. Follow the rubric below, then call submit_review exactly once and stop.
 
 <skill name="design-review">
 ${rubric}
@@ -118,8 +166,12 @@ const WEAK_TOTAL = 0.6;
  */
 export function structuralWeakness(review: Review): number[] | null {
   const open = openIssues(review);
-  const numbers = open.flatMap((i, k) => (i.criterion && STRUCTURAL.has(i.criterion) && (i.severity === "P0" || i.severity === "P1") ? [k + 1] : []));
-  const lowScore = [...STRUCTURAL].some((c) => typeof review.scores?.[c] === "number" && (review.scores[c] as number) <= WEAK_SCORE);
+  const numbers = open.flatMap((i, k) =>
+    i.criterion && STRUCTURAL.has(i.criterion) && (i.severity === "P0" || i.severity === "P1") ? [k + 1] : [],
+  );
+  const lowScore = [...STRUCTURAL].some(
+    (c) => typeof review.scores?.[c] === "number" && (review.scores[c] as number) <= WEAK_SCORE,
+  );
   const lowTotal = !!review.maxScore && (review.score ?? 0) / review.maxScore < WEAK_TOTAL;
   return review.disposition === "rebuild" || numbers.length || lowScore || lowTotal ? numbers : null;
 }

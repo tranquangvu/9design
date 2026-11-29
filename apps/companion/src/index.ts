@@ -35,16 +35,23 @@ switch (command) {
     await migrateApiKey(config);
     const server = startServer(config);
     server.on("listening", () => {
-      log(`companion listening on ws://localhost:${config.port} (plugin) and http://localhost:${config.port}/mcp (Claude Code)`);
+      log(
+        `companion listening on ws://localhost:${config.port} (plugin) and http://localhost:${config.port}/mcp (Claude Code)`,
+      );
       log(`data dir: ${HOME}`);
       void new Catalog(config).list().then((providers) => {
         for (const p of providers) log(`${p.label}: ${p.status}`);
       });
-      void findBrowser().then((b) => log(b ? `HTML renderer: ${b.path}` : "HTML renderer: no Chrome/Edge/Brave found (run `9design browser install`)"));
+      void findBrowser().then((b) =>
+        log(
+          b ? `HTML renderer: ${b.path}` : "HTML renderer: no Chrome/Edge/Brave found (run `9design browser install`)",
+        ),
+      );
       console.log(`\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`);
       void import("./doctor").then(async ({ latestVersion, newer }) => {
         const latest = await latestVersion();
-        if (latest && newer(latest, VERSION)) log(`9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
+        if (latest && newer(latest, VERSION))
+          log(`9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
       });
     });
     server.on("error", (err: NodeJS.ErrnoException) => {
@@ -79,7 +86,11 @@ switch (command) {
       await catalog.setDefault({ provider: args[0] as never, model: args[1] ?? "default" });
     }
     const def = catalog.defaultModel(await catalog.list());
-    console.log(def ? `default model: ${def.provider} ${def.model}` : "no model set up yet (add a key in the plugin, or sign in to Claude Code / Codex)");
+    console.log(
+      def
+        ? `default model: ${def.provider} ${def.model}`
+        : "no model set up yet (add a key in the plugin, or sign in to Claude Code / Codex)",
+    );
     break;
   }
   case "claude-code":
@@ -95,7 +106,9 @@ switch (command) {
       console.log(`\ninstalled: ${path}`);
     } else {
       const b = await findBrowser();
-      console.log(b ? `render_html uses: ${b.path}` : "No Chrome, Chromium, Edge or Brave found. Run `9design browser install`.");
+      console.log(
+        b ? `render_html uses: ${b.path}` : "No Chrome, Chromium, Edge or Brave found. Run `9design browser install`.",
+      );
     }
     break;
   }
@@ -113,7 +126,8 @@ switch (command) {
     };
     const m = flag("model");
     const slash = m?.indexOf("/") ?? -1;
-    const model = m && slash > 0 ? { provider: m.slice(0, slash), model: m.slice(slash + 1) } : config.defaultModel ?? null;
+    const model =
+      m && slash > 0 ? { provider: m.slice(0, slash), model: m.slice(slash + 1) } : (config.defaultModel ?? null);
     const { runEval } = await import("./eval");
     await runEval(config, {
       model: model as never,
@@ -122,6 +136,7 @@ switch (command) {
       ...(flag("out") ? { out: flag("out")! } : {}),
     });
     process.exit(0);
+    break; // process.exit does not return; the linter cannot know
   }
   case "doctor": {
     const { doctor } = await import("./doctor");
@@ -129,6 +144,7 @@ switch (command) {
     console.log(`9design doctor\n\n${r.text}\n`);
     await browserPool.close();
     process.exit(r.checks.some((c) => c.ok === false) ? 1 : 0);
+    break; // process.exit does not return; the linter cannot know
   }
   case "service":
     await service(args[0], args.includes("--dry-run"));

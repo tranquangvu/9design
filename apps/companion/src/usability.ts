@@ -9,10 +9,14 @@ import { z } from "zod";
  */
 
 export const PERSONAS = {
-  "first-timer": "Jordan, a first-time user: never used a product like this, reads labels literally, hesitates at unfamiliar icons and jargon, looks for guidance, gives up when the next step is unclear.",
-  "power-user": "Alex, an impatient expert: knows similar products, skips text, wants the shortest path, notices extra steps, missing shortcuts and slow confirmations.",
-  accessibility: "Sam, who uses a screen reader and keyboard and has low vision: relies on visible labels, contrast, text size, logical order and focus states; cannot use hover-only or color-only cues.",
-  "mobile-on-the-go": "Casey, on a phone with one thumb and frequent interruptions: needs primary actions in reach at the bottom, large tap targets, little typing, and the state kept when coming back.",
+  "first-timer":
+    "Jordan, a first-time user: never used a product like this, reads labels literally, hesitates at unfamiliar icons and jargon, looks for guidance, gives up when the next step is unclear.",
+  "power-user":
+    "Alex, an impatient expert: knows similar products, skips text, wants the shortest path, notices extra steps, missing shortcuts and slow confirmations.",
+  accessibility:
+    "Sam, who uses a screen reader and keyboard and has low vision: relies on visible labels, contrast, text size, logical order and focus states; cannot use hover-only or color-only cues.",
+  "mobile-on-the-go":
+    "Casey, on a phone with one thumb and frequent interruptions: needs primary actions in reach at the bottom, large tap targets, little typing, and the state kept when coming back.",
 } as const;
 export type PersonaId = keyof typeof PERSONAS;
 

@@ -10,6 +10,8 @@ import { HEX_COLOR } from "./constants";
  *  - edits can reference individual nodes by id.
  */
 
+// ---------- values: colors, sizes, paints, strokes, shadows ----------
+
 export const Color = z
   .string()
   .refine((v) => HEX_COLOR.test(v) || (v.startsWith("$") && v.length > 1), {
@@ -34,7 +36,9 @@ export const Gradient = z.object({
   angle: z
     .number()
     .optional()
-    .describe("Linear only: CSS degrees (0 = to top, 90 = to right, 180 = to bottom, 135 = to bottom right). Default 180"),
+    .describe(
+      "Linear only: CSS degrees (0 = to top, 90 = to right, 180 = to bottom, 135 = to bottom right). Default 180",
+    ),
   stops: z
     .array(z.object({ color: HexColor, position: z.number().min(0).max(1).describe("0..1") }))
     .min(2)
@@ -44,16 +48,21 @@ export type Gradient = z.infer<typeof Gradient>;
 
 export const ImageFill = z.object({
   type: z.literal("image"),
-  url: z.string().url().describe("https URL of a PNG/JPEG/GIF, or figma://node/<id> to show an existing layer as an image"),
+  url: z
+    .string()
+    .url()
+    .describe("https URL of a PNG/JPEG/GIF, or figma://node/<id> to show an existing layer as an image"),
   fit: z.enum(["fill", "fit", "crop"]).optional().describe("Default fill (cover)"),
 });
 export type ImageFill = z.infer<typeof ImageFill>;
 
 export const Fill = z.union([Color, Gradient, ImageFill]);
 export type Fill = z.infer<typeof Fill>;
+
 const Fills = z
   .union([Fill, z.array(Fill).min(1).max(8)])
   .describe("A color, gradient or image, or a list of them painted bottom to top");
+
 /** Text can be a color or a gradient (no images). */
 export const TextFill = z.union([Color, Gradient]);
 export type TextFill = z.infer<typeof TextFill>;
@@ -70,6 +79,7 @@ const Stroke = z.object({
   align: z.enum(["inside", "center", "outside"]).optional().describe("Default inside"),
   dash: z.array(z.number().positive()).min(1).max(4).optional().describe("Dash pattern in pixels, e.g. [4, 4]"),
 });
+
 export const Shadow = z.object({
   color: Color,
   x: z.number(),
@@ -79,6 +89,7 @@ export const Shadow = z.object({
   inset: z.boolean().optional().describe("Inner shadow"),
 });
 export type Shadow = z.infer<typeof Shadow>;
+
 const Shadows = z.union([Shadow, z.array(Shadow).min(1).max(8)]).describe("One shadow or a list (top first, like CSS)");
 
 const TextDecoration = z.enum(["none", "underline", "strikethrough"]);
@@ -97,17 +108,24 @@ const base = {
   position: z
     .enum(["auto", "absolute"])
     .optional()
-    .describe("'absolute' takes a child out of its auto-layout parent's flow (badges, overlays); place it with x/y relative to the parent"),
+    .describe(
+      "'absolute' takes a child out of its auto-layout parent's flow (badges, overlays); place it with x/y relative to the parent",
+    ),
   fixed: z
     .boolean()
     .optional()
-    .describe("Prototype: stays in place while its parent frame scrolls (tab bars, floating buttons, system bars). Absolute children of a scrolling frame"),
+    .describe(
+      "Prototype: stays in place while its parent frame scrolls (tab bars, floating buttons, system bars). Absolute children of a scrolling frame",
+    ),
   link: z
     .string()
     .max(64)
     .optional()
     .describe("Prototype link: id of the flow page this element navigates to when clicked"),
-  visible: z.boolean().optional().describe("false hides the layer (it stays in the tree; in auto layout it takes no space)"),
+  visible: z
+    .boolean()
+    .optional()
+    .describe("false hides the layer (it stays in the tree; in auto layout it takes no space)"),
   toggle: z
     .string()
     .min(1)
@@ -132,7 +150,11 @@ const frameProps = {
   stroke: Stroke.optional(),
   shadow: Shadows.optional(),
   blur: z.number().min(0).optional().describe("Layer blur radius"),
-  backdropBlur: z.number().min(0).optional().describe("Background blur radius (frosted glass; needs a translucent fill)"),
+  backdropBlur: z
+    .number()
+    .min(0)
+    .optional()
+    .describe("Background blur radius (frosted glass; needs a translucent fill)"),
   clip: z.boolean().optional(),
   scroll: z
     .enum(["none", "vertical", "horizontal", "both"])
@@ -149,13 +171,22 @@ const frameProps = {
     .min(1)
     .max(80)
     .optional()
-    .describe("Turn this frame into a main component with this name. Frames sharing a name in one render become variants of a component set"),
-  variant: z.string().max(200).optional().describe("Variant properties of the component, e.g. 'Variant=Outline, Size=Sm'"),
+    .describe(
+      "Turn this frame into a main component with this name. Frames sharing a name in one render become variants of a component set",
+    ),
+  variant: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("Variant properties of the component, e.g. 'Variant=Outline, Size=Sm'"),
 };
 
 const textProps = {
   text: z.string(),
-  textStyle: z.string().optional().describe("Name of a local text style from get_design_context; overrides font fields"),
+  textStyle: z
+    .string()
+    .optional()
+    .describe("Name of a local text style from get_design_context; overrides font fields"),
   fontSize: z.number().positive().optional(),
   fontWeight: z.number().int().min(100).max(900).optional().describe("100-900"),
   fontFamily: z.string().optional().describe("Default Inter"),
@@ -183,9 +214,16 @@ const textProps = {
     )
     .max(200)
     .optional()
-    .describe("Rich text: style overrides for character ranges [start, end) of text, e.g. a bold word or a colored link"),
+    .describe(
+      "Rich text: style overrides for character ranges [start, end) of text, e.g. a bold word or a colored link",
+    ),
   width: Size.optional().describe("'fill' for paragraphs that should wrap, 'hug' for single-line labels"),
-  property: z.string().min(1).max(40).optional().describe("Inside a component: expose this text as a text property with this name (e.g. 'Label')"),
+  property: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe("Inside a component: expose this text as a text property with this name (e.g. 'Label')"),
 };
 
 // ---------- node types ----------
@@ -219,7 +257,9 @@ export const IconNode = z.object({
   icon: z
     .string()
     .regex(/^[a-z0-9-]+:[a-z0-9-]+$/)
-    .describe("Iconify id '<set>:<name>', e.g. 'lucide:check', 'lucide:arrow-right', 'mdi:github'. Prefer the lucide set"),
+    .describe(
+      "Iconify id '<set>:<name>', e.g. 'lucide:check', 'lucide:arrow-right', 'mdi:github'. Prefer the lucide set",
+    ),
   size: z.number().positive().optional().describe("Default 24"),
   color: Color.optional(),
 });
@@ -246,7 +286,9 @@ export const InstanceNode = z.object({
   properties: z
     .record(z.string(), z.union([z.string(), z.boolean()]))
     .optional()
-    .describe("Component property values keyed exactly as listed by get_design_context (variants, text, booleans, instance swaps as a component id)"),
+    .describe(
+      "Component property values keyed exactly as listed by get_design_context (variants, text, booleans, instance swaps as a component id)",
+    ),
   width: Size.optional(),
   height: Size.optional(),
   swap: z
@@ -254,9 +296,16 @@ export const InstanceNode = z.object({
     .min(1)
     .max(40)
     .optional()
-    .describe("Inside a component: an instance-swap property with this name lets each instance put another component here (icons)"),
+    .describe(
+      "Inside a component: an instance-swap property with this name lets each instance put another component here (icons)",
+    ),
   color: Color.optional().describe("Recolor the vectors of this instance (icon instances); a token keeps it themeable"),
-  scale: z.number().positive().max(16).optional().describe("Scale the instance and its contents like the scale tool (an icon component at another size)"),
+  scale: z
+    .number()
+    .positive()
+    .max(16)
+    .optional()
+    .describe("Scale the instance and its contents like the scale tool (an icon component at another size)"),
 });
 
 export const DslNode = z.discriminatedUnion("type", [
@@ -270,7 +319,7 @@ export const DslNode = z.discriminatedUnion("type", [
 ]);
 export type DslNode = z.infer<typeof DslNode>;
 
-/** Component creation only happens in render. */
+/** Component creation only happens in render, so the update tool gets the frame properties without it. */
 const { component: _component, variant: _variant, ...frameUpdateProps } = frameProps;
 
 /** Properties that can be changed on an existing node with the update tool. */
@@ -310,13 +359,20 @@ export const RenderInput = z.object({
     .string()
     .optional()
     .describe("Figma node id to replace in place (from get_selection). Omit to create a new design"),
-  page: z.string().min(1).max(100).optional().describe("Page to draw on (created if missing). Default: the current page"),
+  page: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Page to draw on (created if missing). Default: the current page"),
   section: z
     .string()
     .min(1)
     .max(100)
     .optional()
-    .describe("Section to place the new design in (created if missing), next to the designs already in it. Ignored with replaceId"),
+    .describe(
+      "Section to place the new design in (created if missing), next to the designs already in it. Ignored with replaceId",
+    ),
   mode: z
     .string()
     .min(1)
@@ -326,7 +382,9 @@ export const RenderInput = z.object({
   beside: z
     .object({ id: z.string(), side: z.enum(["right", "below"]).default("right") })
     .optional()
-    .describe("Place the new design next to this node (its variants, states and other viewports sit together). Ignored with replaceId"),
+    .describe(
+      "Place the new design next to this node (its variants, states and other viewports sit together). Ignored with replaceId",
+    ),
 });
 export type RenderInput = z.infer<typeof RenderInput>;
 
@@ -340,13 +398,19 @@ export const UpdateInput = z.object({
 export type UpdateInput = z.infer<typeof UpdateInput>;
 
 export const GetSelectionInput = z.object({
-  ids: z.array(z.string()).max(10).optional().describe("Read these layers (Figma ids) instead of the current selection"),
+  ids: z
+    .array(z.string())
+    .max(10)
+    .optional()
+    .describe("Read these layers (Figma ids) instead of the current selection"),
 });
 export type GetSelectionInput = z.infer<typeof GetSelectionInput>;
+
 export const ScreenshotInput = z.object({
   nodeId: z.string().optional().describe("Figma node id; default = last rendered root or current selection"),
 });
 export type ScreenshotInput = z.infer<typeof ScreenshotInput>;
+
 export const GetDesignContextInput = z.object({
   includeComponents: z
     .boolean()
@@ -354,60 +418,153 @@ export const GetDesignContextInput = z.object({
     .describe("Also list components from every page (slower on big files). Default true"),
 });
 export type GetDesignContextInput = z.infer<typeof GetDesignContextInput>;
+
 export const GetPageOverviewInput = z.object({});
+
 const Easing = z
   .union([
-    z.enum(["ease-out", "ease-in", "ease-in-out", "linear", "ease-out-back", "ease-in-back", "ease-in-out-back", "gentle", "quick", "bouncy", "slow"]),
+    z.enum([
+      "ease-out",
+      "ease-in",
+      "ease-in-out",
+      "linear",
+      "ease-out-back",
+      "ease-in-back",
+      "ease-in-out-back",
+      "gentle",
+      "quick",
+      "bouncy",
+      "slow",
+    ]),
     z.array(z.number()).length(4).describe("Cubic bezier [x1, y1, x2, y2]"),
   ])
-  .describe("Easing: ease-out for things entering, ease-in for leaving, springs (gentle, quick, bouncy, slow) for playful UI");
+  .describe(
+    "Easing: ease-out for things entering, ease-in for leaving, springs (gentle, quick, bouncy, slow) for playful UI",
+  );
 
 export const PrototypeInput = z.object({
   interactions: z
     .array(
       z.object({
-        nodeId: z.string().describe("Figma id of the element that reacts (a button, a card, a whole frame for after-delay)"),
-        trigger: z.enum(["click", "hover", "press", "drag", "after-delay", "mouse-enter", "mouse-leave", "mouse-down", "mouse-up", "key"]),
-        delayMs: z.number().min(0).max(60_000).optional().describe("after-delay: wait before the action (default 800); mouse-*: delay"),
-        key: z.string().max(20).optional().describe("trigger key: a key name like 'ArrowRight', 'Enter', 'Escape' or a single character"),
+        nodeId: z
+          .string()
+          .describe("Figma id of the element that reacts (a button, a card, a whole frame for after-delay)"),
+        trigger: z.enum([
+          "click",
+          "hover",
+          "press",
+          "drag",
+          "after-delay",
+          "mouse-enter",
+          "mouse-leave",
+          "mouse-down",
+          "mouse-up",
+          "key",
+        ]),
+        delayMs: z
+          .number()
+          .min(0)
+          .max(60_000)
+          .optional()
+          .describe("after-delay: wait before the action (default 800); mouse-*: delay"),
+        key: z
+          .string()
+          .max(20)
+          .optional()
+          .describe("trigger key: a key name like 'ArrowRight', 'Enter', 'Escape' or a single character"),
         action: z.enum(["navigate", "overlay", "swap", "scroll-to", "change-to", "back", "close", "url"]),
         targetId: z
           .string()
           .optional()
-          .describe("Figma id: the frame to go to (navigate, overlay, swap), the node to scroll to, or the variant to change to (change-to, on a variant of a component set)"),
+          .describe(
+            "Figma id: the frame to go to (navigate, overlay, swap), the node to scroll to, or the variant to change to (change-to, on a variant of a component set)",
+          ),
         url: z.string().max(500).optional(),
         animation: z
           .object({
-            type: z.enum(["smart-animate", "dissolve", "instant", "move-in", "move-out", "push", "slide-in", "slide-out", "scroll-animate"]).default("smart-animate"),
-            direction: z.enum(["left", "right", "up", "down"]).optional().describe("move/push/slide: the direction the content travels"),
+            type: z
+              .enum([
+                "smart-animate",
+                "dissolve",
+                "instant",
+                "move-in",
+                "move-out",
+                "push",
+                "slide-in",
+                "slide-out",
+                "scroll-animate",
+              ])
+              .default("smart-animate"),
+            direction: z
+              .enum(["left", "right", "up", "down"])
+              .optional()
+              .describe("move/push/slide: the direction the content travels"),
             durationMs: z.number().min(0).max(10_000).default(300),
             easing: Easing.default("ease-out"),
           })
           .optional()
-          .describe("Default: smart animate, 300ms, ease-out. Smart animate morphs layers with the same name between the two frames"),
+          .describe(
+            "Default: smart animate, 300ms, ease-out. Smart animate morphs layers with the same name between the two frames",
+          ),
       }),
     )
     .max(100)
     .default([]),
   replace: z.boolean().default(true).describe("Replace each node's existing interactions (default) or add to them"),
-  startFrames: z.array(z.object({ frameId: z.string(), name: z.string().min(1).max(100) })).max(10).optional().describe("Flow starting points for Present"),
+  startFrames: z
+    .array(z.object({ frameId: z.string(), name: z.string().min(1).max(100) }))
+    .max(10)
+    .optional()
+    .describe("Flow starting points for Present"),
   scroll: z
-    .array(z.object({ frameId: z.string(), overflow: z.enum(["none", "vertical", "horizontal", "both"]), fixedChildren: z.number().int().min(0).max(50).optional() }))
+    .array(
+      z.object({
+        frameId: z.string(),
+        overflow: z.enum(["none", "vertical", "horizontal", "both"]),
+        fixedChildren: z.number().int().min(0).max(50).optional(),
+      }),
+    )
     .max(50)
     .optional()
-    .describe("Scrolling inside frames (carousels: horizontal) and how many of the frame's first children stay fixed (headers, tab bars)"),
+    .describe(
+      "Scrolling inside frames (carousels: horizontal) and how many of the frame's first children stay fixed (headers, tab bars)",
+    ),
 });
 export type PrototypeInput = z.infer<typeof PrototypeInput>;
 
 const MotionValue = z.union([z.number(), HexColor]);
+
 export const MotionInput = z.object({
   tracks: z
     .array(
       z.object({
         nodeId: z.string().describe("Figma id of a layer inside a top-level frame (the frame's timeline)"),
-        property: z.enum(["opacity", "x", "y", "scale", "scale-x", "scale-y", "rotation", "width", "height", "radius", "fill", "gap"]).describe("x / y move the layer relative to its place (px); scale 1 = 100%; rotation in degrees; fill is a hex color"),
+        property: z
+          .enum([
+            "opacity",
+            "x",
+            "y",
+            "scale",
+            "scale-x",
+            "scale-y",
+            "rotation",
+            "width",
+            "height",
+            "radius",
+            "fill",
+            "gap",
+          ])
+          .describe(
+            "x / y move the layer relative to its place (px); scale 1 = 100%; rotation in degrees; fill is a hex color",
+          ),
         keyframes: z
-          .array(z.object({ at: z.number().min(0).max(120).describe("Seconds on the timeline"), value: MotionValue, easing: Easing.optional().describe("Easing into this keyframe") }))
+          .array(
+            z.object({
+              at: z.number().min(0).max(120).describe("Seconds on the timeline"),
+              value: MotionValue,
+              easing: Easing.optional().describe("Easing into this keyframe"),
+            }),
+          )
           .min(1)
           .max(30),
       }),
@@ -418,7 +575,11 @@ export const MotionInput = z.object({
     .array(
       z.object({
         nodeId: z.string(),
-        style: z.string().min(1).max(80).describe("Name of a Figma animation style (listed by get_design_context as animationStyles)"),
+        style: z
+          .string()
+          .min(1)
+          .max(80)
+          .describe("Name of a Figma animation style (listed by get_design_context as animationStyles)"),
         durationSec: z.number().min(0).max(60).optional(),
         offsetSec: z.number().min(0).max(120).optional().describe("Start time on the timeline"),
         props: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
@@ -433,12 +594,18 @@ export type MotionInput = z.infer<typeof MotionInput>;
 export const DuplicateInput = z.object({
   nodeId: z.string().describe("Figma id of the frame to copy"),
   name: z.string().max(100).optional(),
-  mode: z.string().max(60).optional().describe("Variable mode for the copy, e.g. 'Dark' to check the design in dark mode"),
+  mode: z
+    .string()
+    .max(60)
+    .optional()
+    .describe("Variable mode for the copy, e.g. 'Dark' to check the design in dark mode"),
   side: z.enum(["right", "below"]).default("right").describe("Where the copy goes, next to the original"),
 });
 export type DuplicateInput = z.infer<typeof DuplicateInput>;
 
-export const GetTextsInput = z.object({ nodeId: z.string().describe("Figma id of a frame: every text layer inside it, in reading order") });
+export const GetTextsInput = z.object({
+  nodeId: z.string().describe("Figma id of a frame: every text layer inside it, in reading order"),
+});
 export type GetTextsInput = z.infer<typeof GetTextsInput>;
 
 const ANNOTATION_PROPERTIES = [
@@ -461,14 +628,26 @@ const ANNOTATION_PROPERTIES = [
   "opacity",
   "mainComponent",
 ] as const;
+
 export const AnnotateInput = z.object({
   notes: z
     .array(
       z.object({
         nodeId: z.string(),
-        text: z.string().max(2000).describe("Markdown: behavior, states, rules, accessibility (focus order, labels), content notes"),
-        category: z.string().max(40).optional().describe("e.g. Behavior, Interaction, Accessibility, Content, Spec (created if missing)"),
-        properties: z.array(z.enum(ANNOTATION_PROPERTIES)).max(8).optional().describe("Measured properties Dev Mode shows with the note"),
+        text: z
+          .string()
+          .max(2000)
+          .describe("Markdown: behavior, states, rules, accessibility (focus order, labels), content notes"),
+        category: z
+          .string()
+          .max(40)
+          .optional()
+          .describe("e.g. Behavior, Interaction, Accessibility, Content, Spec (created if missing)"),
+        properties: z
+          .array(z.enum(ANNOTATION_PROPERTIES))
+          .max(8)
+          .optional()
+          .describe("Measured properties Dev Mode shows with the note"),
       }),
     )
     .max(100),
@@ -480,13 +659,25 @@ export const OrganizeInput = z.object({
   pages: z
     .array(
       z.object({
-        name: z.string().min(1).max(100).describe("Page name, created if missing (e.g. 'Cover', 'Flows', 'Components', 'Archive')"),
-        moveIds: z.array(z.string()).max(200).optional().describe("Top-level frames or sections to move onto this page"),
+        name: z
+          .string()
+          .min(1)
+          .max(100)
+          .describe("Page name, created if missing (e.g. 'Cover', 'Flows', 'Components', 'Archive')"),
+        moveIds: z
+          .array(z.string())
+          .max(200)
+          .optional()
+          .describe("Top-level frames or sections to move onto this page"),
       }),
     )
     .max(30)
     .describe("Pages in the order they should appear; pages not listed keep their place after these"),
-  rename: z.array(z.object({ id: z.string(), name: z.string().min(1).max(100) })).max(500).optional().describe("Layer renames"),
+  rename: z
+    .array(z.object({ id: z.string(), name: z.string().min(1).max(100) }))
+    .max(500)
+    .optional()
+    .describe("Layer renames"),
 });
 export type OrganizeInput = z.infer<typeof OrganizeInput>;
 
@@ -497,20 +688,34 @@ export const SaveVersionInput = z.object({
 export type SaveVersionInput = z.infer<typeof SaveVersionInput>;
 
 export const ComponentizeInput = z.object({
-  ids: z.array(z.string()).min(1).max(100).describe("Figma ids of repeated frames (from audit_design_system's repeated list): the first becomes the main component, the others its instances"),
+  ids: z
+    .array(z.string())
+    .min(1)
+    .max(100)
+    .describe(
+      "Figma ids of repeated frames (from audit_design_system's repeated list): the first becomes the main component, the others its instances",
+    ),
   name: z.string().min(1).max(80).describe("Component name, e.g. 'Product card'"),
-  componentId: z.string().optional().describe("An existing main component: every frame becomes its instance (the same block on another page)"),
+  componentId: z
+    .string()
+    .optional()
+    .describe("An existing main component: every frame becomes its instance (the same block on another page)"),
   page: z
     .string()
     .max(100)
     .optional()
-    .describe("Keep the new main component on this page (e.g. 'Design System') and make every frame, the first too, an instance"),
+    .describe(
+      "Keep the new main component on this page (e.g. 'Design System') and make every frame, the first too, an instance",
+    ),
 });
 export type ComponentizeInput = z.infer<typeof ComponentizeInput>;
 
 export const AuditInput = z.object({
   nodeId: z.string().optional().describe("Frame to audit; default: every top-level frame on the current page"),
-  fix: z.boolean().default(false).describe("Bind values that exactly match a token (colors, text styles, spacing, radius) in place"),
+  fix: z
+    .boolean()
+    .default(false)
+    .describe("Bind values that exactly match a token (colors, text styles, spacing, radius) in place"),
 });
 export type AuditInput = z.infer<typeof AuditInput>;
 
@@ -530,24 +735,38 @@ export const StickyNotesInput = z.object({
 export type StickyNotesInput = z.infer<typeof StickyNotesInput>;
 
 export const CheckDesignInput = z.object({
-  nodeId: z.string().optional().describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
+  nodeId: z
+    .string()
+    .optional()
+    .describe("Figma node id of the frame to check; default = last rendered design, else the selection"),
 });
 export type CheckDesignInput = z.infer<typeof CheckDesignInput>;
 
-/** Writes the project's design system into the file: color variables (one value per mode), radius variables and text styles. */
+// ---------- internal canvas tools (the companion calls them; never offered to models) ----------
+
 const TokenMeta = {
   /** Shown in Dev Mode code snippets (WEB), e.g. "var(--primary)". */
   codeSyntax: z.string().max(120).optional(),
   description: z.string().max(300).optional(),
 };
+
 const Rename = z.object({ from: z.string().min(1).max(80), to: z.string().min(1).max(80) });
 
+/** Writes the project's design system into the file: color variables (one value per mode), radius variables and text styles. */
 export const ApplyDesignSystemInput = z.object({
   collection: z.string().min(1).max(60),
   modes: z.array(z.string().min(1).max(30)).min(1).max(4),
-  colors: z.array(z.object({ name: z.string().min(1).max(80), values: z.array(HexColor).min(1), ...TokenMeta })).max(200),
-  numbers: z.array(z.object({ name: z.string().min(1).max(80), value: z.number(), ...TokenMeta })).max(150).default([]),
-  strings: z.array(z.object({ name: z.string().min(1).max(80), value: z.string().max(120), ...TokenMeta })).max(20).default([]),
+  colors: z
+    .array(z.object({ name: z.string().min(1).max(80), values: z.array(HexColor).min(1), ...TokenMeta }))
+    .max(200),
+  numbers: z
+    .array(z.object({ name: z.string().min(1).max(80), value: z.number(), ...TokenMeta }))
+    .max(150)
+    .default([]),
+  strings: z
+    .array(z.object({ name: z.string().min(1).max(80), value: z.string().max(120), ...TokenMeta }))
+    .max(20)
+    .default([]),
   textStyles: z
     .array(
       z.object({
@@ -560,26 +779,43 @@ export const ApplyDesignSystemInput = z.object({
         textCase: z.enum(["none", "upper", "lower", "title"]).optional(),
         description: z.string().max(300).optional(),
         /** Variables (by name) to bind the style's fontSize / fontWeight / fontFamily to. */
-        bind: z.object({ fontSize: z.string().optional(), fontWeight: z.string().optional(), fontFamily: z.string().optional() }).optional(),
+        bind: z
+          .object({
+            fontSize: z.string().optional(),
+            fontWeight: z.string().optional(),
+            fontFamily: z.string().optional(),
+          })
+          .optional(),
       }),
     )
     .max(120)
     .default([]),
   effectStyles: z
-    .array(z.object({ name: z.string().min(1).max(80), description: z.string().max(300).optional(), shadows: z.array(Shadow).min(1).max(8) }))
+    .array(
+      z.object({
+        name: z.string().min(1).max(80),
+        description: z.string().max(300).optional(),
+        shadows: z.array(Shadow).min(1).max(8),
+      }),
+    )
     .max(20)
     .default([]),
   /** Earlier names to rename in place (keeps every binding). */
-  renames: z.object({ variables: z.array(Rename).default([]), textStyles: z.array(Rename).default([]) }).default({ variables: [], textStyles: [] }),
+  renames: z
+    .object({ variables: z.array(Rename).default([]), textStyles: z.array(Rename).default([]) })
+    .default({ variables: [], textStyles: [] }),
 });
 export type ApplyDesignSystemInput = z.infer<typeof ApplyDesignSystemInput>;
 
-/** Canvas tools the companion runs itself (never offered to models). */
 /** Point every instance of the old component sets at the same-named variants of the new ones, then delete the old sets. */
 export const SwapComponentsInput = z.object({
   from: z.array(z.string()).max(100),
   to: z.array(z.string()).max(100),
-  removeIds: z.array(z.string()).max(20).default([]).describe("Other nodes to delete afterwards (the old component library frame)"),
+  removeIds: z
+    .array(z.string())
+    .max(20)
+    .default([])
+    .describe("Other nodes to delete afterwards (the old component library frame)"),
 });
 export type SwapComponentsInput = z.infer<typeof SwapComponentsInput>;
 
@@ -587,7 +823,13 @@ export type SwapComponentsInput = z.infer<typeof SwapComponentsInput>;
 export const LinkFlowInput = z.object({
   name: z.string().min(1).max(100),
   pages: z
-    .array(z.object({ id: z.string().min(1).max(64), frameId: z.string().min(1), presentation: z.enum(["screen", "sheet", "modal"]).optional() }))
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        frameId: z.string().min(1),
+        presentation: z.enum(["screen", "sheet", "modal"]).optional(),
+      }),
+    )
     .min(1)
     .max(60),
   startFrameId: z.string().min(1),
@@ -600,6 +842,9 @@ export type LinkFlowInput = z.infer<typeof LinkFlowInput>;
 export const NodesExistInput = z.object({ ids: z.array(z.string()).max(200) });
 export type NodesExistInput = z.infer<typeof NodesExistInput>;
 
+// ---------- tool registries ----------
+
+/** Canvas tools the companion runs itself (never offered to models). */
 export const INTERNAL_TOOL_INPUTS = {
   apply_design_system: ApplyDesignSystemInput,
   swap_components: SwapComponentsInput,
@@ -612,7 +857,11 @@ export const INTERNAL_TOOL_INPUTS = {
   /** Self-test: what Figma stored on a node (reactions, annotations, bound variables, fills). */
   inspect_node: z.object({ id: z.string() }),
   /** Self-test: go back to the page the user was on and remove the scratch page (only pages named "9design · Self-test…"). */
-  selftest_cleanup: z.object({ pageName: z.string(), returnToPage: z.string().optional(), nodeIds: z.array(z.string()).max(50).optional() }),
+  selftest_cleanup: z.object({
+    pageName: z.string(),
+    returnToPage: z.string().optional(),
+    nodeIds: z.array(z.string()).max(50).optional(),
+  }),
   /** The team kit stored in the file (shared plugin data on the document). */
   kit_read: z.object({}),
   /** Switch to an existing page by name (none: stay); returns the page that was current, so a background step can put the user back. */
@@ -622,11 +871,25 @@ export const INTERNAL_TOOL_INPUTS = {
   /** FigJam: a diagram from native shapes and connectors, laid out by the companion. */
   figjam_diagram: z.object({
     title: z.string().max(100),
-    nodes: z.array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional(), kind: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(80),
+    nodes: z
+      .array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          detail: z.string().optional(),
+          kind: z.string(),
+          x: z.number(),
+          y: z.number(),
+          w: z.number(),
+          h: z.number(),
+        }),
+      )
+      .max(80),
     edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().optional() })).max(200),
   }),
   kit_write: z.object({ kit: z.string().max(100_000) }),
 } as const;
+
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
 
 /** Tools executed by the plugin on the canvas. */
@@ -649,9 +912,12 @@ export const TOOL_INPUTS = {
   componentize: ComponentizeInput,
   sticky_notes: StickyNotesInput,
 } as const;
+
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */
 export type CanvasToolName = ToolName | InternalToolName;
+
+// ---------- tool results ----------
 
 /** A component (set) created by a render call. */
 export interface CreatedComponent {
@@ -670,7 +936,7 @@ export interface RenderResult {
   components?: CreatedComponent[];
 }
 
-/** One problem found by check_design. P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns. */
+/** One problem found by check_design. Severity P0 (worst) to P3: P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns. */
 export interface CheckFinding {
   rule: string;
   severity: "P0" | "P1" | "P2" | "P3";

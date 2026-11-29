@@ -48,8 +48,19 @@ export function deviceChrome(device: Device, bars: SystemBars): string {
     ? `<span style="${font};font-size:14px;line-height:20px;font-weight:500">9:41</span>`
     : `<span style="${font};font-size:${device.os === "ipados" ? 13 : 17}px;line-height:22px;font-weight:600">9:41</span>`;
   const iconSize = android ? 16 : device.os === "ipados" ? 14 : 17;
-  const icons = ICONS[device.os].map((i) => `<iconify-icon icon="${i}" style="width:${iconSize}px;height:${iconSize}px;color:${color}"></iconify-icon>`).join("");
-  const pad = android ? "0 16px 0 20px" : device.os === "ipados" ? "0 20px" : device.top > 40 ? "0 28px 0 48px" : "0 16px";
+  const icons = ICONS[device.os]
+    .map(
+      (i) =>
+        `<iconify-icon icon="${i}" style="width:${iconSize}px;height:${iconSize}px;color:${color}"></iconify-icon>`,
+    )
+    .join("");
+  const pad = android
+    ? "0 16px 0 20px"
+    : device.os === "ipados"
+      ? "0 20px"
+      : device.top > 40
+        ? "0 28px 0 48px"
+        : "0 16px";
   const status =
     `<div data-name="Status bar" style="position:fixed;top:0;left:0;width:${device.width}px;height:${statusH}px;display:flex;align-items:center;justify-content:space-between;padding:${pad};color:${color};z-index:2147483646">` +
     `${time}<div data-name="Indicators" style="display:flex;align-items:center;gap:${android ? 4 : 6}px">${icons}</div></div>`;

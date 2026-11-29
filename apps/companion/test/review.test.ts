@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { applySubmission, fixPrompt, newReview, reviewPrompt, structuralWeakness, type SubmitReviewInput } from "../src/review";
+import {
+  applySubmission,
+  fixPrompt,
+  newReview,
+  reviewPrompt,
+  structuralWeakness,
+  type SubmitReviewInput,
+} from "../src/review";
 
 const target = { id: "1:2", name: "Home", width: 393, height: 852 };
 const scores = { hierarchy: 3, layout: 3, spacing: 3, typography: 3, color: 3, imagery: 3, consistency: 3, content: 3 };
-const submission = (over: Partial<SubmitReviewInput>): SubmitReviewInput => ({ scores, specificity: "", issues: [], keep: "", summary: "", disposition: "fix", ...over });
+const submission = (over: Partial<SubmitReviewInput>): SubmitReviewInput => ({
+  scores,
+  specificity: "",
+  issues: [],
+  keep: "",
+  summary: "",
+  disposition: "fix",
+  ...over,
+});
 const issue = (problem: string) => ({ severity: "P2" as const, problem, fix: "fix it" });
 
 describe("review numbering", () => {
@@ -28,7 +43,9 @@ describe("review numbering", () => {
 describe("review prompt", () => {
   it("tells the reviewer when photos are placeholders", () => {
     const review = newReview([target], 3);
-    expect(reviewPrompt(review, [target], "a landing page", "rubric", { placeholderPhotos: true })).toMatch(/random placeholders/);
+    expect(reviewPrompt(review, [target], "a landing page", "rubric", { placeholderPhotos: true })).toMatch(
+      /random placeholders/,
+    );
     expect(reviewPrompt(review, [target], "a landing page", "rubric")).not.toMatch(/placeholders/);
   });
 });
@@ -42,14 +59,22 @@ describe("references after a weak review", () => {
 
   it("leaves a design that holds up to the designer's own fixes", () => {
     // Details (spacing, a P2 on layout) are fixed from the issue; nothing to look up.
-    const review = reviewed({ issues: [issue("tight spacing"), { severity: "P2", criterion: "layout", problem: "cards uneven", fix: "equal heights" }] });
+    const review = reviewed({
+      issues: [
+        issue("tight spacing"),
+        { severity: "P2", criterion: "layout", problem: "cards uneven", fix: "equal heights" },
+      ],
+    });
     expect(structuralWeakness(review)).toBeNull();
     expect(fixPrompt(review, { references: true })).not.toMatch(/design-references/);
   });
 
   it("sends the designer to references when the structure is weak, naming the issues", () => {
     const review = reviewed({
-      issues: [issue("tight spacing"), { severity: "P1", criterion: "hierarchy", problem: "no focal point in the hero", fix: "make one thing lead" }],
+      issues: [
+        issue("tight spacing"),
+        { severity: "P1", criterion: "hierarchy", problem: "no focal point in the hero", fix: "make one thing lead" },
+      ],
     });
     expect(structuralWeakness(review)).toEqual([2]);
     const prompt = fixPrompt(review, { references: true });
@@ -60,10 +85,27 @@ describe("references after a weak review", () => {
   it("also does so for a low layout or hierarchy score, a low total, and a rebuild", () => {
     expect(structuralWeakness(reviewed({ scores: { ...scores, layout: 2 } }))).toEqual([]);
     expect(structuralWeakness(reviewed({ scores: { ...scores, spacing: 1 } }))).toBeNull();
-    expect(structuralWeakness(reviewed({ scores: { hierarchy: 3, layout: 3, spacing: 2, typography: 2, color: 2, imagery: 2, consistency: 2, content: 2 } }))).toEqual([]);
+    expect(
+      structuralWeakness(
+        reviewed({
+          scores: {
+            hierarchy: 3,
+            layout: 3,
+            spacing: 2,
+            typography: 2,
+            color: 2,
+            imagery: 2,
+            consistency: 2,
+            content: 2,
+          },
+        }),
+      ),
+    ).toEqual([]);
     const rebuild = reviewed({ disposition: "rebuild" });
     expect(structuralWeakness(rebuild)).toEqual([]);
-    expect(fixPrompt(rebuild, { references: true })).toMatch(/For the weakest blocks, load the design-references skill/);
+    expect(fixPrompt(rebuild, { references: true })).toMatch(
+      /For the weakest blocks, load the design-references skill/,
+    );
   });
 
   it("never mentions references when the skill is off", () => {

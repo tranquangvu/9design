@@ -7,10 +7,9 @@ import {
   applyShape,
   applyText,
   hasTextKeys,
-  type Ctx,
+  newCtx,
   type Props,
 } from "./props";
-import { Tokens } from "./tokens";
 
 export interface UpdateResult {
   updated: string[];
@@ -20,7 +19,7 @@ export interface UpdateResult {
 
 /** Change properties of existing nodes in place, without re-rendering a subtree. */
 export async function update(input: UpdateInput, assets: AssetMap = {}): Promise<UpdateResult> {
-  const ctx: Ctx = { warnings: [], tokens: new Tokens(), assets };
+  const ctx = newCtx(assets);
   const updated: string[] = [];
   const deleted: string[] = [];
 
@@ -53,7 +52,7 @@ export async function update(input: UpdateInput, assets: AssetMap = {}): Promise
     if (scene.type !== "TEXT" && hasTextKeys(set)) {
       ctx.warnings.push(`Text properties on ${id} were ignored: it is a ${scene.type}, not a text node.`);
     }
-    await applyCommon(scene, p, ctx);
+    applyCommon(scene, p);
     applyLayoutPlacement(scene, { ...set, id: p.id }, ctx);
     updated.push(id);
   }

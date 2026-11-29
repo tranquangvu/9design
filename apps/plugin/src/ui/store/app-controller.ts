@@ -1,0 +1,214 @@
+import type { Attachment, ClientMessage, ModelRef, ServerMessage } from "@9design/shared";
+import type { MainToUi, UiToMain } from "../../messages";
+import type { TextFile } from "../attachments";
+import { COMMANDS } from "../commands";
+import type { ConnStatus } from "../connection";
+import type { AppStore, PanelName } from "./app-store";
+import { createChatFeed, type Timers } from "./chat-feed";
+import type { HandlerContext } from "./context";
+import { handleMainMessage } from "./main-messages";
+import { designSystemSkipKey, selectWorking } from "./selectors";
+import { handleServerMessage } from "./server-messages";
+
+/** Anything that can carry messages to the companion (the WebSocket connection, a fake in tests). */
+export interface MessageSink {
+  send(msg: ClientMessage): void;
+}
+
+export interface AppControllerOptions {
+  store: AppStore;
+  toMain: (msg: UiToMain) => void;
+  timers?: Timers;
+  now?: () => number;
+}
+
+/**
+ * The UI's behaviour outside React: routes messages from the companion and the main thread into the
+ * store and turns user actions into messages. Every method is stable, so components can take them
+ * as props or effect dependencies without re-rendering or re-running.
+ */
+export type AppController = ReturnType<typeof createAppController>;
+
+export function createAppController({ store, toMain, timers, now = Date.now }: AppControllerOptions) {
+  let sink: MessageSink | null = null;
+  let stick = () => {};
+
+  const send = (msg: ClientMessage) => sink?.send(msg);
+  const feed = createChatFeed(store, timers);
+  const ctx: HandlerContext = {
+    store,
+    feed,
+    send,
+    toMain,
+    stick: () => stick(),
+    now,
+    memo: { lastMcpCall: 0, lastApplied: undefined },
+  };
+
+  const newSession = () => {
+    feed.discardPendingText();
+    store.setState({ undoAvailable: false, session: null, items: [], usage: null, flow: null, review: null });
+  };
+
+  // A turn does not survive a lost connection (a restarted companion starts with no turns),
+  // so end it here; otherwise the chat waits for a turn_end that never comes.
+  const endTurnAfterLostConnection = () => {
+    store.setState((s) => ({
+      busy: false,
+      draft: null,
+      flow: s.flow?.status === "building" ? { ...s.flow, status: "paused" } : s.flow,
+      review:
+        s.review && (s.review.status === "reviewing" || s.review.status === "fixing")
+          ? { ...s.review, status: "stopped" }
+          : s.review,
+      items: s.items.map((i) => (i.kind === "tool" && i.state === "running" ? { ...i, state: "error" } : i)),
+    }));
+    feed.push({
+      kind: "info",
+      text: "Lost the connection to the companion, so this turn stopped. Send the prompt again once it is back.",
+    });
+    toMain({ type: "turn_boundary", end: true });
+  };
+
+  return {
+    send,
+    toMain,
+
+    /** Route `send` through this connection; returns the detach function for the effect cleanup. */
+    attach(next: MessageSink) {
+      sink = next;
+      return () => {
+        if (sink === next) sink = null;
+      };
+    },
+
+    /** Register the chat's scroll-to-bottom; returns the function that unregisters it. */
+    bindScroll(fn: () => void) {
+      stick = fn;
+      return () => {
+        if (stick === fn) stick = () => {};
+      };
+    },
+
+    onServerMessage: (msg: ServerMessage) => handleServerMessage(ctx, msg),
+    onMainMessage: (msg: MainToUi) => handleMainMessage(ctx, msg),
+
+    onStatus(status: ConnStatus) {
+      const previous = store.getState().status;
+      store.setState({ status });
+      if (status !== previous && status === "offline" && selectWorking(store.getState())) endTurnAfterLostConnection();
+    },
+
+    sendPrompt(text: string, attachments: Attachment[] = [], files: TextFile[] = []) {
+      const state = store.getState();
+      if (selectWorking(state)) return;
+
+      const command = text.split(/\s+/, 1)[0]!.toLowerCase();
+      if (command === "/clear") return newSession();
+      if (command === "/help")
+        return feed.push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
+
+      toMain({ type: "turn_boundary", end: false });
+      const attached = [
+        attachments.length && `${attachments.length} image${attachments.length > 1 ? "s" : ""}`,
+        files.length && `${files.length} file${files.length > 1 ? "s" : ""}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      feed.push({ kind: "user", text: attached ? `${text}\n📎 ${attached}` : text });
+      stick();
+
+      store.setState({
+        quiet: command === "/selftest" ? { done: 0, label: "Starting" } : null,
+        busy: true,
+        usage: null,
+        reviewStale: !!state.review,
+      });
+      send({
+        type: "prompt",
+        sessionId: state.session?.id ?? null,
+        text,
+        context: state.context,
+        model: state.model,
+        ...(attachments.length ? { attachments } : {}),
+        ...(files.length ? { files } : {}),
+      });
+    },
+
+    newSession,
+
+    openSession(sessionId: string) {
+      store.setState({ undoAvailable: false });
+      send({ type: "load_session", sessionId });
+    },
+
+    savePairToken(value: string) {
+      const token = value.trim();
+      if (!token) return;
+
+      toMain({ type: "save_token", token });
+      store.setState((s) => ({ notice: "", token, connectKey: s.connectKey + 1 }));
+    },
+
+    resetPairToken() {
+      store.setState({ token: "" });
+    },
+
+    chooseModel(model: ModelRef) {
+      store.setState({ model });
+      send({ type: "set_default_model", model });
+    },
+
+    skipDesignSystem() {
+      const key = designSystemSkipKey(store.getState().projectId);
+      toMain({ type: "set_pref", key, value: true });
+      store.setState((s) => ({ prefs: { ...s.prefs, [key]: true } }));
+    },
+
+    continueFlow() {
+      const { context, model } = store.getState();
+      send({ type: "continue_flow", context, model });
+    },
+
+    showNode(id: string) {
+      toMain({ type: "show_node", id });
+    },
+
+    undoTurn() {
+      toMain({ type: "undo_turn" });
+    },
+
+    abort() {
+      send({ type: "abort" });
+    },
+
+    setAutoReview(enabled: boolean) {
+      send({ type: "set_auto_review", enabled });
+    },
+
+    openPanel(panel: PanelName) {
+      store.setState({ panel });
+    },
+
+    /** `clearNotice`: the panel showed errors of its own, which should not follow the user back. */
+    closePanel(clearNotice = false) {
+      store.setState(clearNotice ? { panel: null, notice: "" } : { panel: null });
+    },
+
+    dismissReview() {
+      store.setState({ review: null });
+    },
+
+    setDraftOpen(draftOpen: boolean) {
+      store.setState({ draftOpen });
+    },
+
+    clearToast() {
+      store.setState({ toast: "" });
+    },
+
+    dispose() {
+      feed.dispose();
+    },
+  };
+}

@@ -6,7 +6,7 @@ import { readOptional, writePrivate } from "./config";
 import { loadDesignSystem, saveDesignSystem } from "./design/system";
 import { readMemory, replaceMemory } from "./memory";
 import { projectDir } from "./sessions";
-import { installSkillFiles } from "./skillInstall";
+import { installSkillFiles } from "./skill-install";
 import { loadSkills, skillFiles } from "./skills";
 
 /**
@@ -99,11 +99,19 @@ export async function importKit(projectId: string, kit: Kit, missingOnly: boolea
       imported.push(`${kit.memory.length} memory item(s)`);
     }
   }
-  const local = new Set((await loadSkills(projectId, { includeDisabled: true })).filter((s) => s.source === "project").map((s) => s.name));
+  const local = new Set(
+    (await loadSkills(projectId, { includeDisabled: true })).filter((s) => s.source === "project").map((s) => s.name),
+  );
   for (const s of kit.skills ?? []) {
     if (missingOnly && local.has(s.name)) continue;
     try {
-      await installSkillFiles("project", projectId, new Map(Object.entries(s.files)), { kind: "url", url: "figma-file-kit", installedAt: new Date().toISOString(), files: Object.keys(s.files).length, skippedFiles: 0 });
+      await installSkillFiles("project", projectId, new Map(Object.entries(s.files)), {
+        kind: "url",
+        url: "figma-file-kit",
+        installedAt: new Date().toISOString(),
+        files: Object.keys(s.files).length,
+        skippedFiles: 0,
+      });
       imported.push(`skill ${s.name}`);
     } catch {
       // a malformed skill in the file is skipped

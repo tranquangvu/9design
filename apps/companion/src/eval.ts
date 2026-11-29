@@ -7,7 +7,7 @@ import { HOME, type Config } from "./config";
 import { buildDocument } from "./html";
 import { fetchIcon } from "./assets";
 import { browserPool, screenshotHtml } from "./html/browser";
-import { dslToHtml } from "./html/fromDsl";
+import { dslToHtml } from "./html/from-dsl";
 import { tailwindCss } from "./html/tailwind";
 import { startServer } from "./server";
 
@@ -20,19 +20,65 @@ import { startServer } from "./server";
  */
 
 export const EVAL_PROMPTS: { id: string; prompt: string }[] = [
-  { id: "saas-landing", prompt: "Design a landing page for Ledgerly, an invoicing tool for freelancers: hero, social proof, features, pricing, FAQ, footer." },
-  { id: "pricing", prompt: "Design a pricing page with three plans (Free, Pro, Team), a monthly/yearly toggle and a feature comparison table." },
-  { id: "dashboard", prompt: "Design an analytics dashboard for an online store: sidebar, KPI cards, a revenue chart, top products table and recent orders." },
-  { id: "mobile-home", prompt: "Design the home screen of a habit tracker mobile app: today's habits with progress, a streak, and a bottom tab bar." },
-  { id: "sign-up", prompt: "Design a sign-up screen for a desktop web app with email/password, Google sign-in, terms checkbox and validation states." },
-  { id: "settings", prompt: "Design an account settings page: profile, notifications, security (2FA), billing and a danger zone." },
-  { id: "product-page", prompt: "Design an e-commerce product page for a ceramic coffee mug: gallery, price, variants, add to cart, reviews." },
-  { id: "blog-article", prompt: "Design a long-form blog article page about remote work: title, author, reading time, body with headings, pull quote and related posts." },
+  {
+    id: "saas-landing",
+    prompt:
+      "Design a landing page for Ledgerly, an invoicing tool for freelancers: hero, social proof, features, pricing, FAQ, footer.",
+  },
+  {
+    id: "pricing",
+    prompt:
+      "Design a pricing page with three plans (Free, Pro, Team), a monthly/yearly toggle and a feature comparison table.",
+  },
+  {
+    id: "dashboard",
+    prompt:
+      "Design an analytics dashboard for an online store: sidebar, KPI cards, a revenue chart, top products table and recent orders.",
+  },
+  {
+    id: "mobile-home",
+    prompt:
+      "Design the home screen of a habit tracker mobile app: today's habits with progress, a streak, and a bottom tab bar.",
+  },
+  {
+    id: "sign-up",
+    prompt:
+      "Design a sign-up screen for a desktop web app with email/password, Google sign-in, terms checkbox and validation states.",
+  },
+  {
+    id: "settings",
+    prompt: "Design an account settings page: profile, notifications, security (2FA), billing and a danger zone.",
+  },
+  {
+    id: "product-page",
+    prompt:
+      "Design an e-commerce product page for a ceramic coffee mug: gallery, price, variants, add to cart, reviews.",
+  },
+  {
+    id: "blog-article",
+    prompt:
+      "Design a long-form blog article page about remote work: title, author, reading time, body with headings, pull quote and related posts.",
+  },
   { id: "empty-inbox", prompt: "Design the empty state of an email inbox for a new user, with a clear next step." },
-  { id: "mobile-checkout", prompt: "Design a mobile checkout screen: order summary, shipping address, payment method and a sticky pay button." },
-  { id: "restaurant", prompt: "Design a website home page for a neighborhood Vietnamese restaurant in Hanoi: menu highlights, story, reservations." },
-  { id: "responsive-landing", prompt: "Design a responsive landing page for a yoga studio that works on desktop, tablet and phone: hero, classes, teachers, schedule, sign-up." },
-  { id: "kanban", prompt: "Design a kanban board for a product team: columns, cards with assignees and labels, filters and a search bar." },
+  {
+    id: "mobile-checkout",
+    prompt: "Design a mobile checkout screen: order summary, shipping address, payment method and a sticky pay button.",
+  },
+  {
+    id: "restaurant",
+    prompt:
+      "Design a website home page for a neighborhood Vietnamese restaurant in Hanoi: menu highlights, story, reservations.",
+  },
+  {
+    id: "responsive-landing",
+    prompt:
+      "Design a responsive landing page for a yoga studio that works on desktop, tablet and phone: hero, classes, teachers, schedule, sign-up.",
+  },
+  {
+    id: "kanban",
+    prompt:
+      "Design a kanban board for a product team: columns, cards with assignees and labels, filters and a search bar.",
+  },
 ];
 
 interface DslNode {
@@ -51,7 +97,11 @@ class Canvas {
     const prefix = `${++this.seq}:`;
     const created: Record<string, string> = {};
     for (const n of input.nodes) created[n.id] = prefix + n.id;
-    const fresh = input.nodes.map((n) => ({ ...n, id: created[n.id]!, parent: n.parent ? created[n.parent] ?? null : null }));
+    const fresh = input.nodes.map((n) => ({
+      ...n,
+      id: created[n.id]!,
+      parent: n.parent ? (created[n.parent] ?? null) : null,
+    }));
     const rootId = fresh.find((n) => !n.parent)!.id;
     const old = input.replaceId ? this.nodes.find((n) => n.id === input.replaceId) : undefined;
     if (old) {
@@ -109,7 +159,10 @@ class Canvas {
 
   size(id: string) {
     const n = this.nodes.find((x) => x.id === id);
-    return { width: typeof n?.width === "number" ? n.width : 1440, height: typeof n?.height === "number" ? n.height : 900 };
+    return {
+      width: typeof n?.width === "number" ? n.width : 1440,
+      height: typeof n?.height === "number" ? n.height : 900,
+    };
   }
 }
 
@@ -151,8 +204,14 @@ interface RunResult {
   error?: string;
 }
 
-export async function runEval(config: Config, opts: { model: ModelRef | null; limit?: number; only?: string[]; out?: string }) {
-  const prompts = EVAL_PROMPTS.filter((p) => !opts.only?.length || opts.only.includes(p.id)).slice(0, opts.limit ?? EVAL_PROMPTS.length);
+export async function runEval(
+  config: Config,
+  opts: { model: ModelRef | null; limit?: number; only?: string[]; out?: string },
+) {
+  const prompts = EVAL_PROMPTS.filter((p) => !opts.only?.length || opts.only.includes(p.id)).slice(
+    0,
+    opts.limit ?? EVAL_PROMPTS.length,
+  );
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const root = opts.out ?? join(HOME, "evals");
   const dir = join(root, stamp);
@@ -165,9 +224,20 @@ export async function runEval(config: Config, opts: { model: ModelRef | null; li
   try {
     for (const p of prompts) {
       console.log(`▶ ${p.id}`);
-      const result = await runOne(port, config.token, p, opts.model, dir).catch((err): RunResult => ({ id: p.id, prompt: p.prompt, turns: 0, tools: 0, tokens: 0, costUsd: 0, seconds: 0, error: String(err) }));
+      const result = await runOne(port, config.token, p, opts.model, dir).catch((err): RunResult => ({
+        id: p.id,
+        prompt: p.prompt,
+        turns: 0,
+        tools: 0,
+        tokens: 0,
+        costUsd: 0,
+        seconds: 0,
+        error: String(err),
+      }));
       results.push(result);
-      console.log(`  ${result.error ? `error: ${result.error}` : `${result.score ?? "–"}/${result.maxScore ?? "–"} ${result.disposition ?? ""} · ${result.turns} turns · ${result.seconds}s · $${result.costUsd.toFixed(2)}`}`);
+      console.log(
+        `  ${result.error ? `error: ${result.error}` : `${result.score ?? "–"}/${result.maxScore ?? "–"} ${result.disposition ?? ""} · ${result.turns} turns · ${result.seconds}s · $${result.costUsd.toFixed(2)}`}`,
+      );
     }
   } finally {
     server.close();
@@ -181,7 +251,13 @@ export async function runEval(config: Config, opts: { model: ModelRef | null; li
   console.log(`\n${report}\nWritten to ${dir}`);
 }
 
-async function runOne(port: number, token: string, p: { id: string; prompt: string }, model: ModelRef | null, dir: string): Promise<RunResult> {
+async function runOne(
+  port: number,
+  token: string,
+  p: { id: string; prompt: string },
+  model: ModelRef | null,
+  dir: string,
+): Promise<RunResult> {
   const canvas = new Canvas();
   const started = Date.now();
   const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: "null" });
@@ -202,7 +278,7 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
   let error: string | undefined;
   const context = { fileName: "Eval", pageName: "Page 1", selection: [] };
 
-  ws.on("message", async (raw) => {
+  const onMessage = async (raw: WebSocket.RawData) => {
     lastActivity = Date.now();
     const m = JSON.parse(String(raw)) as ServerMessage;
     switch (m.type) {
@@ -230,6 +306,8 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
         tools++;
         let result: unknown;
         try {
+          // The simulated canvas reads tool inputs loosely, like the plugin before validation.
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each case picks the fields it needs
           const input = m.input as Record<string, any>;
           switch (m.name) {
             case "render":
@@ -239,13 +317,26 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
               result = canvas.update(input as never);
               break;
             case "get_selection":
-              result = { nodes: (input.ids ?? canvas.roots.slice(-1)).flatMap((id: string) => canvas.subtree(id)), truncated: false };
+              result = {
+                nodes: (input.ids ?? canvas.roots.slice(-1)).flatMap((id: string) => canvas.subtree(id)),
+                truncated: false,
+              };
               break;
             case "screenshot":
               result = await screenshot(canvas, input.nodeId ?? canvas.roots[canvas.roots.length - 1]!);
               break;
             case "node_info":
-              result = { nodes: (input.ids as string[]).filter((id) => canvas.nodes.some((n) => n.id === id)).map((id) => ({ id, name: String(canvas.nodes.find((n) => n.id === id)?.name ?? "Frame"), type: "FRAME", ...canvas.size(id), top: canvas.roots.includes(id) ? id : undefined })) };
+              result = {
+                nodes: (input.ids as string[])
+                  .filter((id) => canvas.nodes.some((n) => n.id === id))
+                  .map((id) => ({
+                    id,
+                    name: String(canvas.nodes.find((n) => n.id === id)?.name ?? "Frame"),
+                    type: "FRAME",
+                    ...canvas.size(id),
+                    top: canvas.roots.includes(id) ? id : undefined,
+                  })),
+              };
               break;
             case "nodes_exist":
               result = { existing: (input.ids as string[]).filter((id) => canvas.nodes.some((n) => n.id === id)) };
@@ -254,7 +345,14 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
               result = canvas.duplicate(input.nodeId);
               break;
             case "check_design":
-              result = { root: { id: input.nodeId }, sections: [], findings: [], counts: { P0: 0, P1: 0, P2: 0, P3: 0 }, checkedNodes: 0, note: "check_design needs Figma and is not available in evals: judge from screenshots." };
+              result = {
+                root: { id: input.nodeId },
+                sections: [],
+                findings: [],
+                counts: { P0: 0, P1: 0, P2: 0, P3: 0 },
+                checkedNodes: 0,
+                note: "check_design needs Figma and is not available in evals: judge from screenshots.",
+              };
               break;
             case "get_texts":
               result = { count: 0, texts: [] };
@@ -264,12 +362,18 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
           }
           send({ type: "tool_result", callId: m.callId, ok: true, result });
         } catch (err) {
-          send({ type: "tool_result", callId: m.callId, ok: false, error: err instanceof Error ? err.message : String(err) });
+          send({
+            type: "tool_result",
+            callId: m.callId,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
         break;
       }
     }
-  });
+  };
+  ws.on("message", (raw) => void onMessage(raw));
 
   send({ type: "hello", token, projectId: "eval", protocol: PROTOCOL_VERSION });
   send({ type: "get_workspace" });
@@ -288,7 +392,13 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
   // Without automatic review, score the design with /review (which also fixes, like the product would after a request).
   if (!review && !autoReview && canvas.main()) {
     const before = turnsEnded;
-    send({ type: "prompt", sessionId, text: "/review", model, context: { ...context, selection: [{ id: canvas.main()!, name: "Design", type: "FRAME" }] } });
+    send({
+      type: "prompt",
+      sessionId,
+      text: "/review",
+      model,
+      context: { ...context, selection: [{ id: canvas.main()!, name: "Design", type: "FRAME" }] },
+    });
     await idle(before + 1);
   }
   ws.close();
@@ -310,7 +420,9 @@ async function runOne(port: number, token: string, p: { id: string; prompt: stri
     prompt: p.prompt,
     ...(last ? { score: last.score, maxScore: last.maxScore, rounds: r!.history.length } : {}),
     ...(r?.disposition ? { disposition: r.disposition } : {}),
-    ...(r ? { openIssues: r.issues.filter((i) => i.status !== "resolved").map((i) => `${i.severity} ${i.problem}`) } : {}),
+    ...(r
+      ? { openIssues: r.issues.filter((i) => i.status !== "resolved").map((i) => `${i.severity} ${i.problem}`) }
+      : {}),
     turns: turnsEnded,
     tools,
     tokens,
@@ -341,8 +453,10 @@ export function summary(results: RunResult[], previous: RunResult[] | null, mode
   const prevAvg = prevScored.length ? prevScored.reduce((a, b) => a + b, 0) / prevScored.length : undefined;
   const rows = results.map((r) => {
     const before = previous?.find((x) => x.id === r.id);
-    const now = pct(r), then = before ? pct(before) : undefined;
-    const delta = now !== undefined && then !== undefined ? ` (${now - then >= 0 ? "+" : ""}${Math.round(now - then)})` : "";
+    const now = pct(r),
+      then = before ? pct(before) : undefined;
+    const delta =
+      now !== undefined && then !== undefined ? ` (${now - then >= 0 ? "+" : ""}${Math.round(now - then)})` : "";
     return `| ${r.id} | ${now !== undefined ? `${Math.round(now)}%${delta}` : r.error ? `error: ${r.error.slice(0, 60)}` : "–"} | ${r.disposition ?? "–"} | ${r.openIssues?.filter((i) => !i.startsWith("P3")).length ?? "–"} | ${r.turns} | ${r.seconds}s | $${r.costUsd.toFixed(2)} |`;
   });
   return `# 9design eval${model ? ` · ${model.provider}/${model.model}` : ""}

@@ -8,7 +8,11 @@ export interface Rgba {
 /** "#RGB" | "#RRGGBB" | "#RRGGBBAA" → 0..1 channels. Returns null when malformed. */
 export function parseHex(hex: string): Rgba | null {
   let h = hex.trim().replace(/^#/, "");
-  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  if (h.length === 3)
+    h = h
+      .split("")
+      .map((c) => c + c)
+      .join("");
   if (!/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(h)) return null;
   const n = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
   return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? n(6) : 1 };
@@ -32,7 +36,8 @@ export function toHex(color: RGB, opacity = 1): string {
 /** First visible solid paint as hex, if any. */
 export function firstSolidHex(paints: ReadonlyArray<Paint> | PluginAPI["mixed"]): string | undefined {
   if (!Array.isArray(paints)) return undefined;
-  const p = (paints as ReadonlyArray<Paint>).find((x) => x.type === "SOLID" && x.visible !== false) as SolidPaint | undefined;
+  const p = (paints as ReadonlyArray<Paint>).find((x) => x.type === "SOLID" && x.visible !== false) as
+    SolidPaint | undefined;
   return p ? toHex(p.color, p.opacity ?? 1) : undefined;
 }
 
@@ -54,7 +59,15 @@ export function gradientPaint(g: GradientSpec): GradientPaint | null {
     if (!c) return null;
     stops.push({ position: Math.min(1, Math.max(0, s.position)), color: c });
   }
-  if (g.type === "radial") return { type: "GRADIENT_RADIAL", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: stops };
+  if (g.type === "radial")
+    return {
+      type: "GRADIENT_RADIAL",
+      gradientTransform: [
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      gradientStops: stops,
+    };
   const rad = ((g.angle ?? 180) * Math.PI) / 180;
   const dx = Math.sin(rad);
   const dy = -Math.cos(rad);
@@ -74,7 +87,10 @@ export function gradientPaint(g: GradientSpec): GradientPaint | null {
 /** Figma gradient paint → DSL gradient (angle recovered from the transform's direction). */
 export function gradientSpec(p: GradientPaint): GradientSpec | undefined {
   if (p.type !== "GRADIENT_LINEAR" && p.type !== "GRADIENT_RADIAL") return undefined;
-  const stops = p.gradientStops.map((s) => ({ color: toHex(s.color, s.color.a), position: Math.round(s.position * 1000) / 1000 }));
+  const stops = p.gradientStops.map((s) => ({
+    color: toHex(s.color, s.color.a),
+    position: Math.round(s.position * 1000) / 1000,
+  }));
   if (p.type === "GRADIENT_RADIAL") return { type: "radial", stops };
   const [[a, b]] = p.gradientTransform as unknown as [[number, number, number]];
   const angle = Math.round(((Math.atan2(a, -b) * 180) / Math.PI + 360) % 360);

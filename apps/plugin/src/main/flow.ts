@@ -17,7 +17,9 @@ export function placeInSection(root: SceneNode, name: string) {
     section = figma.createSection();
     section.name = name;
     const others = page.children.filter((c) => c.id !== section!.id && c.id !== root.id);
-    section.x = others.length ? Math.max(...others.map((c) => c.x + c.width)) + GAP * 2 : Math.round(figma.viewport.center.x);
+    section.x = others.length
+      ? Math.max(...others.map((c) => c.x + c.width)) + GAP * 2
+      : Math.round(figma.viewport.center.x);
     section.y = others.length ? Math.min(...others.map((c) => c.y)) : Math.round(figma.viewport.center.y);
   }
   const siblings = section.children.filter((c) => c.id !== root.id);
@@ -30,7 +32,10 @@ export function placeInSection(root: SceneNode, name: string) {
 export function fitSection(section: SectionNode) {
   const kids = section.children;
   if (!kids.length) return;
-  section.resizeWithoutConstraints(Math.max(...kids.map((c) => c.x + c.width)) + PAD, Math.max(...kids.map((c) => c.y + c.height)) + PAD);
+  section.resizeWithoutConstraints(
+    Math.max(...kids.map((c) => c.x + c.width)) + PAD,
+    Math.max(...kids.map((c) => c.y + c.height)) + PAD,
+  );
 }
 
 /** Wire every element marked with a link to its target page's frame, and register the flow's starting point. */
@@ -45,7 +50,10 @@ export async function linkFlow(input: LinkFlowInput) {
       warnings.push(`Page ${p.id}: frame ${p.frameId} not found.`);
       continue;
     }
-    const marked = [frame as SceneNode, ...(frame as FrameNode).findAll((n) => !!n.getPluginData(LINK_KEY))].filter((n) => n.getPluginData(LINK_KEY));
+    const root = frame as FrameNode;
+    const marked = (root.getPluginData(LINK_KEY) ? [root as SceneNode] : []).concat(
+      root.findAll((n) => !!n.getPluginData(LINK_KEY)),
+    );
     for (const node of marked) {
       const link = node.getPluginData(LINK_KEY);
       const target = frames.get(link);
@@ -77,7 +85,10 @@ export async function linkFlow(input: LinkFlowInput) {
   while (page && page.type !== "PAGE") page = page.parent;
   if (start && page?.type === "PAGE") {
     const p = page as PageNode;
-    p.flowStartingPoints = [...p.flowStartingPoints.filter((f) => f.name !== input.name && f.nodeId !== start.id), { nodeId: start.id, name: input.name }];
+    p.flowStartingPoints = [
+      ...p.flowStartingPoints.filter((f) => f.name !== input.name && f.nodeId !== start.id),
+      { nodeId: start.id, name: input.name },
+    ];
   }
   return { links, warnings };
 }
@@ -86,18 +97,26 @@ export async function linkFlow(input: LinkFlowInput) {
  * How the next page arrives: sheets slide up and modals fade in over the page; tabs switch in place;
  * iOS pushes from the right, Android slides in, the web keeps shared layers still (Smart Animate).
  */
-function navTransition(presentation: "screen" | "sheet" | "modal", platform: LinkFlowInput["platform"], tab: boolean): Transition | null {
-  if (presentation === "sheet") return { type: "MOVE_IN", direction: "TOP", matchLayers: false, easing: { type: "EASE_OUT" }, duration: 0.3 };
+function navTransition(
+  presentation: "screen" | "sheet" | "modal",
+  platform: LinkFlowInput["platform"],
+  tab: boolean,
+): Transition | null {
+  if (presentation === "sheet")
+    return { type: "MOVE_IN", direction: "TOP", matchLayers: false, easing: { type: "EASE_OUT" }, duration: 0.3 };
   if (presentation === "modal") return { type: "DISSOLVE", easing: { type: "EASE_OUT" }, duration: 0.2 };
   if (tab) return null;
-  if (platform === "ios") return { type: "PUSH", direction: "LEFT", matchLayers: false, easing: { type: "EASE_IN_AND_OUT" }, duration: 0.35 };
-  if (platform === "android") return { type: "SLIDE_IN", direction: "LEFT", matchLayers: false, easing: { type: "EASE_OUT" }, duration: 0.3 };
+  if (platform === "ios")
+    return { type: "PUSH", direction: "LEFT", matchLayers: false, easing: { type: "EASE_IN_AND_OUT" }, duration: 0.35 };
+  if (platform === "android")
+    return { type: "SLIDE_IN", direction: "LEFT", matchLayers: false, easing: { type: "EASE_OUT" }, duration: 0.3 };
   // Smart Animate: shared layers (header, tab bar) stay put and the rest cross-fades.
   return { type: "SMART_ANIMATE", easing: { type: "EASE_OUT" }, duration: 0.3 };
 }
 
 /** Links inside a tab bar or bottom navigation switch tabs. */
 function inTabBar(node: BaseNode, frame: SceneNode): boolean {
-  for (let n: BaseNode | null = node; n && n !== frame; n = n.parent) if (/tab ?bar|navigation bar|bottom nav/i.test(n.name)) return true;
+  for (let n: BaseNode | null = node; n && n !== frame; n = n.parent)
+    if (/tab ?bar|navigation bar|bottom nav/i.test(n.name)) return true;
   return false;
 }

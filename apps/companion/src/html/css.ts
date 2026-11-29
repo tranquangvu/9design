@@ -91,7 +91,8 @@ export function parseBackgroundImage(value: string | undefined, box: { w: number
     if (!m) return { type: "unsupported", what: layer.slice(0, 40) };
     const [, fn, body] = m as unknown as [string, string, string];
     if (fn === "url") return { type: "image", url: body.trim().replace(/^["']|["']$/g, "") };
-    if (fn === "linear-gradient" || fn === "radial-gradient") return parseGradient(fn, body, box) ?? { type: "unsupported", what: fn };
+    if (fn === "linear-gradient" || fn === "radial-gradient")
+      return parseGradient(fn, body, box) ?? { type: "unsupported", what: fn };
     return { type: "unsupported", what: fn };
   });
 }
@@ -109,7 +110,10 @@ function parseGradient(fn: string, body: string, box: { w: number; h: number }):
     args.shift(); // shape / size / position
   }
   const rad = (angle * Math.PI) / 180;
-  const length = fn === "linear-gradient" ? Math.abs(box.w * Math.sin(rad)) + Math.abs(box.h * Math.cos(rad)) : Math.max(box.w, box.h) / 2;
+  const length =
+    fn === "linear-gradient"
+      ? Math.abs(box.w * Math.sin(rad)) + Math.abs(box.h * Math.cos(rad))
+      : Math.max(box.w, box.h) / 2;
 
   const raw: { color: string; position: number | null }[] = [];
   for (const arg of args) {
@@ -117,7 +121,9 @@ function parseGradient(fn: string, body: string, box: { w: number; h: number }):
     const parsed = parseColor(tokens[0]!);
     if (!parsed) continue; // a color hint ("30%") or something unsupported
     const color = toHex(parsed); // keeps fully transparent stops (fades)
-    const positions = tokens.slice(1).map((p) => (p.endsWith("%") ? parseFloat(p) / 100 : p.endsWith("px") && length ? parseFloat(p) / length : null));
+    const positions = tokens
+      .slice(1)
+      .map((p) => (p.endsWith("%") ? parseFloat(p) / 100 : p.endsWith("px") && length ? parseFloat(p) / length : null));
     if (!positions.length) raw.push({ color, position: null });
     for (const position of positions) raw.push({ color, position });
   }
@@ -135,8 +141,12 @@ function parseGradient(fn: string, body: string, box: { w: number; h: number }):
     const step = (raw[j]!.position! - start) / (j - i + 1);
     for (let k = i; k < j; k++) raw[k]!.position = start + step * (k - i + 1);
   }
-  const stops = raw.slice(0, 16).map((s) => ({ color: s.color, position: Math.round(Math.min(1, Math.max(0, s.position!)) * 1000) / 1000 }));
-  return fn === "linear-gradient" ? { type: "linear", angle: Math.round(angle * 100) / 100, stops } : { type: "radial", stops };
+  const stops = raw
+    .slice(0, 16)
+    .map((s) => ({ color: s.color, position: Math.round(Math.min(1, Math.max(0, s.position!)) * 1000) / 1000 }));
+  return fn === "linear-gradient"
+    ? { type: "linear", angle: Math.round(angle * 100) / 100, stops }
+    : { type: "radial", stops };
 }
 
 /** System and generic families Figma cannot use; the next family in the stack (or the default) is used instead. */

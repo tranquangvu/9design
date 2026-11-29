@@ -78,7 +78,11 @@ export async function findBinary(driver: Pick<CliDriver, "binNames" | "binEnv">)
   return undefined;
 }
 
-export function runQuiet(bin: string, args: string[], timeoutMs = 10_000): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+export function runQuiet(
+  bin: string,
+  args: string[],
+  timeoutMs = 10_000,
+): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     execFile(bin, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024, env: childEnv() }, (err, stdout, stderr) =>
       resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) }),
@@ -143,7 +147,13 @@ export function spawnJsonl(
  */
 export function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env = { ...process.env, ...extra };
-  for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "NINEDESIGN_COMPATIBLE_API_KEY"]) {
+  for (const k of [
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "NINEDESIGN_COMPATIBLE_API_KEY",
+  ]) {
     if (!(k in extra)) delete env[k];
   }
   return env;

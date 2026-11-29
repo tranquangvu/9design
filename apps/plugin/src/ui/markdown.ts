@@ -4,7 +4,8 @@
  * Parsed to plain data so the UI renders React elements (never HTML strings: model text is untrusted).
  */
 
-export type Inline = { t: "text" | "bold" | "italic" | "strike" | "code"; v: string } | { t: "link"; v: string; href: string };
+export type Inline =
+  { t: "text" | "bold" | "italic" | "strike" | "code"; v: string } | { t: "link"; v: string; href: string };
 export interface ListItem {
   inline: Inline[];
   /** Nested lists under this item. */
@@ -43,7 +44,13 @@ export function parseInline(text: string): Inline[] {
 
 const isRow = (l: string) => /^\s*\|.*\|\s*$/.test(l);
 const isRule = (l: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
-const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => parseInline(c.trim()));
+const cells = (l: string) =>
+  l
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => parseInline(c.trim()));
 const FENCE = /^\s*```\s*([\w+-]*)/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
@@ -81,7 +88,8 @@ function buildList(entries: Entry[], from: number): [ListBlock, number] {
 }
 
 /** Whether a line starts a block of its own (and so does not continue a list item). */
-const startsBlock = (line: string) => FENCE.test(line) || HEADING.test(line) || HR.test(line) || ITEM.test(line) || QUOTE.test(line);
+const startsBlock = (line: string) =>
+  FENCE.test(line) || HEADING.test(line) || HR.test(line) || ITEM.test(line) || QUOTE.test(line);
 
 export function parseMarkdown(text: string): Block[] {
   const lines = text.split("\n");
@@ -144,7 +152,12 @@ export function parseMarkdown(text: string): Block[] {
         if (m && !HR.test(l)) {
           const marker = m[2]!;
           const ordered = /\d/.test(marker);
-          entries.push({ indent: m[1]!.replace(/\t/g, "  ").length, ordered, num: ordered ? parseInt(marker, 10) : 1, text: m[3]! });
+          entries.push({
+            indent: m[1]!.replace(/\t/g, "  ").length,
+            ordered,
+            num: ordered ? parseInt(marker, 10) : 1,
+            text: m[3]!,
+          });
         } else if (blank(l)) {
           // A blank line inside a list only continues it when another item follows.
           const next = lines.slice(i + 1).find((x) => !blank(x));
@@ -155,7 +168,7 @@ export function parseMarkdown(text: string): Block[] {
         } else break;
       }
       i--;
-      for (let j = 0; j < entries.length; ) {
+      for (let j = 0; j < entries.length;) {
         const [list, next] = buildList(entries, j);
         blocks.push(list);
         j = next;

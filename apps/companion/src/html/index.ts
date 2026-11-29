@@ -17,7 +17,10 @@ export interface HtmlToDslOptions {
   name?: string;
   signal?: AbortSignal;
   /** The project's design system: extra Tailwind input (theme + kit) and token/text-style binding. */
-  design?: { css: string } & Pick<ConvertOptions, "tokens" | "classTokens" | "textStyles" | "snapSpacing" | "instance" | "effectStyles">;
+  design?: { css: string } & Pick<
+    ConvertOptions,
+    "tokens" | "classTokens" | "textStyles" | "snapSpacing" | "instance" | "effectStyles"
+  >;
 }
 
 export interface HtmlToDslResult {
@@ -64,6 +67,14 @@ export async function htmlToDsl(opts: HtmlToDslOptions): Promise<HtmlToDslResult
   });
   // The converter's output must be valid render input; a failure here is a converter bug, not the model's.
   const checked = RenderInput.safeParse({ nodes: result.nodes });
-  if (!checked.success) throw new Error(`Internal HTML conversion error: ${z.prettifyError(checked.error).slice(0, 800)}`);
-  return { nodes: checked.data.nodes, warnings: [...snap.warnings, ...result.warnings], ids: result.ids, checks: result.checks, photos: result.photos, shared: result.shared };
+  if (!checked.success)
+    throw new Error(`Internal HTML conversion error: ${z.prettifyError(checked.error).slice(0, 800)}`);
+  return {
+    nodes: checked.data.nodes,
+    warnings: [...snap.warnings, ...result.warnings],
+    ids: result.ids,
+    checks: result.checks,
+    photos: result.photos,
+    shared: result.shared,
+  };
 }

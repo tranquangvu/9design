@@ -1,4 +1,4 @@
-import * as React from "react";
+import type * as React from "react";
 import { cn } from "../../lib/utils";
 
 /** shadcn/ui Label (Base UI flavor: a plain label). */

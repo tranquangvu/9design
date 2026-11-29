@@ -7,7 +7,11 @@ import type { DesignSystem, DesignSystemState } from "./design";
  */
 
 export const DEFAULT_PORT = 7777;
+
+/** Bumped on incompatible changes: the companion rejects a plugin that says hello with another version. */
 export const PROTOCOL_VERSION = 12;
+
+// ---------- models and providers ----------
 
 /**
  * Where a model runs.
@@ -15,13 +19,16 @@ export const PROTOCOL_VERSION = 12;
  *    "compatible" (any OpenAI-compatible endpoint: OpenRouter, DeepSeek, Groq, Ollama, LM Studio, …)
  *  - CLI providers run an agent CLI the user installed and signed in to
  *    themselves, on their own plan: claude-code, codex. (No Gemini CLI: Google's
- *    terms forbid third-party software using its Google-account login.), gemini-cli
+ *    terms forbid third-party software using its Google-account login.)
  */
-export type ProviderId = "anthropic" | "openai" | "gemini" | "compatible" | "claude-code" | "codex";
 export const API_PROVIDERS = ["anthropic", "openai", "gemini", "compatible"] as const;
 export type ApiProviderId = (typeof API_PROVIDERS)[number];
+
 export const CLI_PROVIDERS = ["claude-code", "codex"] as const;
 export type CliProviderId = (typeof CLI_PROVIDERS)[number];
+
+export type ProviderId = ApiProviderId | CliProviderId;
+
 export const isApiProvider = (p: ProviderId): p is ApiProviderId => (API_PROVIDERS as readonly string[]).includes(p);
 
 /** A model choice: which provider, which model id ("default" = the CLI's own default). */
@@ -29,6 +36,8 @@ export interface ModelRef {
   provider: ProviderId;
   model: string;
 }
+
+/** Model ids the companion accepts from the plugin (provider ids like "claude-opus-4-5", "openai/gpt-5", "llama3:8b"). */
 export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 export const sameModel = (a: ModelRef | null | undefined, b: ModelRef | null | undefined) =>
   !!a && !!b && a.provider === b.provider && a.model === b.model;
@@ -70,6 +79,8 @@ export interface ProviderInfo {
   baseUrl?: string;
   cli?: CliStatus;
 }
+
+// ---------- sessions and workspace ----------
 
 export interface SessionSummary {
   id: string;
@@ -146,7 +157,13 @@ export interface Workspace {
   /** Figma comments: whether a token is set (it stays in the companion) and this project's file key. */
   figma: { token: boolean; fileKey: string | null };
   /** Where the agent may look for design references: the built-in sites and the user's own links (all projects). */
-  references: { builtin: { host: string; about: string }[]; links: ReferenceLink[]; /** Reference pages kept on disk so they open without a browser. */ cached: number; library: ReferenceLibraryStatus };
+  references: {
+    builtin: { host: string; about: string }[];
+    links: ReferenceLink[];
+    /** Reference pages kept on disk so they open without a browser. */
+    cached: number;
+    library: ReferenceLibraryStatus;
+  };
 }
 
 /** Stock photo services the companion searches for <img data-photo> (with the user's own key). */
@@ -235,6 +252,7 @@ export interface Flow {
   diagramId?: string;
 }
 
+/** Where the user is in Figma when they send a prompt (or move the selection). */
 export interface PromptContext {
   fileName: string;
   pageName: string;
@@ -244,6 +262,7 @@ export interface PromptContext {
 }
 
 // ---------- plugin -> companion ----------
+
 /** An image the user attached to a prompt (screenshot, reference, sketch), resized by the plugin. */
 export interface Attachment {
   mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
@@ -260,6 +279,7 @@ export interface AttachedFile {
   text: string;
 }
 
+/** Messages the plugin sends. "hello" comes first: nothing else is accepted before the pairing token checks out. */
 export type ClientMessage =
   | { type: "hello"; token: string; projectId: string; protocol: number }
   /** Verify and store a key for an API provider. baseUrl only for "compatible" (key may be empty for local servers). */
@@ -269,7 +289,15 @@ export type ClientMessage =
    * Text starting with "/" is a command: /init, /compact, /remember <text>.
    * model: the model for this prompt (null = the saved default).
    */
-  | { type: "prompt"; sessionId: string | null; text: string; context: PromptContext; model: ModelRef | null; attachments?: Attachment[]; files?: AttachedFile[] }
+  | {
+      type: "prompt";
+      sessionId: string | null;
+      text: string;
+      context: PromptContext;
+      model: ModelRef | null;
+      attachments?: Attachment[];
+      files?: AttachedFile[];
+    }
   | { type: "tool_result"; callId: string; ok: true; result: unknown }
   | { type: "tool_result"; callId: string; ok: false; error: string }
   | { type: "abort" }
@@ -310,9 +338,21 @@ export type ClientMessage =
   | { type: "set_design_system"; system: DesignSystem; apply: boolean };
 
 // ---------- companion -> plugin ----------
+
+/** Messages the companion sends (replies, streamed output and tool calls for the canvas). */
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
-  | { type: "hello_ok"; protocol: number; mcpUrl: string; providers: ProviderInfo[]; defaultModel: ModelRef | null; /** Companion version, and a newer published one when there is. */ version?: string; update?: string }
+  | {
+      type: "hello_ok";
+      protocol: number;
+      mcpUrl: string;
+      providers: ProviderInfo[];
+      defaultModel: ModelRef | null;
+      /** Companion version. */
+      version?: string;
+      /** A newer published version, when there is one. */
+      update?: string;
+    }
   /** Provider list and default model changed (keys saved, CLIs checked, model lists loaded). */
   | { type: "providers"; providers: ProviderInfo[]; defaultModel: ModelRef | null }
   | { type: "auth_error"; message: string }
@@ -326,7 +366,14 @@ export type ServerMessage =
    * source: "agent" = the companion's own agent loop, "mcp" = an external agent (e.g. Claude Code).
    */
   | { type: "tool_call"; callId: string; name: string; input: unknown; assets?: AssetMap; source: ToolSource }
-  | { type: "turn_end"; stopReason: string; usage: Usage; model?: ModelRef; /** Estimated US dollars (Claude API models only). */ costUsd?: number }
+  | {
+      type: "turn_end";
+      stopReason: string;
+      usage: Usage;
+      model?: ModelRef;
+      /** Estimated US dollars (Claude API models only). */
+      costUsd?: number;
+    }
   | { type: "workspace"; workspace: Workspace }
   /** The current session's flow (plan and per-page progress), or null. */
   | { type: "flow"; flow: Flow | null }
@@ -340,6 +387,4 @@ export type ServerMessage =
 
 /** Simplified transcript entry for displaying a past session in the UI. */
 export type HistoryItem =
-  | { role: "user"; text: string }
-  | { role: "assistant"; text: string; model?: string }
-  | { role: "tool"; name: string };
+  { role: "user"; text: string } | { role: "assistant"; text: string; model?: string } | { role: "tool"; name: string };

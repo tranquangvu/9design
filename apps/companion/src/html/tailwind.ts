@@ -30,7 +30,34 @@ const loadSource = () =>
       ? Promise.resolve(__TAILWIND_CSS__)
       : readFile(createRequire(import.meta.url).resolve("tailwindcss/index.css"), "utf8"));
 
-let defaultCompiler: ReturnType<typeof compile> | undefined;
+type Compiler = ReturnType<typeof compile>;
+
+/**
+ * Compiled stylesheets by their extra input (the design system's theme and kit, the page's
+ * `<style type="text/tailwindcss">` blocks). Compiling parses all of Tailwind plus the kit, which
+ * costs far more than building a page's classes, and a project renders with the same input every
+ * time (and once per width for responsive groups). The key is the exact input, so a changed
+ * design system compiles again. Like the default compiler before it, a cached one accumulates the
+ * classes of every page it built: rules for classes a page does not use match nothing in it.
+ */
+const compilers = new Map<string, Compiler>();
+const MAX_COMPILERS = 4;
+
+function compilerFor(css: string, extra: string[]): Compiler {
+  const key = extra.join("\n");
+  const cached = compilers.get(key);
+  if (cached) {
+    // Most recently used last, so the oldest is the one dropped.
+    compilers.delete(key);
+    compilers.set(key, cached);
+    return cached;
+  }
+
+  const compiler = compile(extra.length ? `${css}\n${BASE}\n${key}` : `${css}\n${BASE}`);
+  compilers.set(key, compiler);
+  if (compilers.size > MAX_COMPILERS) compilers.delete(compilers.keys().next().value!);
+  return compiler;
+}
 
 /** Class names used in the document (Tailwind ignores the ones that are not utilities). */
 export function candidates(html: string): string[] {
@@ -44,13 +71,15 @@ export function candidates(html: string): string[] {
 /** CSS for the document: preflight, theme and the utilities it uses, plus `<style type="text/tailwindcss">` blocks. */
 export async function tailwindCss(html: string, extra: string[]): Promise<string> {
   const css = await loadSource();
-  const compiler = extra.length
-    ? compile(`${css}\n${BASE}\n${extra.join("\n")}`)
-    : (defaultCompiler ??= compile(`${css}\n${BASE}`));
+  const key = extra.join("\n");
+  const compiler = compilerFor(css, extra);
   try {
     return (await compiler).build(candidates(html));
   } catch (err) {
-    if (!extra.length) defaultCompiler = undefined;
-    throw new Error(`Tailwind could not compile the styles: ${err instanceof Error ? err.message : String(err)}`);
+    // A failed compile (invalid CSS in a block) must not be served again.
+    if (compilers.get(key) === compiler) compilers.delete(key);
+    throw new Error(`Tailwind could not compile the styles: ${err instanceof Error ? err.message : String(err)}`, {
+      cause: err,
+    });
   }
 }

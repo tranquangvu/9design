@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timeAgo } from "../src/ui/Sessions";
+import { timeAgo } from "../src/ui/sessions";
 
 describe("chat list", () => {
   it("says how long ago a chat was used", () => {

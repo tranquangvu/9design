@@ -25,7 +25,13 @@ export async function readImage(file: File): Promise<Attachment> {
     // Screenshots stay crisp as PNG; photos and big images go as JPEG.
     const png = file.type === "image/png" && width * height <= 1_200_000;
     const dataUrl = canvas.toDataURL(png ? "image/png" : "image/jpeg", 0.85);
-    return { mediaType: png ? "image/png" : "image/jpeg", data: dataUrl.slice(dataUrl.indexOf(",") + 1), name: file.name, width, height };
+    return {
+      mediaType: png ? "image/png" : "image/jpeg",
+      data: dataUrl.slice(dataUrl.indexOf(",") + 1),
+      name: file.name,
+      width,
+      height,
+    };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -39,10 +45,12 @@ export interface TextFile {
   text: string;
 }
 
-const TEXT_FILE = /\.(md|mdx|markdown|txt|json|csv|tsv|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|vue|svelte|astro|svg|ya?ml|toml|xml)$/i;
+const TEXT_FILE =
+  /\.(md|mdx|markdown|txt|json|csv|tsv|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|vue|svelte|astro|svg|ya?ml|toml|xml)$/i;
 /** Never sent: dependencies, build output, version control, secrets. */
 const SKIP_DIR = /(^|\/)(node_modules|\.git|dist|build|out|\.next|\.nuxt|\.cache|coverage|\.turbo|vendor)(\/|$)/;
-const SECRET = /(^|\/)(\.env[^/]*|[^/]*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|\.pypirc|credentials[^/]*)$/i;
+const SECRET =
+  /(^|\/)(\.env[^/]*|[^/]*\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|\.pypirc|credentials[^/]*)$/i;
 export const MAX_TEXT_FILE = 200_000;
 export const MAX_TEXT_TOTAL = 600_000;
 export const MAX_FILES = 200;
@@ -60,11 +68,13 @@ export function classifyFile(path: string, size: number, type: string): FileKind
     if (size > MAX_TEXT_FILE) return { kind: "skip", reason: `larger than ${Math.round(MAX_TEXT_FILE / 1000)} KB` };
     return { kind: "text" };
   }
-  if (/\.pdf$/i.test(path) || type === "application/pdf") return { kind: "skip", reason: "PDFs are not supported yet; paste the text or a screenshot" };
+  if (/\.pdf$/i.test(path) || type === "application/pdf")
+    return { kind: "skip", reason: "PDFs are not supported yet; paste the text or a screenshot" };
   return { kind: "skip", reason: "not an image or a text file" };
 }
 
-const relPath = (f: File & { webkitRelativePath?: string; fullPath?: string }) => (f.fullPath ?? f.webkitRelativePath ?? f.name).replace(/^\/+/, "") || f.name;
+const relPath = (f: File & { webkitRelativePath?: string; fullPath?: string }) =>
+  (f.fullPath ?? f.webkitRelativePath ?? f.name).replace(/^\/+/, "") || f.name;
 
 /** Files under dropped folders (DataTransfer entries), with their paths. */
 export async function filesFromDrop(items: DataTransferItemList): Promise<File[]> {
@@ -99,7 +109,10 @@ export interface ReadResult {
 }
 
 /** Sort what the user attached into images (up to MAX_IMAGES) and text files, within the budgets. */
-export async function readAttached(list: File[], have: { images: number; textChars: number; files: number }): Promise<ReadResult> {
+export async function readAttached(
+  list: File[],
+  have: { images: number; textChars: number; files: number },
+): Promise<ReadResult> {
   const out: ReadResult = { images: [], files: [], skipped: [] };
   let quiet = 0;
   let chars = have.textChars;

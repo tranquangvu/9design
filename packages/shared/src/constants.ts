@@ -11,9 +11,7 @@ export const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
  * and fetching in the companion keeps the plugin's networkAccess minimal.
  */
 export type Asset =
-  | { kind: "svg"; svg: string }
-  | { kind: "image"; base64: string; mime: string }
-  | { kind: "error"; message: string };
+  { kind: "svg"; svg: string } | { kind: "image"; base64: string; mime: string } | { kind: "error"; message: string };
 export type AssetMap = Record<string, Asset>;
 export const iconAssetKey = (icon: string) => `icon:${icon}`;
 

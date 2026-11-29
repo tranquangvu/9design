@@ -120,7 +120,9 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
   if (brief) sections.push(`# Project brief (PROJECT.md)\n${brief}`);
   if (userMemory.length || projectMemory.length) {
     const list = (items: string[]) => (items.length ? items.map((i) => `- ${i}`).join("\n") : "- (none)");
-    sections.push(`# Remembered\n## About the user\n${list(userMemory)}\n## About this project\n${list(projectMemory)}`);
+    sections.push(
+      `# Remembered\n## About the user\n${list(userMemory)}\n## About this project\n${list(projectMemory)}`,
+    );
   }
   const index = skillsIndex(skills);
   if (index) sections.push(index);

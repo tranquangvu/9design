@@ -39,12 +39,28 @@ export function parseRobots(text: string): RobotsRules {
   return rules;
 }
 
-/** A robots pattern (`*` wildcard, `$` end anchor) against a path with its query. */
-function matches(pattern: string, path: string): boolean {
+/** Compiled patterns: every navigation of the reference browser checks a site's whole rule list. */
+const patterns = new Map<string, RegExp>();
+const MAX_PATTERNS = 2_000;
+
+/** A robots pattern (`*` wildcard, `$` end anchor) as a regular expression. */
+function compilePattern(pattern: string): RegExp {
+  let re = patterns.get(pattern);
+  if (re) return re;
+
   const anchored = pattern.endsWith("$");
-  const body = (anchored ? pattern.slice(0, -1) : pattern).split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
-  return new RegExp(`^${body}${anchored ? "$" : ""}`).test(path);
+  const body = (anchored ? pattern.slice(0, -1) : pattern)
+    .split("*")
+    .map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  re = new RegExp(`^${body}${anchored ? "$" : ""}`);
+  if (patterns.size >= MAX_PATTERNS) patterns.clear();
+  patterns.set(pattern, re);
+  return re;
 }
+
+/** A robots pattern against a path with its query. */
+const matches = (pattern: string, path: string) => compilePattern(pattern).test(path);
 
 /** The longest matching rule decides; a tie goes to Allow. */
 export function robotsAllow(rules: RobotsRules, url: URL): boolean {

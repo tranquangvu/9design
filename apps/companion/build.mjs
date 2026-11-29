@@ -27,4 +27,7 @@ await esbuild.build({
 });
 await chmod("dist/9design.mjs", 0o755);
 // Notices for code this package derives from (shadcn/ui themes and presets) ship next to it.
-await copyFile(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), new URL("THIRD_PARTY_NOTICES.md", import.meta.url));
+await copyFile(
+  new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url),
+  new URL("THIRD_PARTY_NOTICES.md", import.meta.url),
+);

@@ -26,13 +26,31 @@ const EASING: Record<string, Easing["type"]> = {
 };
 
 function easing(e: Ease | undefined): Easing {
-  if (Array.isArray(e)) return { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: e[0]!, y1: e[1]!, x2: e[2]!, y2: e[3]! } };
+  if (Array.isArray(e))
+    return { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: e[0]!, y1: e[1]!, x2: e[2]!, y2: e[3]! } };
   return { type: EASING[e ?? "ease-out"] ?? "EASE_OUT" };
 }
 
 const DIRECTION = { left: "LEFT", right: "RIGHT", up: "TOP", down: "BOTTOM" } as const;
-const NAVIGATION = { navigate: "NAVIGATE", overlay: "OVERLAY", swap: "SWAP", "scroll-to": "SCROLL_TO", "change-to": "CHANGE_TO" } as const;
-const KEY_CODES: Record<string, number> = { enter: 13, escape: 27, esc: 27, space: 32, tab: 9, backspace: 8, arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40 };
+const NAVIGATION = {
+  navigate: "NAVIGATE",
+  overlay: "OVERLAY",
+  swap: "SWAP",
+  "scroll-to": "SCROLL_TO",
+  "change-to": "CHANGE_TO",
+} as const;
+const KEY_CODES: Record<string, number> = {
+  enter: 13,
+  escape: 27,
+  esc: 27,
+  space: 32,
+  tab: 9,
+  backspace: 8,
+  arrowleft: 37,
+  arrowup: 38,
+  arrowright: 39,
+  arrowdown: 40,
+};
 
 function transition(a: PrototypeInput["interactions"][number]["animation"]): Transition | null {
   const t = a ?? { type: "smart-animate" as const, durationMs: 300, easing: "ease-out" as const };
@@ -48,8 +66,22 @@ function transition(a: PrototypeInput["interactions"][number]["animation"]): Tra
     case "scroll-animate":
       return { type: "SCROLL_ANIMATE", easing: easing(t.easing), duration };
     default: {
-      const type = ({ "move-in": "MOVE_IN", "move-out": "MOVE_OUT", push: "PUSH", "slide-in": "SLIDE_IN", "slide-out": "SLIDE_OUT" } as const)[t.type];
-      return { type, direction: DIRECTION[t.direction ?? "left"], matchLayers: false, easing: easing(t.easing), duration };
+      const type = (
+        {
+          "move-in": "MOVE_IN",
+          "move-out": "MOVE_OUT",
+          push: "PUSH",
+          "slide-in": "SLIDE_IN",
+          "slide-out": "SLIDE_OUT",
+        } as const
+      )[t.type];
+      return {
+        type,
+        direction: DIRECTION[t.direction ?? "left"],
+        matchLayers: false,
+        easing: easing(t.easing),
+        duration,
+      };
     }
   }
 }
@@ -108,14 +140,16 @@ export async function prototype(input: PrototypeInput) {
       continue;
     }
     const f = frame as FrameNode;
-    f.overflowDirection = ({ none: "NONE", vertical: "VERTICAL", horizontal: "HORIZONTAL", both: "BOTH" } as const)[s.overflow];
+    f.overflowDirection = ({ none: "NONE", vertical: "VERTICAL", horizontal: "HORIZONTAL", both: "BOTH" } as const)[
+      s.overflow
+    ];
     if (s.fixedChildren !== undefined) f.numberOfFixedChildren = Math.min(s.fixedChildren, f.children.length);
     // Content must overflow the frame to scroll: clip it.
     if (s.overflow !== "none") f.clipsContent = true;
   }
 
   // Group by node: one setReactionsAsync per node.
-  const byNode = new Map<string, Reaction[]>();
+  const byNode = new Map<string, { node: SceneNode & ReactionMixin; reactions: Reaction[] }>();
   for (const i of input.interactions) {
     try {
       const node = await figma.getNodeByIdAsync(i.nodeId);
@@ -128,7 +162,8 @@ export async function prototype(input: PrototypeInput) {
       } else {
         if (!i.targetId) throw new Error(`${i.action} needs targetId`);
         let target = await figma.getNodeByIdAsync(i.targetId);
-        if (!target || target.type === "PAGE" || target.type === "DOCUMENT") throw new Error(`target ${i.targetId} not found`);
+        if (!target || target.type === "PAGE" || target.type === "DOCUMENT")
+          throw new Error(`target ${i.targetId} not found`);
         // Navigate, overlay and swap land on top-level frames.
         if ((i.action === "navigate" || i.action === "overlay" || i.action === "swap") && topFrame(target) !== target) {
           const top = topFrame(target);
@@ -138,8 +173,13 @@ export async function prototype(input: PrototypeInput) {
         }
         if (i.action === "navigate" && (i.animation?.type ?? "smart-animate") === "smart-animate") {
           const from = topFrame(node);
-          const shared = from ? [...layerNames(from)].filter((n) => layerNames(target as SceneNode).has(n)).length : 0;
-          if (shared < 2) warnings.push(`Smart Animate "${node.name}" → "${target.name}": the frames share almost no layer names, so it will mostly cross-fade. Give animating layers the same names (data-name) in both frames.`);
+          // The target's names once, not once per layer of the source frame (each is a full tree walk).
+          const there = layerNames(target as SceneNode);
+          const shared = from ? [...layerNames(from)].filter((n) => there.has(n)).length : 0;
+          if (shared < 2)
+            warnings.push(
+              `Smart Animate "${node.name}" → "${target.name}": the frames share almost no layer names, so it will mostly cross-fade. Give animating layers the same names (data-name) in both frames.`,
+            );
         }
         action = {
           type: "NODE",
@@ -149,16 +189,16 @@ export async function prototype(input: PrototypeInput) {
           ...(i.action === "navigate" ? { resetScrollPosition: true } : {}),
         };
       }
-      const list = byNode.get(node.id) ?? [];
-      list.push({ trigger: trigger(i), actions: [action] });
-      byNode.set(node.id, list);
+      const reaction: Reaction = { trigger: trigger(i), actions: [action] };
+      const entry = byNode.get(node.id);
+      if (entry) entry.reactions.push(reaction);
+      else byNode.set(node.id, { node: node as SceneNode & ReactionMixin, reactions: [reaction] });
     } catch (err) {
       warnings.push(`${i.trigger} → ${i.action} on ${i.nodeId}: ${err instanceof Error ? err.message : err}`);
     }
   }
 
-  for (const [id, reactions] of byNode) {
-    const node = (await figma.getNodeByIdAsync(id)) as SceneNode & ReactionMixin;
+  for (const { node, reactions } of byNode.values()) {
     try {
       await node.setReactionsAsync(input.replace ? reactions : [...node.reactions, ...reactions]);
       applied += reactions.length;
@@ -176,7 +216,10 @@ export async function prototype(input: PrototypeInput) {
       continue;
     }
     const p = page as PageNode;
-    p.flowStartingPoints = [...p.flowStartingPoints.filter((f) => f.name !== start.name && f.nodeId !== frame.id), { nodeId: frame.id, name: start.name }];
+    p.flowStartingPoints = [
+      ...p.flowStartingPoints.filter((f) => f.name !== start.name && f.nodeId !== frame.id),
+      { nodeId: frame.id, name: start.name },
+    ];
   }
 
   return { applied, warnings, hint: applied ? "Press Present (or the play button) in Figma to try it." : undefined };
@@ -215,14 +258,18 @@ function keyframeValue(track: MotionTrack, value: number | string): KeyframeValu
 
 function motionApi(): MotionAPI {
   const api = (figma as PluginAPI & { motion?: MotionAPI }).motion;
-  if (!api) throw new Error("Figma Motion is not available in this Figma version. Use the prototype tool (Smart Animate) instead.");
+  if (!api)
+    throw new Error(
+      "Figma Motion is not available in this Figma version. Use the prototype tool (Smart Animate) instead.",
+    );
   return api;
 }
 
 /** Make sure the node's timeline is long enough for its last keyframe. */
 function stretchTimeline(node: SceneNode, end: number) {
   const n = node as SceneNode & { setTimelineDuration?: (id: string, duration: number) => void };
-  for (const t of node.timelines ?? []) if (t.duration < end && typeof n.setTimelineDuration === "function") n.setTimelineDuration(t.id, end);
+  for (const t of node.timelines ?? [])
+    if (t.duration < end && typeof n.setTimelineDuration === "function") n.setTimelineDuration(t.id, end);
 }
 
 export async function motion(input: MotionInput) {
@@ -249,7 +296,10 @@ export async function motion(input: MotionInput) {
       const node = (await figma.getNodeByIdAsync(t.nodeId)) as SceneNode | null;
       if (!node || !("applyManualKeyframeTrack" in node)) throw new Error("not an animatable layer");
       const keyframes = [...t.keyframes].sort((a, b) => a.at - b.at);
-      const fields: KeyframeField[] = t.property === "fill" ? [{ type: "INDEXED_ITEM", collection: "fills", index: 0 }] : FLOAT_FIELDS[t.property]!.map((name) => ({ type: "PROPERTY" as const, name }));
+      const fields: KeyframeField[] =
+        t.property === "fill"
+          ? [{ type: "INDEXED_ITEM", collection: "fills", index: 0 }]
+          : FLOAT_FIELDS[t.property]!.map((name) => ({ type: "PROPERTY" as const, name }));
       for (const field of fields) {
         node.applyManualKeyframeTrack(field, {
           baseValue: keyframeValue(t, keyframes[0]!.value),
@@ -271,7 +321,13 @@ export async function motion(input: MotionInput) {
     for (const s of input.styles) {
       try {
         const style = available.find((a) => a.name.toLowerCase() === s.style.toLowerCase());
-        if (!style) throw new Error(`no animation style "${s.style}" (available: ${available.map((a) => a.name).slice(0, 30).join(", ")})`);
+        if (!style)
+          throw new Error(
+            `no animation style "${s.style}" (available: ${available
+              .map((a) => a.name)
+              .slice(0, 30)
+              .join(", ")})`,
+          );
         const node = (await figma.getNodeByIdAsync(s.nodeId)) as SceneNode | null;
         if (!node || !("applyAnimationStyle" in node)) throw new Error("not an animatable layer");
         node.applyAnimationStyle(style.styleId, {
@@ -287,7 +343,12 @@ export async function motion(input: MotionInput) {
     }
   }
 
-  return { tracks, styles, warnings, hint: tracks || styles ? "Play the frame's Motion timeline in Figma to preview." : undefined };
+  return {
+    tracks,
+    styles,
+    warnings,
+    hint: tracks || styles ? "Play the frame's Motion timeline in Figma to preview." : undefined,
+  };
 }
 
 /** Figma animation styles for get_design_context (empty when Motion is unavailable). */
@@ -296,7 +357,11 @@ export function animationStyles(): { name: string; description?: string; props?:
     return motionApi()
       .figmaAnimationStyles()
       .slice(0, 60)
-      .map((s) => ({ name: s.name, ...(s.description ? { description: s.description } : {}), ...(s.props ? { props: { ...s.props } } : {}) }));
+      .map((s) => ({
+        name: s.name,
+        ...(s.description ? { description: s.description } : {}),
+        ...(s.props ? { props: { ...s.props } } : {}),
+      }));
   } catch {
     return [];
   }
@@ -316,14 +381,23 @@ export async function wireStates({ setIds }: { setIds: string[] }) {
         .map(([k, val]) => `${k}=${val}`)
         .sort()
         .join(",");
-    const sibling = (v: ComponentNode, state: string) => variants.find((o) => o.variantProperties?.State === state && key(o) === key(v));
+    const sibling = (v: ComponentNode, state: string) =>
+      variants.find((o) => o.variantProperties?.State === state && key(o) === key(v));
     for (const v of variants) {
       const state = v.variantProperties?.State;
       const hover = sibling(v, "Hover");
       const pressed = sibling(v, "Pressed");
       const reactions: Reaction[] = [];
-      if (state === "Default" && hover) reactions.push({ trigger: { type: "ON_HOVER" }, actions: [{ type: "NODE", destinationId: hover.id, navigation: "CHANGE_TO", transition: quick(0.15) }] });
-      if ((state === "Default" || state === "Hover") && pressed) reactions.push({ trigger: { type: "ON_PRESS" }, actions: [{ type: "NODE", destinationId: pressed.id, navigation: "CHANGE_TO", transition: quick(0.1) }] });
+      if (state === "Default" && hover)
+        reactions.push({
+          trigger: { type: "ON_HOVER" },
+          actions: [{ type: "NODE", destinationId: hover.id, navigation: "CHANGE_TO", transition: quick(0.15) }],
+        });
+      if ((state === "Default" || state === "Hover") && pressed)
+        reactions.push({
+          trigger: { type: "ON_PRESS" },
+          actions: [{ type: "NODE", destinationId: pressed.id, navigation: "CHANGE_TO", transition: quick(0.1) }],
+        });
       if (!reactions.length) continue;
       try {
         await v.setReactionsAsync(reactions);

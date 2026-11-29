@@ -19,9 +19,13 @@ describe("illustrations", () => {
       const u = String(url instanceof Request ? url.url : url);
       expect(u).toMatch(/^https:\/\/api\.openai\.com\/v1\/images\/generations/);
       bodies.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify({ created: 1, data: [{ b64_json: png }] }), { headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ created: 1, data: [{ b64_json: png }] }), {
+        headers: { "content-type": "application/json" },
+      });
     });
-    const r = await generateIllustrations([{ query: "flat illustration of a calm inbox", width: 600, height: 400 }], { openai: "sk-test" });
+    const r = await generateIllustrations([{ query: "flat illustration of a calm inbox", width: 600, height: 400 }], {
+      openai: "sk-test",
+    });
     expect(bodies[0]).toMatchObject({ size: "1536x1024", output_format: "png", n: 1 });
     expect(bodies[0].prompt).toContain("flat illustration of a calm inbox");
     expect(r.provider).toBe("OpenAI");

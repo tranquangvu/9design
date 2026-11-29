@@ -1,8 +1,8 @@
 import type { AssetMap, Fill, Shadow, TextFill, UpdateProps } from "@9design/shared";
 import { nodeImage } from "./canvas";
 import { gradientPaint, parseHex, solid } from "./color";
-import { isItalic, loadNodeFonts, resolveFont, weightOf } from "./fonts";
-import { applyColor, setPaints, setRangePaints, type Tokens } from "./tokens";
+import { isItalic, loadFont, loadNodeFonts, resolveFont, weightOf } from "./fonts";
+import { applyColor, setPaints, setRangePaints, Tokens } from "./tokens";
 
 /**
  * Applying DSL properties to Figma nodes. Shared by render (new nodes,
@@ -13,7 +13,12 @@ export interface Ctx {
   warnings: string[];
   tokens: Tokens;
   assets: AssetMap;
+  /** Images already made in this tool call, by url: a picture used many times is decoded or exported once. */
+  images: Map<string, Image>;
 }
+
+/** A fresh context for one render or update call. */
+export const newCtx = (assets: AssetMap): Ctx => ({ warnings: [], tokens: new Tokens(), assets, images: new Map() });
 
 /** Superset of every node's properties; specs and update payloads both fit. */
 export type Props = UpdateProps & { id?: string };
@@ -54,7 +59,8 @@ export async function attempt(ctx: Ctx, label: string, fn: () => unknown | Promi
 export const isAutoLayout = (node: BaseNode | null): boolean =>
   !!node && "layoutMode" in node && (node as FrameNode).layoutMode !== "NONE";
 
-export async function applyCommon(node: SceneNode, p: Props, ctx: Ctx) {
+/** Name, opacity and visibility (every node type). */
+export function applyCommon(node: SceneNode, p: Props) {
   if (p.name !== undefined) node.name = p.name;
   if (p.opacity !== undefined && "opacity" in node) node.opacity = p.opacity;
   if (p.visible !== undefined) node.visible = p.visible;
@@ -75,7 +81,8 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     if (p.wrap !== undefined && f.layoutMode === "HORIZONTAL") f.layoutWrap = p.wrap ? "WRAP" : "NO_WRAP";
     if (p.padding !== undefined) {
       unbind(f, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]);
-      const [top, right, bottom, left] = typeof p.padding === "number" ? [p.padding, p.padding, p.padding, p.padding] : p.padding;
+      const [top, right, bottom, left] =
+        typeof p.padding === "number" ? [p.padding, p.padding, p.padding, p.padding] : p.padding;
       Object.assign(f, { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left });
     }
   });
@@ -95,7 +102,9 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
   });
   await attempt(ctx, `${label} scroll`, () => {
     if (p.scroll === undefined) return;
-    f.overflowDirection = ({ none: "NONE", vertical: "VERTICAL", horizontal: "HORIZONTAL", both: "BOTH" } as const)[p.scroll];
+    f.overflowDirection = ({ none: "NONE", vertical: "VERTICAL", horizontal: "HORIZONTAL", both: "BOTH" } as const)[
+      p.scroll
+    ];
     // Content must overflow a clipped frame to scroll.
     if (p.scroll !== "none") f.clipsContent = true;
   });
@@ -103,7 +112,12 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
 }
 
 /** Fills for frames and shapes: a color (tokens bind to variables/styles), a gradient, an image or a list (bottom to top). */
-export async function applyFills(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin, value: Fill | Fill[], ctx: Ctx, label: string) {
+export async function applyFills(
+  node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin,
+  value: Fill | Fill[],
+  ctx: Ctx,
+  label: string,
+) {
   if (typeof value === "string") return applyColor(node, "fills", value, ctx.tokens, ctx.warnings);
   const paints: Paint[] = [];
   for (const fill of Array.isArray(value) ? value : [value]) paints.push(...(await paintsFor(fill, ctx, label)));
@@ -118,19 +132,28 @@ async function paintsFor(fill: Fill, ctx: Ctx, label: string): Promise<Paint[]> 
     return style?.type === "PAINT" ? [...(style as PaintStyle).paints] : [];
   }
   if (fill.type === "image") {
-    const layerImage = await nodeImage(fill.url, ctx);
-    if (layerImage) return [{ type: "IMAGE", imageHash: layerImage.hash, scaleMode: FIT[fill.fit ?? "fill"] }];
+    const image = (await nodeImage(fill.url, ctx)) ?? assetImage(fill.url, ctx);
+    if (image) return [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[fill.fit ?? "fill"] }];
     const asset = ctx.assets[fill.url];
-    if (asset?.kind === "image") {
-      const image = figma.createImage(figma.base64Decode(asset.base64));
-      return [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[fill.fit ?? "fill"] }];
-    }
-    ctx.warnings.push(`${label}: background image unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}).`);
+    ctx.warnings.push(
+      `${label}: background image unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}).`,
+    );
     return [solid("#E5E7EB")!];
   }
   const paint = gradientPaint(fill);
   if (!paint) ctx.warnings.push(`${label}: gradient stops must be hex colors.`);
   return paint ? [paint] : [];
+}
+
+/** The downloaded image asset for a url as a Figma image, decoded once per tool call. */
+export function assetImage(url: string, ctx: Ctx): Image | null {
+  const cached = ctx.images.get(url);
+  if (cached) return cached;
+  const asset = ctx.assets[url];
+  if (asset?.kind !== "image") return null;
+  const image = figma.createImage(figma.base64Decode(asset.base64));
+  ctx.images.set(url, image);
+  return image;
 }
 
 /** Text fill: a color (or token) or a gradient. */
@@ -176,12 +199,18 @@ async function applyEffects(node: SceneNode & BlendMixin, p: Props, ctx: Ctx, la
     });
   }
   if (p.blur) effects.push({ type: "LAYER_BLUR", blurType: "NORMAL", radius: p.blur, visible: true });
-  if (p.backdropBlur) effects.push({ type: "BACKGROUND_BLUR", blurType: "NORMAL", radius: p.backdropBlur, visible: true });
+  if (p.backdropBlur)
+    effects.push({ type: "BACKGROUND_BLUR", blurType: "NORMAL", radius: p.backdropBlur, visible: true });
   node.effects = [...keep, ...effects];
 }
 
 /** radius + stroke for frames and shapes. */
-export async function applyShapeStyle(node: SceneNode & GeometryMixin & MinimalStrokesMixin, p: Props, ctx: Ctx, label: string) {
+export async function applyShapeStyle(
+  node: SceneNode & GeometryMixin & MinimalStrokesMixin,
+  p: Props,
+  ctx: Ctx,
+  label: string,
+) {
   await attempt(ctx, `${label} radius`, () => applyRadius(node, p.radius));
   await attempt(ctx, `${label} stroke`, async () => {
     if (!p.stroke) return;
@@ -209,7 +238,8 @@ async function bindNumbers(f: FrameNode | ComponentNode | InstanceNode, p: Props
   if (f.type === "INSTANCE") return;
   const fields: VariableBindableNodeField[] = [];
   if (p.gap !== undefined && f.layoutMode !== "NONE") fields.push("itemSpacing");
-  if (p.padding !== undefined && f.layoutMode !== "NONE") fields.push("paddingTop", "paddingRight", "paddingBottom", "paddingLeft");
+  if (p.padding !== undefined && f.layoutMode !== "NONE")
+    fields.push("paddingTop", "paddingRight", "paddingBottom", "paddingLeft");
   for (const field of fields) {
     const value = (f as unknown as Record<string, number>)[field]!;
     const v = value > 0 ? await ctx.tokens.number("spacing/", value) : undefined;
@@ -229,7 +259,13 @@ export function applyRadius(node: SceneNode, radius: number | number[] | undefin
   unbind(node, RADIUS_FIELDS);
   const n = node as RectangleNode;
   if (typeof radius === "number") n.cornerRadius = radius;
-  else [n.topLeftRadius, n.topRightRadius, n.bottomRightRadius, n.bottomLeftRadius] = radius as [number, number, number, number];
+  else
+    [n.topLeftRadius, n.topRightRadius, n.bottomRightRadius, n.bottomLeftRadius] = radius as [
+      number,
+      number,
+      number,
+      number,
+    ];
 }
 
 export async function applyShape(node: RectangleNode | EllipseNode, p: Props, ctx: Ctx, isNew: boolean) {
@@ -249,7 +285,7 @@ export async function applyText(t: TextNode, p: Props, ctx: Ctx, isNew: boolean)
     if (p.textStyle) {
       const style = await ctx.tokens.textStyle(p.textStyle);
       if (style) {
-        await figma.loadFontAsync(style.fontName);
+        await loadFont(style.fontName);
         await t.setTextStyleIdAsync(style.id);
         return;
       }
@@ -257,7 +293,7 @@ export async function applyText(t: TextNode, p: Props, ctx: Ctx, isNew: boolean)
     }
     if (isNew || p.fontFamily !== undefined || p.fontWeight !== undefined || p.italic !== undefined) {
       const current = t.fontName !== figma.mixed ? t.fontName : null;
-      const family = p.fontFamily ?? (isNew ? "Inter" : current?.family ?? "Inter");
+      const family = p.fontFamily ?? (isNew ? "Inter" : (current?.family ?? "Inter"));
       const weight = p.fontWeight ?? (isNew || !current ? 400 : weightOf(current));
       const italic = p.italic ?? (!isNew && current ? isItalic(current) : false);
       t.fontName = await resolveFont(family, weight, ctx.warnings, italic);
@@ -305,11 +341,17 @@ async function applySpans(t: TextNode, spans: Span[], ctx: Ctx, label: string) {
     await attempt(ctx, `${label} span [${start}, ${end})`, async () => {
       if (s.fontFamily !== undefined || s.fontWeight !== undefined || s.italic !== undefined) {
         const base = t.getRangeFontName(start, start + 1) as FontName;
-        const font = await resolveFont(s.fontFamily ?? base.family, s.fontWeight ?? weightOf(base), ctx.warnings, s.italic ?? isItalic(base));
+        const font = await resolveFont(
+          s.fontFamily ?? base.family,
+          s.fontWeight ?? weightOf(base),
+          ctx.warnings,
+          s.italic ?? isItalic(base),
+        );
         t.setRangeFontName(start, end, font);
       }
       if (s.fontSize !== undefined) t.setRangeFontSize(start, end, s.fontSize);
-      if (s.letterSpacing !== undefined) t.setRangeLetterSpacing(start, end, { value: s.letterSpacing, unit: "PIXELS" });
+      if (s.letterSpacing !== undefined)
+        t.setRangeLetterSpacing(start, end, { value: s.letterSpacing, unit: "PIXELS" });
       if (s.decoration) t.setRangeTextDecoration(start, end, DECORATION[s.decoration]);
       if (s.color !== undefined) {
         if (typeof s.color === "string") {
@@ -333,7 +375,9 @@ export async function applyInstanceProps(inst: InstanceNode, p: Props, ctx: Ctx)
     const props = p.properties!;
     const swapped = new Set(Object.keys(props).filter((k) => inst.componentProperties[k]?.type === "INSTANCE_SWAP"));
     if (swapped.size) {
-      const variants = Object.fromEntries(Object.entries(props).filter(([k]) => inst.componentProperties[k]?.type === "VARIANT"));
+      const variants = Object.fromEntries(
+        Object.entries(props).filter(([k]) => inst.componentProperties[k]?.type === "VARIANT"),
+      );
       if (Object.keys(variants).length) inst.setProperties(variants);
     }
     const slots = swapped.size ? slotPaints(inst, swapped) : [];
@@ -341,7 +385,9 @@ export async function applyInstanceProps(inst: InstanceNode, p: Props, ctx: Ctx)
     for (const { path, paint } of slots) {
       const slot = nodeAtPath(inst, path);
       if (!slot || !("findAll" in slot)) continue;
-      for (const v of (slot as InstanceNode).findAll((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin)[]) {
+      for (const v of (slot as InstanceNode).findAll(
+        (n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME",
+      ) as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin)[]) {
         if (Array.isArray(v.fills) && v.fills.length) setPaints(v, "fills", [paint]);
         if (v.strokes.length) setPaints(v, "strokes", [paint]);
       }
@@ -354,7 +400,8 @@ function slotPaints(inst: InstanceNode, keys: Set<string>): { path: number[]; pa
   const out: { path: number[]; paint: Paint }[] = [];
   const walk = (node: SceneNode, path: number[]) => {
     if (node !== inst && node.type === "INSTANCE" && keys.has(node.componentPropertyReferences?.mainComponent ?? "")) {
-      const vector = node.findOne((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin) | null;
+      const vector = node.findOne((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as
+        (SceneNode & MinimalFillsMixin & MinimalStrokesMixin) | null;
       const paints = vector ? [...(Array.isArray(vector.fills) ? vector.fills : []), ...vector.strokes] : [];
       if (paints[0]) out.push({ path, paint: paints[0] });
       return;
@@ -387,7 +434,8 @@ export function applyLayoutPlacement(
   const label = `"${p.id ?? node.name}"`;
   if (p.position !== undefined && "layoutPositioning" in node) {
     if (parentAuto) node.layoutPositioning = p.position === "absolute" ? "ABSOLUTE" : "AUTO";
-    else if (p.position === "absolute") ctx.warnings.push(`${label} is absolute but its parent is not auto layout; x/y apply as usual.`);
+    else if (p.position === "absolute")
+      ctx.warnings.push(`${label} is absolute but its parent is not auto layout; x/y apply as usual.`);
   }
   const absolute = parentAuto && "layoutPositioning" in node && node.layoutPositioning === "ABSOLUTE";
   if ((!parentAuto || absolute) && node.parent && node.parent.type !== "PAGE") {
@@ -409,7 +457,14 @@ export function applyLayoutPlacement(
   setAxis(node, "height", p.height ?? defaults.height, parentAuto, label, ctx);
 }
 
-function setAxis(node: SceneNode, axis: "width" | "height", value: Size | undefined, parentAuto: boolean, label: string, ctx: Ctx) {
+function setAxis(
+  node: SceneNode,
+  axis: "width" | "height",
+  value: Size | undefined,
+  parentAuto: boolean,
+  label: string,
+  ctx: Ctx,
+) {
   if (value === undefined || !("resize" in node)) return;
   const prop = axis === "width" ? "layoutSizingHorizontal" : "layoutSizingVertical";
   const n = node as FrameNode; // layoutSizing* exists on frames, text and shapes in auto layout
@@ -419,7 +474,8 @@ function setAxis(node: SceneNode, axis: "width" | "height", value: Size | undefi
       else n.resize(n.width, value);
       if (parentAuto || isAutoLayout(node)) n[prop] = "FIXED";
     } else if (value === "fill") {
-      if (!parentAuto) return void ctx.warnings.push(`${label} uses ${axis} "fill" but its parent is not auto layout; kept its size.`);
+      if (!parentAuto)
+        return void ctx.warnings.push(`${label} uses ${axis} "fill" but its parent is not auto layout; kept its size.`);
       n[prop] = "FILL";
     } else {
       if (!isAutoLayout(node) && node.type !== "TEXT" && node.type !== "INSTANCE") {

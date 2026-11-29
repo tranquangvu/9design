@@ -22,7 +22,15 @@ export async function inspectNode(id: string) {
   return out;
 }
 
-export async function selftestCleanup({ pageName, returnToPage, nodeIds }: { pageName: string; returnToPage?: string; nodeIds?: string[] }) {
+export async function selftestCleanup({
+  pageName,
+  returnToPage,
+  nodeIds,
+}: {
+  pageName: string;
+  returnToPage?: string;
+  nodeIds?: string[];
+}) {
   if (!pageName.startsWith("9design · Self-test")) throw new Error("Only self-test pages can be removed.");
   // Without a scratch page (plan page limit) the self-test drew on the current page: remove only its own frames.
   let nodes = 0;

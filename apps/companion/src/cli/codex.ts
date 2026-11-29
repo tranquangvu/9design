@@ -44,7 +44,8 @@ export function codexArgs(p: Pick<CliTurnParams, "systemPrompt" | "mcp" | "model
     "--json",
     "--ignore-user-config",
     "--skip-git-repo-check",
-    "--sandbox", "read-only",
+    "--sandbox",
+    "read-only",
     ...c(`approval_policy="never"`),
     ...c("features.shell_tool=false"),
     ...c("features.view_image=false"),
@@ -70,7 +71,12 @@ interface CodexEvent {
   type?: string;
   thread_id?: string;
   item?: { type?: string; text?: string; status?: string };
-  usage?: { input_tokens?: number; cached_input_tokens?: number; cache_write_input_tokens?: number; output_tokens?: number };
+  usage?: {
+    input_tokens?: number;
+    cached_input_tokens?: number;
+    cache_write_input_tokens?: number;
+    output_tokens?: number;
+  };
   error?: { message?: string };
   message?: string;
 }
@@ -125,7 +131,9 @@ async function run(bin: string, p: CliTurnParams): Promise<CliTurnResult> {
   if (exit.spawnError) result.error = `Could not start ${LABEL}: ${exit.spawnError}`;
   else if (!completed) {
     const text = errors.join(" ") || exit.stderr;
-    result.error = loginError(LABEL, LOGIN_HINT, text) ?? (errors.length ? `${LABEL}: ${clip(errors.join(" "))}` : noResultError(LABEL, exit.code, exit.stderr));
+    result.error =
+      loginError(LABEL, LOGIN_HINT, text) ??
+      (errors.length ? `${LABEL}: ${clip(errors.join(" "))}` : noResultError(LABEL, exit.code, exit.stderr));
   }
   return result;
 }
@@ -137,7 +145,8 @@ async function probe(bin: string) {
   const login = await runQuiet(bin, ["login", "status"]);
   const text = `${login.stdout}\n${login.stderr}`;
   status.loggedIn = login.ok && /logged in|configured/i.test(text) && !/not logged in/i.test(text);
-  if (status.loggedIn) status.authMethod = /chatgpt/i.test(text) ? "chatgpt" : /api key/i.test(text) ? "api-key" : "other";
+  if (status.loggedIn)
+    status.authMethod = /chatgpt/i.test(text) ? "chatgpt" : /api key/i.test(text) ? "api-key" : "other";
   if (status.authMethod === "chatgpt") status.plan = "ChatGPT";
   return status;
 }

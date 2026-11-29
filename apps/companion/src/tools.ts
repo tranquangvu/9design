@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TOOL_INPUTS, type ScreenshotResult, type ToolName, type Usage } from "@9design/shared";
-import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
+import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./local-tools";
 
 /**
  * Provider-neutral tool layer shared by every API adapter (Anthropic, OpenAI,
@@ -21,7 +21,8 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     "Render a PNG of a Figma node (default: the last rendered design, else the selection) so you can visually check the result.",
   get_design_context:
     "List the file's design system: color variables and styles (as $tokens), text styles and components with their properties.",
-  get_page_overview: "List the file's pages and their top-level frames (names, ids, sizes). Cheap overview of the whole file.",
+  get_page_overview:
+    "List the file's pages and their top-level frames (names, ids, sizes). Cheap overview of the whole file.",
   prototype:
     "Make designs interactive in Figma prototypes: click/hover/press/drag/after-delay/key triggers that navigate between frames, open overlays, swap, scroll to a layer, change a component variant (hover and pressed states), go back or open a URL, with Smart Animate (layers with the same name morph between frames), dissolve, move, push or slide transitions. Also sets scrolling frames (overflow, fixed headers) and flow starting points. Use Figma ids from render results.",
   motion:
@@ -34,8 +35,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     "Add Dev Mode annotations (markdown notes, optional measured properties, a category such as Behavior, Interaction, Accessibility, Content, Spec) to layers, for developer handoff and accessibility notes (focus order, labels, alt text).",
   organize:
     "Organize the file: create pages in a given order (Cover, Flows, Components, Archive, …), move top-level frames or sections onto them, and rename layers. Only for pages the user wants to keep: never create a page for a test or scratch work (pages cannot be deleted by a tool); try things beside the design and delete them with update instead.",
-  save_version:
-    "Save a named version in the file's version history (a checkpoint before big changes, or a milestone).",
+  save_version: "Save a named version in the file's version history (a checkpoint before big changes, or a milestone).",
   audit_design_system:
     "Find design-system drift on a frame or the whole page: colors, text, spacing and radius that match a token but are not bound to it (fix: bind them in place), colors and text outside the system, and drawn layers that should be component instances. Use before handoff or to clean up a file.",
   componentize:
@@ -68,7 +68,11 @@ const PLUGIN_SPECS: ToolSpec[] = (Object.keys(TOOL_INPUTS) as ToolName[]).map((n
 export function toolSpecs(local: readonly LocalToolName[], canvas?: readonly ToolName[]): ToolSpec[] {
   return [
     ...(canvas ? PLUGIN_SPECS.filter((s) => canvas.includes(s.name as ToolName)) : PLUGIN_SPECS),
-    ...local.map((name) => ({ name, description: LOCAL_TOOLS[name].description, parameters: jsonSchema(LOCAL_TOOLS[name].schema) })),
+    ...local.map((name) => ({
+      name,
+      description: LOCAL_TOOLS[name].description,
+      parameters: jsonSchema(LOCAL_TOOLS[name].schema),
+    })),
   ];
 }
 
@@ -86,9 +90,7 @@ export interface ToolContext {
   refuse?: string;
 }
 
-export type ToolOutcome =
-  | { ok: true; text: string; image?: ScreenshotResult }
-  | { ok: false; error: string };
+export type ToolOutcome = { ok: true; text: string; image?: ScreenshotResult } | { ok: false; error: string };
 
 /** Validate (models may stream incomplete or invented input) and run one tool call. */
 export async function executeTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
@@ -100,14 +102,19 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
   if (!schema) return { ok: false, error: `Unknown tool: ${name}` };
 
   const parsed = schema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: JSON.stringify({ INVALID_INPUT: z.prettifyError(parsed.error), input }) };
+  if (!parsed.success)
+    return { ok: false, error: JSON.stringify({ INVALID_INPUT: z.prettifyError(parsed.error), input }) };
 
   ctx.onTool?.(name);
   try {
     const result = local
-      ? await (local.run as (input: unknown, c: LocalToolContext) => Promise<unknown>)(parsed.data, { ...ctx.local, signal: ctx.signal })
+      ? await (local.run as (input: unknown, c: LocalToolContext) => Promise<unknown>)(parsed.data, {
+          ...ctx.local,
+          signal: ctx.signal,
+        })
       : await ctx.callTool(name as ToolName, parsed.data);
-    if (isScreenshot(result)) return { ok: true, text: result.text ?? `Screenshot ${result.width}x${result.height}px`, image: result };
+    if (isScreenshot(result))
+      return { ok: true, text: result.text ?? `Screenshot ${result.width}x${result.height}px`, image: result };
     return { ok: true, text: typeof result === "string" ? result : JSON.stringify(result) };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

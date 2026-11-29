@@ -36,14 +36,31 @@ export async function brandFromUrl(url: string) {
     .flatMap((u) => new URL(u).searchParams.getAll("family").map((f) => f.split(":")[0]!.replace(/\+/g, " ")));
   const warnings: string[] = [];
   const css: string[] = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]!);
-  for (const href of sheetUrls.filter((u) => !u.startsWith("https://fonts.googleapis.com/")).slice(0, MAX_SHEETS)) {
-    try {
-      css.push((await fetchText(href, /^text\/css$/, MAX_CSS)).text);
-    } catch (err) {
-      warnings.push(err instanceof Error ? err.message : String(err));
-    }
+  // A handful of stylesheets, fetched together like a browser would; results keep the page's order.
+  const sheets = await Promise.all(
+    sheetUrls
+      .filter((u) => !u.startsWith("https://fonts.googleapis.com/"))
+      .slice(0, MAX_SHEETS)
+      .map((href) =>
+        fetchText(href, /^text\/css$/, MAX_CSS).then(
+          (r) => ({ text: r.text }),
+          (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }),
+        ),
+      ),
+  );
+  for (const sheet of sheets) {
+    if ("text" in sheet) css.push(sheet.text);
+    else warnings.push(sheet.error);
   }
-  return { ...analyzeBrand(html, css), url: page.url, title, themeColor, googleFonts: [...new Set(googleFonts)], stylesheets: sheetUrls.length, warnings };
+  return {
+    ...analyzeBrand(html, css),
+    url: page.url,
+    title,
+    themeColor,
+    googleFonts: [...new Set(googleFonts)],
+    stylesheets: sheetUrls.length,
+    warnings,
+  };
 }
 
 /** Colors, fonts, radii and custom properties from a page's CSS (pure, for tests). */
@@ -57,11 +74,20 @@ export function analyzeBrand(_html: string, css: string[]) {
   )
     .slice(0, 50)
     .map(([v]) => v);
-  const colors = count((all.match(COLOR) ?? []).map((c) => c.toLowerCase().replace(/\s+/g, "")).filter((c) => !NEUTRAL(c)))
+  const colors = count(
+    (all.match(COLOR) ?? []).map((c) => c.toLowerCase().replace(/\s+/g, "")).filter((c) => !NEUTRAL(c)),
+  )
     .slice(0, 20)
     .map(([value, uses]) => ({ value, uses }));
   const fonts = count(
-    [...all.matchAll(/font-family\s*:\s*([^;}]+)/g)].map((m) => m[1]!.split(",")[0]!.trim().replace(/^["']|["']$/g, "")).filter((f) => f && !f.startsWith("var(") && !/^(inherit|initial|sans-serif|serif|monospace|system-ui)$/.test(f)),
+    [...all.matchAll(/font-family\s*:\s*([^;}]+)/g)]
+      .map((m) =>
+        m[1]!
+          .split(",")[0]!
+          .trim()
+          .replace(/^["']|["']$/g, ""),
+      )
+      .filter((f) => f && !f.startsWith("var(") && !/^(inherit|initial|sans-serif|serif|monospace|system-ui)$/.test(f)),
   )
     .slice(0, 8)
     .map(([family, uses]) => ({ family, uses }));

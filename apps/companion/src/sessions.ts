@@ -2,7 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { isApiProvider, type HistoryItem, type ModelRef, type ProviderId, type SessionSummary, type Flow } from "@9design/shared";
+import {
+  isApiProvider,
+  type HistoryItem,
+  type ModelRef,
+  type ProviderId,
+  type SessionSummary,
+  type Flow,
+} from "@9design/shared";
 import { HOME } from "./config";
 
 /**
@@ -65,7 +72,8 @@ export function createSession(projectId: string, firstPrompt: string): Session {
   return { id: randomUUID(), projectId, title, createdAt: now, updatedAt: now, log: [], threads: {}, version: 2 };
 }
 
-export const threadKey = (ref: ModelRef) => (isApiProvider(ref.provider) ? `${ref.provider}:${ref.model}` : ref.provider);
+export const threadKey = (ref: ModelRef) =>
+  isApiProvider(ref.provider) ? `${ref.provider}:${ref.model}` : ref.provider;
 
 /** The thread for a model, created on first use. */
 export function threadFor(session: Session, ref: ModelRef): Thread {
@@ -87,7 +95,11 @@ export function threadRecap(session: Session, thread: Thread, upTo = session.log
   const missed = session.log.slice(thread.logIndex, upTo);
   if (!missed.length) return "";
   const lines = missed.map((item) =>
-    item.role === "user" ? `User: ${item.text}` : item.role === "assistant" ? `Assistant${item.model ? ` (${item.model})` : ""}: ${item.text}` : `[tool: ${item.name}]`,
+    item.role === "user"
+      ? `User: ${item.text}`
+      : item.role === "assistant"
+        ? `Assistant${item.model ? ` (${item.model})` : ""}: ${item.text}`
+        : `[tool: ${item.name}]`,
   );
   let text = lines.join("\n");
   if (text.length > RECAP_CHARS) text = `…\n${text.slice(-RECAP_CHARS)}`;
@@ -99,9 +111,27 @@ export function threadRecap(session: Session, thread: Thread, upTo = session.log
 /** Strings this long are kept as files of their own (a screenshot is 50-500 KB of base64). */
 const BLOB_MIN = 16_384;
 const BLOB_REF = /^9design-blob:([a-f0-9]{64})$/;
+/** Blob reads in flight at once while a session loads. */
+const BLOB_READS = 16;
 const blobsDir = (projectId: string) => join(sessionsDir(projectId), "blobs");
-/** Content already stored in this run, so an unchanged transcript is neither hashed nor written again. */
+/**
+ * Content already stored in this run, so an unchanged transcript is neither hashed nor written
+ * again. The keys are the large strings themselves, so the cache is bounded by their total size:
+ * a count alone would let it hold gigabytes of screenshots that no session uses any more.
+ */
 const stored = new Map<string, string>();
+const STORED_MAX_CHARS = 64 * 1024 * 1024;
+let storedChars = 0;
+
+function remember(content: string, hash: string) {
+  if (stored.has(content)) return;
+  if (storedChars + content.length > STORED_MAX_CHARS) {
+    stored.clear();
+    storedChars = 0;
+  }
+  stored.set(content, hash);
+  storedChars += content.length;
+}
 
 /** A copy of `value` with every large string replaced by a reference to its blob (written if new). */
 async function externalize(value: unknown, dir: string): Promise<unknown> {
@@ -115,8 +145,7 @@ async function externalize(value: unknown, dir: string): Promise<unknown> {
       await writeFile(join(dir, hash), value, { mode: 0o600, flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
         if (err.code !== "EEXIST") throw err;
       });
-      if (stored.size > 4000) stored.clear();
-      stored.set(value, hash);
+      remember(value, hash);
     }
     return `9design-blob:${hash}`;
   }
@@ -129,24 +158,55 @@ async function externalize(value: unknown, dir: string): Promise<unknown> {
   return value;
 }
 
-/** The inverse: references back to their content, in place. Throws when a blob is missing. */
-async function rehydrate(value: unknown, dir: string): Promise<unknown> {
+/** Every blob hash referenced inside `value`. */
+function blobRefs(value: unknown, into: Set<string>): Set<string> {
   if (typeof value === "string") {
     const ref = BLOB_REF.exec(value);
-    if (!ref) return value;
-    const content = await readFile(join(dir, ref[1]!), "utf8");
-    stored.set(content, ref[1]!);
-    return content;
+    if (ref) into.add(ref[1]!);
+  } else if (Array.isArray(value)) {
+    for (const v of value) blobRefs(v, into);
+  } else if (value && typeof value === "object") {
+    for (const v of Object.values(value)) blobRefs(v, into);
+  }
+  return into;
+}
+
+/** References back to their content, in place. */
+function substitute(value: unknown, blobs: Map<string, string>): unknown {
+  if (typeof value === "string") {
+    const ref = BLOB_REF.exec(value);
+    return ref ? blobs.get(ref[1]!)! : value;
   }
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) value[i] = await rehydrate(value[i], dir);
-    return value;
-  }
-  if (value && typeof value === "object") {
+    for (let i = 0; i < value.length; i++) value[i] = substitute(value[i], blobs);
+  } else if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    for (const k of Object.keys(record)) record[k] = await rehydrate(record[k], dir);
+    for (const k of Object.keys(record)) record[k] = substitute(record[k], blobs);
   }
   return value;
+}
+
+/**
+ * The inverse of `externalize`: references back to their content, in place. Throws when a blob is
+ * missing. Each blob is read once however often it is referenced, and the reads run in parallel
+ * (a long transcript references hundreds of screenshots and renders).
+ */
+async function rehydrate(value: unknown, dir: string): Promise<unknown> {
+  const hashes = [...blobRefs(value, new Set())];
+  if (!hashes.length) return value;
+
+  const blobs = new Map<string, string>();
+  // A few reads at a time: each holds a file descriptor while it runs, and the process has few.
+  let next = 0;
+  const worker = async () => {
+    while (next < hashes.length) {
+      const hash = hashes[next++]!;
+      blobs.set(hash, await readFile(join(dir, hash), "utf8"));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(BLOB_READS, hashes.length) }, worker));
+  for (const [hash, content] of blobs) remember(content, hash);
+  return substitute(value, blobs);
 }
 
 export async function loadSession(projectId: string, sessionId: string): Promise<Session | null> {
@@ -175,7 +235,10 @@ export async function saveSession(session: Session): Promise<void> {
   const tmp = `${file}.tmp`;
   const threads: Record<string, Thread> = {};
   for (const [key, thread] of Object.entries(session.threads)) {
-    threads[key] = { ...thread, messages: (await externalize(thread.messages, blobsDir(session.projectId))) as unknown[] };
+    threads[key] = {
+      ...thread,
+      messages: (await externalize(thread.messages, blobsDir(session.projectId))) as unknown[],
+    };
   }
   await writeFile(tmp, JSON.stringify({ ...session, threads }), { mode: 0o600 });
   await rename(tmp, file); // atomic replace so a crash never leaves a half-written session
@@ -218,10 +281,14 @@ export async function listSessions(projectId: string, limit = 50): Promise<Sessi
   const index = await readIndex(dir);
   const next: Index = {};
   let changed = Object.keys(index).length !== files.length;
-  for (const f of files) {
+  const sessionFiles = files.filter((f) => isSafeId(f.slice(0, -5)));
+  // stat is cheap but one round trip per file: ask for them all at once.
+  const mtimes = await Promise.all(
+    sessionFiles.map(async (f) => (await stat(join(dir, f)).catch(() => null))?.mtimeMs),
+  );
+  for (const [i, f] of sessionFiles.entries()) {
     const id = f.slice(0, -5);
-    if (!isSafeId(id)) continue;
-    const mtimeMs = (await stat(join(dir, f)).catch(() => null))?.mtimeMs;
+    const mtimeMs = mtimes[i];
     if (mtimeMs === undefined) continue;
     const known = index[id];
     // Summaries indexed before `turns` existed are read again once.
@@ -266,16 +333,39 @@ interface LegacySession extends SessionSummary {
 export function migrate(raw: Session | LegacySession, anthropicModel = "claude-opus-5-5"): Session {
   if ((raw as Session).version === 2) return raw as Session;
   const old = raw as LegacySession;
-  const base = { id: old.id, projectId: old.projectId, title: old.title, createdAt: old.createdAt, updatedAt: old.updatedAt, version: 2 as const };
+  const base = {
+    id: old.id,
+    projectId: old.projectId,
+    title: old.title,
+    createdAt: old.createdAt,
+    updatedAt: old.updatedAt,
+    version: 2 as const,
+  };
   if (old.engine === "claude-code") {
     const log = old.history ?? [];
-    const thread: Thread = { provider: "claude-code", model: "default", messages: [], logIndex: log.length, ...(old.claudeStarted ? { cliSessionId: old.id } : {}) };
-    return { ...base, log, threads: { "claude-code": thread }, lastModel: { provider: "claude-code", model: "default" } };
+    const thread: Thread = {
+      provider: "claude-code",
+      model: "default",
+      messages: [],
+      logIndex: log.length,
+      ...(old.claudeStarted ? { cliSessionId: old.id } : {}),
+    };
+    return {
+      ...base,
+      log,
+      threads: { "claude-code": thread },
+      lastModel: { provider: "claude-code", model: "default" },
+    };
   }
   const messages = old.messages ?? [];
   const log = toHistory(messages);
   const ref = { provider: "anthropic" as const, model: anthropicModel };
-  return { ...base, log, threads: messages.length ? { [threadKey(ref)]: { ...ref, messages, logIndex: log.length } } : {}, lastModel: ref };
+  return {
+    ...base,
+    log,
+    threads: messages.length ? { [threadKey(ref)]: { ...ref, messages, logIndex: log.length } } : {},
+    lastModel: ref,
+  };
 }
 
 /** Reduce an Anthropic transcript to what the chat UI shows. */
@@ -283,12 +373,18 @@ export function toHistory(messages: BetaMessageParam[]): HistoryItem[] {
   const out: HistoryItem[] = [];
   for (const m of messages) {
     if (typeof m.content === "string") {
-      out.push(m.role === "user" ? { role: "user", text: stripContext(m.content) } : { role: "assistant", text: m.content });
+      out.push(
+        m.role === "user" ? { role: "user", text: stripContext(m.content) } : { role: "assistant", text: m.content },
+      );
       continue;
     }
     for (const block of m.content ?? []) {
       if (block.type === "text" && block.text.trim()) {
-        out.push(m.role === "user" ? { role: "user", text: stripContext(block.text) } : { role: "assistant", text: block.text });
+        out.push(
+          m.role === "user"
+            ? { role: "user", text: stripContext(block.text) }
+            : { role: "assistant", text: block.text },
+        );
       } else if (block.type === "tool_use") {
         out.push({ role: "tool", name: block.name });
       }
@@ -298,4 +394,6 @@ export function toHistory(messages: BetaMessageParam[]): HistoryItem[] {
 }
 
 const stripContext = (text: string) =>
-  text.replace(/^<conversation_so_far>[\s\S]*?<\/conversation_so_far>\s*/, "").replace(/^<context>[\s\S]*?<\/context>\s*/, "");
+  text
+    .replace(/^<conversation_so_far>[\s\S]*?<\/conversation_so_far>\s*/, "")
+    .replace(/^<context>[\s\S]*?<\/context>\s*/, "");

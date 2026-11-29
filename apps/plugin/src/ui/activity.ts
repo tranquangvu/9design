@@ -3,7 +3,17 @@
  * Internal tools (bookkeeping the companion does) are not shown at all.
  */
 
-const HIDDEN = new Set(["inspect_node", "nodes_exist", "node_info", "kit_read", "kit_write", "use_page", "selftest_cleanup", "prototype_map", "swap_components"]);
+const HIDDEN = new Set([
+  "inspect_node",
+  "nodes_exist",
+  "node_info",
+  "kit_read",
+  "kit_write",
+  "use_page",
+  "selftest_cleanup",
+  "prototype_map",
+  "swap_components",
+]);
 
 export const isHiddenTool = (name: string) => HIDDEN.has(name);
 
@@ -55,7 +65,9 @@ export function activityLabel(name: string, input?: unknown): string {
     case "update": {
       const n = i.changes?.length ?? 0;
       const d = i.delete?.length ?? 0;
-      return [n && `Editing ${plural(n, "layer")}`, d && `removing ${d}`].filter(Boolean).join(", ") || "Editing layers";
+      return (
+        [n && `Editing ${plural(n, "layer")}`, d && `removing ${d}`].filter(Boolean).join(", ") || "Editing layers"
+      );
     }
     case "get_selection":
       return "Reading the selection";
@@ -72,9 +84,13 @@ export function activityLabel(name: string, input?: unknown): string {
     case "duplicate":
       return "Making a copy";
     case "annotate":
-      return i.notes?.length ? `Adding ${plural(i.notes.length, "note")} for developers` : "Adding notes for developers";
+      return i.notes?.length
+        ? `Adding ${plural(i.notes.length, "note")} for developers`
+        : "Adding notes for developers";
     case "prototype":
-      return i.interactions?.length ? `Linking ${plural(i.interactions.length, "interaction")}` : "Linking the prototype";
+      return i.interactions?.length
+        ? `Linking ${plural(i.interactions.length, "interaction")}`
+        : "Linking the prototype";
     case "link_flow":
       return "Linking the flow";
     case "motion": {
@@ -147,7 +163,11 @@ export function activityLabel(name: string, input?: unknown): string {
     case "read_skill_file":
       return i.skill ? `Reading the ${i.skill} skill` : "Reading a skill file";
     case "remember":
-      return i.scope === "user" ? "Remembering your preference" : i.scope === "project" ? "Remembering for this project" : "Remembering";
+      return i.scope === "user"
+        ? "Remembering your preference"
+        : i.scope === "project"
+          ? "Remembering for this project"
+          : "Remembering";
     case "write_project_brief":
       return "Writing the project brief";
     case "get_project_context":
@@ -170,7 +190,13 @@ export function activityDetail(name: string, input?: unknown): string {
     case "render": {
       const n = i.nodes?.length ?? 0;
       const texts = i.nodes?.filter((x) => x.type === "text").length ?? 0;
-      parts.push(n > 0 && plural(n, "layer"), texts > 0 && plural(texts, "text"), i.replaceId && "replacing the selection", i.section && `in ${i.section}`, i.page && `on ${i.page}`);
+      parts.push(
+        n > 0 && plural(n, "layer"),
+        texts > 0 && plural(texts, "text"),
+        i.replaceId && "replacing the selection",
+        i.section && `in ${i.section}`,
+        i.page && `on ${i.page}`,
+      );
       break;
     }
     case "update": {
@@ -245,11 +271,20 @@ export interface ToolLine {
 }
 
 /** Consecutive lines with the same label and outcome fold into one ("Looking at the result ×3"). */
-export function foldRepeats(lines: { label: string; detail?: string; name: string; state: ToolLine["state"] }[]): ToolLine[] {
+export function foldRepeats(
+  lines: { label: string; detail?: string; name: string; state: ToolLine["state"] }[],
+): ToolLine[] {
   const out: ToolLine[] = [];
   for (const l of lines) {
     const last = out[out.length - 1];
-    if (last && last.label === l.label && (last.detail ?? "") === (l.detail ?? "") && last.state === l.state && l.state !== "running") last.count++;
+    if (
+      last &&
+      last.label === l.label &&
+      (last.detail ?? "") === (l.detail ?? "") &&
+      last.state === l.state &&
+      l.state !== "running"
+    )
+      last.count++;
     else out.push({ ...l, count: 1 });
   }
   return out;
