@@ -68,7 +68,7 @@
 
 ## Editing selections ✅
 
-- Prompts with a selection carry its HTML + Tailwind (`<selected_layers>`), produced by the canvas → HTML converter (`fromDsl.ts`); `get_selection` returns it too
+- Prompts with a selection carry its HTML + Tailwind (`<selected_layers>`), produced by the canvas → HTML converter (`from-dsl.ts`); `get_selection` returns it too
 - Edits: `update` for small changes, edited HTML through `render_html` + `replaceId` for restyles; the replacement keeps the layer's place, fill sizing, absolute position, width and name
 - Lossless round trip (HTML → canvas → HTML → canvas), image URLs kept on read-back, quick suggestions for the selection in the plugin
 

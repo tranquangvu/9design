@@ -13,7 +13,7 @@ model ── render_html {html, width} ──► companion
 model ◄── {rootId, layers, ids, warnings}
 ```
 
-Code: [`apps/companion/src/html/`](../apps/companion/src/html): `tailwind.ts`, `browser.ts`, `extract.ts` (page-side scripts), `convert.ts`, `css.ts`, `color.ts`, `index.ts`.
+Code: [`apps/companion/src/html/`](../apps/companion/src/html): `tailwind.ts`, `browser.ts`, `extract.ts` (page-side scripts), `convert.ts` (with `convert-items.ts`, `convert-text.ts`, `convert-visual.ts`, `convert-binder.ts`), `from-dsl.ts`, `css.ts`, `color.ts`, `index.ts`.
 
 ## Tool input
 
@@ -115,7 +115,7 @@ One browser process is shared, started on first use, and closed after 3 idle min
 
 ## Editing a selection (canvas → HTML → canvas)
 
-`html/fromDsl.ts` is the inverse of the converter. It turns the selected layers (get_selection's DSL, Figma ids) into HTML + Tailwind:
+`html/from-dsl.ts` is the inverse of the converter. It turns the selected layers (get_selection's DSL, Figma ids) into HTML + Tailwind:
 
 - auto layout becomes `flex`/`flex-col`, and fill/hug/fixed sizing becomes `flex-1`, `self-stretch`, `w-fit` or `w-[Npx]`;
 - gap and padding become Tailwind steps;
