@@ -57,6 +57,7 @@ export function Composer({
   approvePlans,
   onApprovePlans,
   onManageSkills,
+  ready = true,
 }: {
   commands: Command[];
   skills: SkillSummary[];
@@ -70,6 +71,8 @@ export function Composer({
   approvePlans: boolean;
   onApprovePlans: (enabled: boolean) => void;
   onManageSkills: () => void;
+  /** A model is set up: without one the box stays usable for typing, but nothing is sent. */
+  ready?: boolean;
 }) {
   const [text, setText] = useState("");
   const [images, setImages] = useState<Attachment[]>([]);
@@ -146,7 +149,7 @@ export function Composer({
   }, []);
 
   const submit = () => {
-    if (busy || !text.trim()) return;
+    if (busy || !ready || !text.trim()) return;
     onSend(text.trim(), images, files);
     setText("");
     setImages([]);
@@ -276,9 +279,11 @@ export function Composer({
           rows={1}
           className="max-h-48 min-h-11 rounded-none border-0 bg-transparent px-3 pt-1.5 pb-1 text-[13px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
           placeholder={
-            sel.length
-              ? "Describe changes to the selection… (/ for commands)"
-              : "Describe what to design… (/ for commands)"
+            !ready
+              ? "Connect a model to start designing"
+              : sel.length
+                ? "Describe changes to the selection… (/ for commands)"
+                : "Describe what to design… (/ for commands)"
           }
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -378,7 +383,7 @@ export function Composer({
               aria-label="Send"
               title="Send (Enter)"
               onClick={submit}
-              disabled={!text.trim()}
+              disabled={!ready || !text.trim()}
             >
               <ArrowUpIcon />
             </Button>

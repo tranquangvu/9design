@@ -7,7 +7,7 @@ import type { AppStore, PanelName } from "./app-store";
 import { createChatFeed, type Timers } from "./chat-feed";
 import type { HandlerContext } from "./context";
 import { handleMainMessage } from "./main-messages";
-import { designSystemSkipKey, selectWorking } from "./selectors";
+import { designSystemSkipKey, selectCanPrompt, selectWorking } from "./selectors";
 import { handleServerMessage } from "./server-messages";
 
 /** What "Approve & build" says in the chat (and to the model, with the plan attached by the companion). */
@@ -114,6 +114,8 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
     sendPrompt(text: string, attachments: Attachment[] = [], files: TextFile[] = [], approvePlan?: string) {
       const state = store.getState();
       if (selectWorking(state)) return;
+      // A prompt without a usable model would only fail: send the user to connect one instead.
+      if (!selectCanPrompt(state)) return controller.openPanel("models");
 
       const command = text.split(/\s+/, 1)[0]!.toLowerCase();
       if (command === "/clear") return newSession();

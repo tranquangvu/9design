@@ -15,7 +15,7 @@ import { PlanCard } from "./plan";
 import { ReviewCard } from "./review";
 import { SessionsMenu } from "./sessions";
 import { app, useAppStore } from "./store/instance";
-import { selectModelReady, selectSkills, selectWorking } from "./store/selectors";
+import { selectCanPrompt, selectSkills, selectWorking } from "./store/selectors";
 
 /**
  * The chat: header, transcript, the plan/flow/review cards and the composer. Each part reads only the
@@ -120,20 +120,10 @@ function UpdateNotice() {
 }
 
 function FirstSteps() {
-  const modelReady = useAppStore(selectModelReady);
-  const hasDesignSystem = useAppStore((s) => !!s.workspace?.designSystem);
+  const canPrompt = useAppStore(selectCanPrompt);
   const hasBrief = useAppStore((s) => !!s.workspace?.brief.trim());
 
-  return (
-    <GettingStarted
-      modelReady={modelReady}
-      hasDesignSystem={hasDesignSystem}
-      hasBrief={hasBrief}
-      onModels={() => app.openPanel("models")}
-      onDesignSystem={() => app.openPanel("design")}
-      onSend={(text) => app.sendPrompt(text)}
-    />
-  );
+  return <GettingStarted canPrompt={canPrompt} hasBrief={hasBrief} onSend={(text) => app.sendPrompt(text)} />;
 }
 
 function PlanStatus() {
@@ -182,6 +172,7 @@ function ChatComposer() {
   const approvePlans = useAppStore((s) => s.workspace?.approvePlans ?? true);
   const providers = useAppStore((s) => s.providers);
   const model = useAppStore((s) => s.model);
+  const ready = useAppStore(selectCanPrompt);
 
   return (
     <Composer
@@ -196,6 +187,7 @@ function ChatComposer() {
       approvePlans={approvePlans}
       onApprovePlans={app.setApprovePlans}
       onManageSkills={() => app.openPanel("skills")}
+      ready={ready}
       picker={<ModelPicker providers={providers} value={model} onChange={app.chooseModel} disabled={working} compact />}
     />
   );

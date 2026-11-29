@@ -16,6 +16,7 @@ const PROVIDERS = [
     ready: true,
     status: "Ready",
     models: [{ id: "claude-test", label: "Claude Test" }],
+    defaultModel: "claude-test",
   },
   { id: "openai", kind: "api", label: "OpenAI", ready: false, status: "No key", models: [] },
 ] as unknown as ProviderInfo[];
@@ -185,18 +186,27 @@ describe("server messages", () => {
     const { server, sent, state } = setup();
     server({ type: "hello_ok", protocol: 1, mcpUrl: "http://x/mcp", providers: PROVIDERS, defaultModel: null });
     expect(sent.map((m) => m.type)).toEqual(["focus", "list_sessions", "get_workspace"]);
-    expect(state()).toMatchObject({ mcpUrl: "http://x/mcp", update: "", model: null });
+    // No saved default: the first ready provider's model, so the first prompt has somewhere to go.
+    expect(state()).toMatchObject({ mcpUrl: "http://x/mcp", update: "", model: MODEL });
   });
 
-  it("keeps the chosen model while its provider is ready", () => {
+  it("keeps the chosen model while its provider is ready, and never one that cannot answer", () => {
     const { server, state } = setup({ notice: "old" });
-    const fallback = { provider: "openai", model: "gpt" } as const;
-    server({ type: "providers", providers: PROVIDERS, defaultModel: fallback });
+    const notReady = { provider: "openai", model: "gpt" } as const;
+    server({ type: "providers", providers: PROVIDERS, defaultModel: notReady });
     expect(state().model).toEqual(MODEL);
     expect(state().notice).toBe("");
 
-    server({ type: "providers", providers: PROVIDERS.map((p) => ({ ...p, ready: false })), defaultModel: fallback });
-    expect(state().model).toEqual(fallback);
+    // Everything signed out: no model, so the plugin asks to connect one instead of failing a prompt.
+    server({ type: "providers", providers: PROVIDERS.map((p) => ({ ...p, ready: false })), defaultModel: notReady });
+    expect(state().model).toBeNull();
+  });
+
+  it("opens the models panel instead of sending a prompt no model can answer", () => {
+    const { sent, state, app } = setup({ providers: PROVIDERS.map((p) => ({ ...p, ready: false })), model: null });
+    app.sendPrompt("A pricing page");
+    expect(sent.some((m) => m.type === "prompt")).toBe(false);
+    expect(state().panel).toBe("models");
   });
 
   it("shows a past session and scrolls to its end", () => {
