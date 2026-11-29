@@ -1,12 +1,16 @@
+import type { ReferenceLink, ReferencePlatform } from "@9design/shared";
 import { DEVICES } from "./devices";
-import { REFERENCE_SITES } from "./reference";
+import { cleanHosts, PLATFORM_LABEL, REFERENCE_SITES } from "./reference";
 
 /**
- * The built-in reference galleries (shadcn/ui blocks, pages, templates, animated sites) show
- * websites and web apps only. A mobile app learns nothing good from them and would drift toward
- * web layouts, so mobile designs come from the model's own direction, the platform's conventions
- * and the design system, plus any site the user added that shows mobile apps.
+ * Every reference site shows web designs or mobile app designs. A mobile app learns nothing
+ * good from landing-page galleries and drifts toward web layouts (and a website from app screens),
+ * so browse_reference only opens the sites for the platform being designed. With none for it, the
+ * model designs from its own direction, the platform's conventions and the design system.
  */
+
+/** What is being designed. */
+export type DesignTarget = "web" | "mobile";
 
 /** Words that make a request or a plan's platform a mobile app (English and Vietnamese). */
 const MOBILE_APP =
@@ -21,8 +25,42 @@ export function isMobileDevice(id: string | undefined | null): boolean {
   return os === "ios" || os === "android" || os === "ipados";
 }
 
-/** A host of one of the built-in (web-only) galleries, subdomains included. */
-export const isBuiltinReference = (host: string): boolean =>
-  REFERENCE_SITES.some((s) => host === s.host || host.endsWith(`.${s.host}`));
+const sameSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
 
-export const MOBILE_REFERENCES = `The built-in reference galleries (${REFERENCE_SITES.map((s) => s.host).join(", ")}) show websites and web apps only, not mobile apps. Design this mobile app from your own direction, the platform's conventions (iOS Human Interface Guidelines, Material Design) and the design system. Only reference sites the user added that show mobile apps may be opened.`;
+/**
+ * Which designs a host shows: a built-in gallery's platform, else the user's saved links for it
+ * (a host saved as both web and mobile shows both). A site the user linked in the chat has no
+ * platform: they named it, so it fits whatever is being designed.
+ */
+export function hostPlatforms(host: string, links: readonly ReferenceLink[]): ReferencePlatform[] {
+  const site = REFERENCE_SITES.find((s) => sameSite(host, s.host));
+  if (site) return [site.platform];
+  const own = links.filter((l) => cleanHosts([l.url]).some((h) => sameSite(host, h)));
+  return [...new Set(own.map((l) => l.platform ?? "web"))];
+}
+
+export const fitsTarget = (platforms: readonly ReferencePlatform[], target: DesignTarget) =>
+  !platforms.length || platforms.includes(target);
+
+/** The hosts worth opening for this target. */
+export const hostsFor = (hosts: readonly string[], links: readonly ReferenceLink[], target: DesignTarget) =>
+  hosts.filter((h) => fitsTarget(hostPlatforms(h, links), target));
+
+const TARGET_LABEL: Record<DesignTarget, string> = { web: "website or web app", mobile: "mobile app" };
+
+/** What the model is told when there is no reference site for what it designs. */
+export const noReferencesFor = (target: DesignTarget) =>
+  `There is no reference site for a ${TARGET_LABEL[target]} yet${target === "mobile" ? ` (the built-in galleries show ${PLATFORM_LABEL.web} only)` : ""}. Design it from your own direction${target === "mobile" ? ", the platform's conventions (iOS Human Interface Guidelines, Material Design)" : ""} and the design system.`;
+
+/** Why a host is refused for this target, naming the sites that fit (or saying there are none). */
+export function wrongPlatform(
+  host: string,
+  platforms: readonly ReferencePlatform[],
+  fitting: readonly string[],
+  target: DesignTarget,
+) {
+  const head = `${host} shows ${platforms.map((p) => PLATFORM_LABEL[p]).join(" and ")}, not designs for a ${TARGET_LABEL[target]}.`;
+  return fitting.length
+    ? `${head} Reference sites for a ${TARGET_LABEL[target]}: ${fitting.join(", ")}.`
+    : `${head} ${noReferencesFor(target)}`;
+}

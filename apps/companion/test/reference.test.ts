@@ -104,10 +104,18 @@ describe("reference browser: the user's own links", () => {
     expect(parseReferenceLink("mobbin.com/browse/ios/apps", "  mobile\napp screens ")).toEqual({
       url: "https://mobbin.com/browse/ios/apps",
       note: "mobile app screens",
+      platform: "web",
     });
     expect(parseReferenceLink("https://www.Awwwards.com/websites/#top")).toEqual({
       url: "https://www.awwwards.com/websites/",
+      platform: "web",
     });
+    // Web unless marked mobile: links saved before platforms existed, and unknown values, are web.
+    expect(parseReferenceLink("mobbin.com/browse/ios/apps", "", "mobile")).toEqual({
+      url: "https://mobbin.com/browse/ios/apps",
+      platform: "mobile",
+    });
+    expect(parseReferenceLink("land-book.com", "", "both").platform).toBe("web");
     expect(() => parseReferenceLink("")).toThrow(/Paste a link/);
     expect(() => parseReferenceLink("http://mobbin.com")).toThrow(/https/);
     expect(() => parseReferenceLink("https://user:pw@mobbin.com")).toThrow(/credentials/);
@@ -128,17 +136,17 @@ describe("reference browser: the user's own links", () => {
     expect(await loadReferenceLinks()).toEqual([]);
     await addReferenceLink("https://mobbin.com/browse/ios/apps", "app screens");
     await addReferenceLink("land-book.com");
-    // The same link again updates its note instead of adding a second entry.
-    await addReferenceLink("https://mobbin.com/browse/ios/apps", "iOS app screens");
+    // The same link again updates its note and platform instead of adding a second entry.
+    await addReferenceLink("https://mobbin.com/browse/ios/apps", "iOS app screens", "mobile");
     expect(await loadReferenceLinks()).toEqual([
-      { url: "https://mobbin.com/browse/ios/apps", note: "iOS app screens" },
-      { url: "https://land-book.com/" },
+      { url: "https://mobbin.com/browse/ios/apps", note: "iOS app screens", platform: "mobile" },
+      { url: "https://land-book.com/", platform: "web" },
     ]);
     expect(linkHosts(await loadReferenceLinks())).toEqual(["mobbin.com", "land-book.com"]);
     await expect(addReferenceLink("http://127.0.0.1:7777")).rejects.toThrow();
     await removeReferenceLink(0);
     await removeReferenceLink(7);
-    expect(await loadReferenceLinks()).toEqual([{ url: "https://land-book.com/" }]);
+    expect(await loadReferenceLinks()).toEqual([{ url: "https://land-book.com/", platform: "web" }]);
     await removeReferenceLink(0);
     expect(await loadReferenceLinks()).toEqual([]);
   });
@@ -159,12 +167,12 @@ describe("reference browser: the user's own links", () => {
   it("tells the model about the user's links only when there are some", () => {
     expect(referencesPrompt([])).toBeUndefined();
     const text = referencesPrompt([
-      { url: "https://mobbin.com/browse/ios/apps", note: "app screens" },
+      { url: "https://mobbin.com/browse/ios/apps", note: "app screens", platform: "mobile" },
       { url: "https://land-book.com/" },
     ])!;
     expect(text).toMatch(/^# Reference sites \(added by the user\)/);
-    expect(text).toContain("- https://mobbin.com/browse/ios/apps (app screens)");
-    expect(text).toContain("- https://land-book.com/");
+    expect(text).toContain("- https://mobbin.com/browse/ios/apps [mobile apps] (app screens)");
+    expect(text).toContain("- https://land-book.com/ [websites and web apps]");
   });
 });
 

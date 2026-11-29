@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Loader2Icon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
-import type { ClientMessage, MemoryScope, Workspace } from "@9design/shared";
+import type { ClientMessage, MemoryScope, ReferencePlatform, Workspace } from "@9design/shared";
+import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { Switch } from "./components/ui/switch";
 import { Textarea } from "./components/ui/textarea";
 import { Panel, Section } from "./panel";
@@ -117,7 +119,16 @@ function MemoryList({
 interface ReferenceFields {
   url: string;
   note: string;
+  platform: ReferencePlatform;
 }
+
+/** The agent opens a site only for the platform it designs: web galleries are no model for an app. */
+const PLATFORM_LABEL: Record<ReferencePlatform, string> = {
+  web: "Web",
+  mobile: "Mobile",
+};
+
+const isPlatform = (v: unknown): v is ReferencePlatform => v === "web" || v === "mobile";
 
 /**
  * Sites the agent may look at for design references. It designs from its own idea first and looks
@@ -137,36 +148,44 @@ function ReferenceList({
   const library = references?.library;
   const {
     register,
+    control,
     handleSubmit,
     reset,
     formState: { isValid },
-  } = useForm<ReferenceFields>({ mode: "onChange", defaultValues: { url: "", note: "" } });
-  // Clear the form once the link shows up in the list; a refused link stays so it can be corrected.
+  } = useForm<ReferenceFields>({ mode: "onChange", defaultValues: { url: "", note: "", platform: "web" } });
+  // Clear the form once the link shows up in the list (or a re-added one changes its platform); a
+  // refused link stays so it can be corrected.
   const sent = useRef(false);
+  const listed = links.map((l) => `${l.url} ${l.platform ?? "web"}`).join("\n");
   useEffect(() => {
     if (!sent.current) return;
     sent.current = false;
     reset();
-  }, [links.length, reset]);
+  }, [listed, reset]);
 
-  const add = handleSubmit(({ url, note }) => {
+  const add = handleSubmit(({ url, note, platform }) => {
     sent.current = true;
-    send({ type: "add_reference", url: url.trim(), ...(note.trim() ? { note: note.trim() } : {}) });
+    send({ type: "add_reference", url: url.trim(), platform, ...(note.trim() ? { note: note.trim() } : {}) });
   });
 
   return (
     <Section
       title="Reference sites"
-      description={`Where the agent looks when a design falls short or you ask for references, for all your projects. ${builtin.length ? `Built in: ${builtin.map((b) => b.host).join(", ")}. ` : ""}Add galleries or pages you like; a link you paste in the chat works for that conversation too.`}
+      description={`Where the agent looks for references, for all your projects. It opens only the sites for what it designs (web or mobile app). ${builtin.length ? `Built in: ${builtin.map((b) => `${b.host}${b.platform ? ` (${PLATFORM_LABEL[b.platform]})` : ""}`).join(", ")}. ` : ""}Add galleries or pages you like; a link you paste in the chat works for that conversation too.`}
     >
       {links.length > 0 && (
         <div className="flex flex-col divide-y rounded-lg border">
           {links.map((link, index) => (
             <div key={link.url} className="flex items-start gap-2 py-2 pr-1 pl-3">
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-sm" title={link.url}>
-                  {link.url.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")}
-                </span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-sm" title={link.url}>
+                    {link.url.replace(/^https:\/\/(www\.)?/, "").replace(/\/$/, "")}
+                  </span>
+                  <Badge variant="secondary" className="shrink-0">
+                    {PLATFORM_LABEL[link.platform ?? "web"]}
+                  </Badge>
+                </div>
                 {link.note && <span className="text-xs text-muted-foreground">{link.note}</span>}
               </div>
               <Button
@@ -187,13 +206,22 @@ function ReferenceList({
           placeholder="https://mobbin.com/browse/ios/apps"
           aria-label="Link"
         />
+        <Input {...register("note")} placeholder="What it is good for (optional)" maxLength={140} aria-label="Note" />
         <div className="flex gap-2">
-          <Input
-            className="flex-1"
-            {...register("note")}
-            placeholder="What it is good for (optional)"
-            maxLength={140}
-            aria-label="Note"
+          <Controller
+            control={control}
+            name="platform"
+            render={({ field }) => (
+              <Select value={field.value} onValueChange={(v) => isPlatform(v) && field.onChange(v)}>
+                <SelectTrigger size="sm" className="flex-1" aria-label="Designs it shows">
+                  <SelectValue>{(v: ReferencePlatform) => `Shows: ${PLATFORM_LABEL[v]}`}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="web">{PLATFORM_LABEL.web}</SelectItem>
+                  <SelectItem value="mobile">{PLATFORM_LABEL.mobile}</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
           />
           <Button type="submit" size="sm" className="h-9" disabled={!isValid}>
             <PlusIcon />

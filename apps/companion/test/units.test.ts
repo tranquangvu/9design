@@ -3,7 +3,7 @@ import { codexArgs } from "../src/cli/codex";
 import { createFlow, journeyGaps, journeyProblems, pagePrompt, PlanFlowInput } from "../src/flow";
 import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, writesCanvas } from "../src/plan";
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
-import { isBuiltinReference, isMobileDevice, mentionsMobileApp, MOBILE_REFERENCES } from "../src/reference-platform";
+import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
@@ -897,7 +897,7 @@ describe("references during research: the browser budget", () => {
   });
 });
 
-describe("references for mobile apps", () => {
+describe("reference sites by platform", () => {
   it("tells a mobile app from the user's words, a plan's platform or a device", () => {
     for (const text of [
       "Design a habit tracker mobile app",
@@ -922,38 +922,75 @@ describe("references for mobile apps", () => {
     expect(isMobileDevice(undefined)).toBe(false);
   });
 
-  const mobileCtx = (hosts: string[], spent: string[]) =>
+  it("knows which designs each site shows", () => {
+    const links = [
+      { url: "https://mobbin.com/browse/ios/apps", platform: "mobile" as const },
+      { url: "https://www.land-book.com/", platform: "web" as const },
+      { url: "https://screenlane.com/web/", platform: "web" as const },
+      { url: "https://screenlane.com/ios/", platform: "mobile" as const },
+      { url: "https://pageflows.com/" }, // saved before platforms existed
+    ];
+    expect(hostPlatforms("shadcnblocks.com", links)).toEqual(["web"]);
+    expect(hostPlatforms("www.shadcnspace.com", links)).toEqual(["web"]);
+    expect(hostPlatforms("mobbin.com", links)).toEqual(["mobile"]);
+    expect(hostPlatforms("land-book.com", links)).toEqual(["web"]);
+    expect(hostPlatforms("screenlane.com", links)).toEqual(["web", "mobile"]); // saved both ways
+    expect(hostPlatforms("pageflows.com", links)).toEqual(["web"]);
+    expect(hostPlatforms("dribbble.com", links)).toEqual([]); // linked in the chat: fits anything
+    const hosts = ["shadcnblocks.com", "mobbin.com", "land-book.com", "screenlane.com", "dribbble.com"];
+    expect(hostsFor(hosts, links, "mobile")).toEqual(["mobbin.com", "screenlane.com", "dribbble.com"]);
+    expect(hostsFor(hosts, links, "web")).toEqual([
+      "shadcnblocks.com",
+      "land-book.com",
+      "screenlane.com",
+      "dribbble.com",
+    ]);
+  });
+
+  const ctxFor = (target: "web" | "mobile", hosts: string[], spent: string[]) =>
     ({
       projectId: "p",
       notify: () => {},
       workspaceChanged: () => {},
       callTool: () => Promise.reject(new Error("no canvas")),
       referenceHosts: () => Promise.resolve(hosts),
-      references: { spend: (a: string) => void spent.push(a), mobile: () => true },
+      references: { spend: (a: string) => void spent.push(a), mobile: () => target === "mobile" },
     }) as LocalToolContext;
 
-  it("refuses the web-only galleries for a mobile app before opening anything", async () => {
+  it("refuses web galleries for a mobile app before opening anything", async () => {
     const spent: string[] = [];
-    const ctx = mobileCtx([], spent);
+    const ctx = ctxFor("mobile", [], spent);
     for (const url of [
       "https://shadcnblocks.com/blocks/pricing",
       "www.shadcnspace.com/blocks",
       "https://motionsites.ai",
     ])
-      await expect(LOCAL_TOOLS.browse_reference.run({ action: "open", url }, ctx)).rejects.toThrow(/web apps only/);
+      await expect(LOCAL_TOOLS.browse_reference.run({ action: "open", url }, ctx)).rejects.toThrow(
+        /shows websites and web apps, not designs for a mobile app\. There is no reference site for a mobile app yet/,
+      );
     expect(spent).toEqual([]);
-    expect(isBuiltinReference("www.shadcnblocks.com")).toBe(true);
-    expect(isBuiltinReference("mobbin.com")).toBe(false);
+
+    // With a site for mobile apps (here linked in the chat), the refusal names it.
+    await expect(
+      LOCAL_TOOLS.browse_reference.run(
+        { action: "open", url: "https://shadcnblocks.com/blocks" },
+        ctxFor("mobile", ["mobbin.com"], []),
+      ),
+    ).rejects.toThrow(/Reference sites for a mobile app: mobbin\.com\./);
   });
 
-  it("searches only the user's own sites for a mobile app", async () => {
-    expect(await LOCAL_TOOLS.browse_reference.run({ action: "search", find: "onboarding" }, mobileCtx([], []))).toBe(
-      MOBILE_REFERENCES,
+  it("searches only the sites for the platform designed", async () => {
+    const none = await LOCAL_TOOLS.browse_reference.run(
+      { action: "search", find: "onboarding" },
+      ctxFor("mobile", [], []),
     );
+    expect(none).toMatch(/^There is no reference site for a mobile app yet/);
     const own = await LOCAL_TOOLS.browse_reference.run(
       { action: "search", find: "onboarding" },
-      mobileCtx(["mobbin.com"], []),
+      ctxFor("mobile", ["mobbin.com"], []),
     );
-    expect(own).not.toBe(MOBILE_REFERENCES);
+    expect(own).not.toMatch(/no reference site/);
+    const web = await LOCAL_TOOLS.browse_reference.run({ action: "search", find: "pricing" }, ctxFor("web", [], []));
+    expect(web).not.toMatch(/no reference site/);
   });
 });

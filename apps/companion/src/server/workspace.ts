@@ -179,7 +179,8 @@ export async function handleSettingsMessage(conn: Connection, msg: ClientMessage
 
     case "add_reference":
       try {
-        const link = await addReferenceLink(String(msg.url ?? ""), typeof msg.note === "string" ? msg.note : undefined);
+        const note = typeof msg.note === "string" ? msg.note : undefined;
+        const link = await addReferenceLink(String(msg.url ?? ""), note, msg.platform);
         conn.notify(`Reference added: ${new URL(link.url).hostname}`);
       } catch (err) {
         conn.send({ type: "error", message: errorMessage(err) });

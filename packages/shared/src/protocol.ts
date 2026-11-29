@@ -117,11 +117,16 @@ export interface SkillSummary {
   origin?: { url: string; repo?: string; installedAt?: string };
 }
 
+/** Which designs a reference site shows: websites and web apps, or mobile apps. */
+export type ReferencePlatform = "web" | "mobile";
+
 /** A site or page the user lets the agent look at for design references. */
 export interface ReferenceLink {
   url: string;
   /** What it is good for, in the user's words ("mobile app screens"). */
   note?: string;
+  /** Which designs it shows; absent (links saved before platforms existed) means web. */
+  platform?: ReferencePlatform;
 }
 
 /** The catalog of the reference sites kept on this computer and refreshed weekly in the background. */
@@ -160,7 +165,7 @@ export interface Workspace {
   figma: { token: boolean; fileKey: string | null };
   /** Where the agent may look for design references: the built-in sites and the user's own links (all projects). */
   references: {
-    builtin: { host: string; about: string }[];
+    builtin: { host: string; about: string; platform?: ReferencePlatform }[];
     links: ReferenceLink[];
     /** Reference pages kept on disk so they open without a browser. */
     cached: number;
@@ -369,7 +374,7 @@ export type ClientMessage =
   | { type: "save_instructions"; text: string }
   | { type: "delete_memory"; scope: MemoryScope; index: number }
   /** Add a site or page to the user's design references (https, public). Replies `workspace`, or `error` when the link is refused. */
-  | { type: "add_reference"; url: string; note?: string }
+  | { type: "add_reference"; url: string; note?: string; platform?: ReferencePlatform }
   | { type: "remove_reference"; index: number }
   /** Forget the cached reference pages. Replies `notice` and `workspace`. */
   | { type: "clear_reference_cache" }
