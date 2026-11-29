@@ -1,6 +1,6 @@
 # Reference sources
 
-Addresses of the built-in galleries for `browse_reference`. To find a design by what it is, `search` the library first; these addresses are for looking at a whole category. Open the most specific one you can; if an address no longer exists, open the index above it and use `find`. Besides these, the sites the user added (listed under "Reference sites" in your instructions) and sites the user linked in their message open too, and come first when they fit. Links that lead anywhere else (live template demos on other domains, Figma, GitHub) are not followed.
+Addresses of the built-in galleries for `browse_reference`. They show websites and web apps only; mobile app designs do not use them. To find a design by what it is, `search` the library first; these addresses are for looking at a whole category. Open the most specific one you can; if an address no longer exists, open the index above it and use `find`. Besides these, the sites the user added (listed under "Reference sites" in your instructions) and sites the user linked in their message open too, and come first when they fit. Links that lead anywhere else (live template demos on other domains, Figma, GitHub) are not followed.
 
 ## shadcnspace.com
 

@@ -28,6 +28,7 @@ import { formatUserMessage } from "../prompt";
 import type { Catalog } from "../providers";
 import type { TurnResult } from "../providers/types";
 import { ReferenceBudget } from "../reference-budget";
+import { isMobileDevice, mentionsMobileApp } from "../reference-platform";
 import { cleanHosts, closeReferences, linkHosts, loadReferenceLinks, promptHosts } from "../reference";
 import {
   createSession,
@@ -102,6 +103,8 @@ export class Connection {
   readonly plans = new PlanGate(this);
   /** Browser actions on reference sites before a turn's first drawing. */
   readonly referenceBudget = new ReferenceBudget();
+  /** The text of the user's latest prompt: it says whether the work is a mobile app. */
+  private promptText = "";
   readonly reviews = new ReviewRunner(this);
   readonly kit = new KitSync(this);
   readonly designSystems = new DesignSystems(this);
@@ -276,6 +279,17 @@ export class Connection {
 
   // ---------- prompts ----------
 
+  /**
+   * The work in progress is a mobile app (the flow's device, the plan's platform or the user's
+   * words), so the built-in reference galleries, which show websites only, are not for it.
+   */
+  mobileDesign(): boolean {
+    const flow = this.flows.current;
+    if (flow && flow.status !== "done" && isMobileDevice(flow.device)) return true;
+    const plan = this.plans.forReview() ?? (this.plans.current?.approval === "pending" ? this.plans.current : null);
+    return mentionsMobileApp(plan?.platform) || mentionsMobileApp(this.promptText);
+  }
+
   private async onPrompt(msg: Extract<ClientMessage, { type: "prompt" }>) {
     this.context = msg.context;
     this.hub.touch(this);
@@ -284,6 +298,7 @@ export class Connection {
 
     this.pendingReview = null;
     this.renderedRoots = [];
+    this.promptText = msg.text;
     if (msg.files?.length) {
       this.files = acceptFiles(msg.files);
       this.filesFresh = this.files.size > 0;
@@ -627,7 +642,10 @@ export class Connection {
       blocked: (name, input) => this.plans.blocked(source, name, input),
       ...(source === "agent"
         ? {
-            references: { spend: (action: string) => this.referenceBudget.spend(action) },
+            references: {
+              spend: (action: string) => this.referenceBudget.spend(action),
+              mobile: () => this.mobileDesign(),
+            },
           }
         : {}),
       review: this.reviews.hooks(),

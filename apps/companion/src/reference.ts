@@ -44,10 +44,10 @@ export interface ReferenceSite {
 export const REFERENCE_SITES: ReferenceSite[] = [
   {
     host: "shadcnspace.com",
-    about: "shadcn/ui blocks, animated blocks, components, pages, templates and admin dashboards",
+    about: "web: shadcn/ui blocks, animated blocks, components, pages, templates and admin dashboards",
   },
-  { host: "shadcnblocks.com", about: "shadcn/ui blocks by category, full pages, templates and themes" },
-  { host: "motionsites.ai", about: "animated and 3D sites, for motion" },
+  { host: "shadcnblocks.com", about: "web: shadcn/ui blocks by category, full pages, templates and themes" },
+  { host: "motionsites.ai", about: "web: animated and 3D sites, for motion" },
 ];
 
 const HOST_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
