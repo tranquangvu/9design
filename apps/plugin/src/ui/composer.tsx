@@ -224,7 +224,7 @@ export function Composer({
         )}
         {/* What the prompt acts on: the selection, or the page. */}
         <div
-          className="flex min-w-0 items-center gap-1.5 px-3 pt-2.5 text-[11.5px] text-muted-foreground"
+          className="flex min-w-0 items-center gap-1.5 px-3 pt-2.5 text-[11px] text-muted-foreground"
           title={sel.length ? "Only the selected layers change" : undefined}
         >
           {sel.length ? <FrameIcon className="size-3.5 shrink-0" /> : <FileIcon className="size-3.5 shrink-0" />}
@@ -277,7 +277,7 @@ export function Composer({
           ref={textarea}
           value={text}
           rows={1}
-          className="max-h-48 min-h-11 rounded-none border-0 bg-transparent px-3 pt-1.5 pb-1 text-[13px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
+          className="max-h-48 min-h-11 rounded-none border-0 bg-transparent px-3 pt-1.5 pb-1 text-[12px] leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent"
           placeholder={
             !ready
               ? "Connect a model to start designing"

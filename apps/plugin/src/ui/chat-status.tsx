@@ -35,7 +35,7 @@ export function WorkingLine() {
 
   const s = Math.floor((Date.now() - start) / 1000);
   return (
-    <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+    <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
       <span className="relative flex size-[15px] shrink-0 items-center justify-center">
         <span className="absolute size-2.5 animate-ping rounded-full bg-primary/40" />
         <span className="size-1.5 rounded-full bg-primary" />
