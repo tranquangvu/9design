@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BoxIcon, BrainCircuitIcon, PaintbrushIcon, PuzzleIcon, SparklesIcon, Undo2Icon } from "lucide-react";
+import { BoxIcon, BrainCircuitIcon, PaintbrushIcon, PlugIcon, SparklesIcon, Undo2Icon } from "lucide-react";
 import { ChatLog, useStickToBottom } from "./chat-log";
 import { DraftThumbnail, UsageLine, WorkingLine } from "./chat-status";
 import { COMMANDS } from "./commands";
@@ -65,7 +65,7 @@ function ChatHeader() {
         label="Skills: design guides the agent follows; add your own from GitHub"
         onClick={() => app.openPanel("skills")}
       >
-        <PuzzleIcon />
+        <PlugIcon />
       </IconButton>
       <IconButton label="Project: brief, instructions and memory" onClick={() => app.openPanel("project")}>
         <BoxIcon />
