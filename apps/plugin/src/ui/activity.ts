@@ -342,3 +342,14 @@ const PHASES: Record<string, Phase> = {
 
 /** The phase a tool call belongs to, or null for bookkeeping that says nothing about it (memory, internal reads). */
 export const toolPhase = (name: string): Phase | null => PHASES[name] ?? null;
+
+/** Research < plan < build/verify: once a turn draws, reading the canvas again is part of building, not research. */
+const PHASE_RANK: Record<Phase, number> = { research: 0, plan: 1, build: 2, verify: 2 };
+
+/** The turn's phase after a tool call: it only moves forward, except that build and verify alternate. */
+export function nextPhase(current: Phase | null, name: string): Phase | null {
+  const phase = toolPhase(name);
+  if (!phase) return current;
+  if (current && PHASE_RANK[phase] < PHASE_RANK[current]) return current;
+  return phase;
+}

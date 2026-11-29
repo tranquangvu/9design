@@ -1,5 +1,5 @@
 import type { Flow, HistoryItem, ServerMessage } from "@9design/shared";
-import { activityLabel, isHiddenTool, toolPhase } from "../activity";
+import { activityLabel, isHiddenTool, nextPhase } from "../activity";
 import type { ChatItem } from "../chat-log";
 import type { HandlerContext } from "./context";
 import { selectErrorsInPanel } from "./selectors";
@@ -103,10 +103,11 @@ const onToolCall: Handler<"tool_call"> = (ctx, msg) => {
   runToolCall(ctx, { callId: msg.callId, name: msg.name, input: msg.input, assets: msg.assets ?? {} });
 };
 
-/** The running turn's phase follows its latest tool call; calls that say nothing about it leave it as it is. */
+/** The running turn's phase follows its tool calls forward; calls that say nothing about it leave it as it is. */
 function notePhase(ctx: HandlerContext, name: string) {
-  const phase = toolPhase(name);
-  if (phase && phase !== ctx.store.getState().phase) ctx.store.setState({ phase });
+  const current = ctx.store.getState().phase;
+  const phase = nextPhase(current, name);
+  if (phase !== current) ctx.store.setState({ phase });
 }
 
 const onToolActivity: Handler<"tool_activity"> = (ctx, msg) => {
