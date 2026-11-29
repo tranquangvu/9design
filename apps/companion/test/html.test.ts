@@ -498,12 +498,14 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     expect(names.slice(-3)).toEqual(["Tab bar", "Status bar", "Home indicator"]);
   });
 
-  it("previews half-written HTML as a small JPEG without fetching anything", async () => {
+  it("previews half-written HTML as a JPEG without fetching anything", async () => {
     const before = hits;
     const doc = `<!doctype html><html><body><div style="width:1440px;padding:24px"><h1>Draft</h1><img src="${canaryUrl}/photo.png"><section style="height:400px;background:#ddd"`;
     const shot = await previewHtml(doc, 1440, 900, 3600);
-    expect(shot.width).toBe(840);
-    expect(Buffer.from(shot.base64, "base64").subarray(0, 2).toString("hex")).toBe("ffd8"); // JPEG
+    expect(shot).toMatchObject({ width: 1440, height: 900 }); // the design's size, in CSS pixels
+    const jpeg = Buffer.from(shot.base64, "base64");
+    expect(jpeg.subarray(0, 2).toString("hex")).toBe("ffd8"); // JPEG
+    expect(jpegWidth(jpeg)).toBe(1440); // a desktop design at 1x
     expect(hits).toBe(before); // no request left the page
   });
 
@@ -629,3 +631,13 @@ describe("html: scrolling and fixed layers", () => {
     expect(byName(nodes, "Carousel")).toMatchObject({ clip: true, scroll: "horizontal" });
   });
 });
+
+/** The pixel width in a JPEG's start-of-frame marker. */
+function jpegWidth(jpeg: Buffer): number {
+  for (let i = 2; i < jpeg.length - 8;) {
+    const marker = jpeg[i + 1]!;
+    if (marker >= 0xc0 && marker <= 0xc2) return jpeg.readUInt16BE(i + 7);
+    i += 2 + jpeg.readUInt16BE(i + 2);
+  }
+  return 0;
+}

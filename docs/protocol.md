@@ -63,7 +63,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `turn_end` | `stopReason`, `usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`, `model?` |
 | `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths, references: { builtin: [{host, about}], links: [{url, note?}], cached, library: {enabled, running, syncedAt, pages, items, newItems} } }` |
 | `notice` | `text`: user-visible notification (memory saved, brief written). One line: a toast; several lines (a report such as `/selftest`): kept in the chat |
-| `draft_preview` | `image` (JPEG base64) or `null`, `width`, `height`: a picture of the `render_html` HTML the model is still writing (Claude Code and the Claude API); `null` when the call is complete. Plugins that do not know it ignore it |
+| `draft_preview` | `image` (JPEG base64) or `null`, `width`, `height` (the design's size in CSS pixels; the picture is denser, up to 2x, for Retina screens): a picture of the `render_html` HTML the model is still writing (Claude Code and the Claude API); `null` when the call is complete. Plugins that do not know it ignore it |
 | `plan` | `plan: DesignPlan \| null`: the session's plan for a new screen (`plan_design`): `{ id, goal, platform, research, direction, sections: {name, purpose, content}[], states?, checks, approval: pending \| approved \| not_required, createdAt }` |
 | `tool_activity` | `name`: a companion-side tool the agent ran (`render_html`, `plan_design`, `browse_reference`, …), for the phase the plugin shows |
 | `error` | `message` |

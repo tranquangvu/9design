@@ -305,6 +305,12 @@ export async function screenshotHtml(
  * A quick look at HTML that is still being written: the same locked-down page, but nothing is
  * fetched (no images, no web fonts) so it takes a fraction of a second. JPEG, scaled to ~840px wide (sharp enough to enlarge).
  */
+/**
+ * Pixels across a draft preview. The plugin shows it on Retina screens, at the window width or at
+ * 100%, so a phone design is shot at 2x and a desktop one at 1440 px wide.
+ */
+const PREVIEW_PIXELS = 1440;
+
 export async function previewHtml(
   document: string,
   width: number,
@@ -313,7 +319,7 @@ export async function previewHtml(
 ): Promise<{ base64: string; width: number; height: number }> {
   const { page, release } = await browserPool.page();
   try {
-    const scale = Math.min(1, 840 / width);
+    const scale = Math.min(2, PREVIEW_PIXELS / width);
     await loadDocument(page, document, { width, height: viewportHeight, deviceScaleFactor: scale }, new Set(), true);
 
     const box = (await page.evaluate(FIRST_BOX_SCRIPT)) as { w: number; h: number };
@@ -321,11 +327,12 @@ export async function previewHtml(
     await page.setViewport({ width, height, deviceScaleFactor: scale });
     const base64 = (await page.screenshot({
       type: "jpeg",
-      quality: 70,
+      quality: 82,
       encoding: "base64",
       clip: { x: 0, y: 0, width, height },
     })) as string;
-    return { base64, width: Math.round(width * scale), height: Math.round(height * scale) };
+    // The size of the design (CSS pixels), not of the picture: the plugin shows "100%" at this width.
+    return { base64, width: Math.round(width), height: Math.round(height) };
   } finally {
     await release();
   }
