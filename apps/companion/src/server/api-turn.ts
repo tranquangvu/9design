@@ -159,7 +159,10 @@ async function adapterTurn(
         allowedLocal: t.localTools,
         ...(t.canvasTools ? { allowedCanvas: t.canvasTools } : {}),
         signal: t.signal,
-        onTool: (name) => t.recorder.tool(name),
+        onTool: (name) => {
+          t.recorder.tool(name);
+          conn.toolActivity(name);
+        },
       },
       sendText: (delta) => {
         conn.send({ type: "text_delta", text: delta });

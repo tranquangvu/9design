@@ -249,6 +249,7 @@ describe("agent turn", () => {
       "load_skill",
       "read_skill_file",
       "remember",
+      "plan_design",
     ]);
     expect(req.tools.every((t: any) => t.eager_input_streaming)).toBe(true);
     expect(req.system[1].text).toContain("- mobile-app:");
@@ -1443,6 +1444,216 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     expect(calls.map((c) => c.name)).toEqual(["render", "node_info", "check_design", "update"]);
     p.send({ type: "set_auto_review", enabled: false }); // the config is shared with later tests
     expect((await p.next("workspace")).workspace.autoReview).toBe(false);
+    p.close();
+  });
+});
+
+describe("plans: research → plan → execute → verify", () => {
+  const planInput = {
+    goal: "Pricing page for Quill, a note app for students",
+    platform: "Desktop 1440",
+    research: ["Students compare price first", "Assumed: three plans, monthly and yearly"],
+    direction: "Notebook paper with one ink color",
+    sections: [
+      { name: "Hero", purpose: "The promise", content: ["Headline"] },
+      { name: "Plans", purpose: "Compare three plans", content: ["Three cards"] },
+    ],
+    checks: ["Three plans side by side", "Exactly one highlighted plan"],
+  };
+  const dsl = { nodes: [{ id: "root", type: "frame", name: "Pricing" }] };
+  const planLearned = [
+    {
+      principle: "The recommended tier stands out by contrast, not a border",
+      source: "shadcnblocks.com/block/pricing-9",
+    },
+  ];
+  const lastUserText = (r: any) => {
+    const last = r.messages.at(-1).content;
+    return typeof last === "string" ? last : last.map((b: any) => b.text ?? b.content ?? "").join("");
+  };
+  /** The next plan message that has a plan (a new session first sends null). */
+  const nextPlan = async (p: FakePlugin) => {
+    let plan;
+    do plan = (await p.next("plan")).plan;
+    while (!plan);
+    return plan;
+  };
+  const approvals = async (p: FakePlugin, enabled: boolean) => {
+    p.send({ type: "set_approve_plans", enabled });
+    expect((await p.next("workspace")).workspace.approvePlans).toBe(enabled);
+  };
+
+  it("with approvals on, a plan stops the turn: drawing is refused until the user approves", async () => {
+    const calls: string[] = [];
+    const p = new FakePlugin("null", (name, input) => (calls.push(name), rendered(input)));
+    await p.pair("proj-plan-gate");
+    await approvals(p, true);
+
+    api.script(
+      { blocks: [{ type: "tool_use", name: "plan_design", input: planInput }] },
+      // The model tries to draw anyway, in the same turn.
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: "<div>Pricing</div>" } }] },
+      { blocks: [{ type: "tool_use", name: "render", input: dsl }] },
+      { blocks: [{ type: "text", text: "Here is the plan: approve it or tell me what to change." }] },
+    );
+    p.prompt("Design a pricing page for Quill");
+    const session = (await p.next("session")).session;
+    const pending = await nextPlan(p);
+    expect(pending).toMatchObject({ approval: "pending", checks: planInput.checks });
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+
+    const n = api.requests.length;
+    const refusals = [api.requests[n - 2], api.requests[n - 1]].map((r: any) => r.messages.at(-1).content[0]);
+    for (const r of refusals)
+      expect(r).toMatchObject({ is_error: true, content: expect.stringContaining("Waiting for the user to approve") });
+    expect(api.requests[n - 3].messages.at(-1).content[0].content).toMatch(/Stop here: draw nothing/);
+    expect(calls).toEqual([]);
+
+    // Approve & build: the next turn may draw, and the model gets the plan with its checks.
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render", input: dsl }] },
+      { blocks: [{ type: "text", text: "Built as planned." }] },
+    );
+    p.send({
+      type: "prompt",
+      sessionId: session.id,
+      text: "Approved. Build it as planned.",
+      model: null,
+      approvePlan: pending.id,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [] },
+    });
+    expect(await nextPlan(p)).toMatchObject({ id: pending.id, approval: "approved" });
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    expect(calls).toContain("render");
+    const approvedText = lastUserText(api.requests.at(-2));
+    expect(approvedText).toContain("<approved_plan>");
+    expect(approvedText).toContain("- Exactly one highlighted plan");
+
+    // The plan is saved with the session.
+    p.send({ type: "load_session", sessionId: session.id });
+    expect(await nextPlan(p)).toMatchObject({ id: pending.id, approval: "approved" });
+
+    await approvals(p, false); // the config is shared with later tests
+    p.close();
+  });
+
+  it("with approvals off, the plan is shown and built in the same turn, and the reviewer checks against it", async () => {
+    const calls: string[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push(name);
+      if (name === "render") return { ...rendered(input), rootId: "7:1" };
+      if (name === "node_info")
+        return { nodes: [{ id: "7:1", name: "Pricing", type: "FRAME", width: 1440, height: 900, top: "7:1" }] };
+      return { ok: true };
+    });
+    await p.pair("proj-plan-open");
+    p.send({ type: "set_auto_review", enabled: true });
+    await p.next("workspace");
+
+    const scores = {
+      hierarchy: 3,
+      layout: 3,
+      spacing: 3,
+      typography: 3,
+      color: 3,
+      imagery: null,
+      consistency: 3,
+      content: 3,
+    };
+    api.script(
+      { blocks: [{ type: "tool_use", name: "plan_design", input: { ...planInput, learned: planLearned } }] },
+      { blocks: [{ type: "tool_use", name: "render", input: dsl }] },
+      { blocks: [{ type: "text", text: "Built the pricing page." }] },
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "submit_review",
+            input: { scores, specificity: "Specific.", issues: [], keep: "", summary: "Good.", disposition: "ship" },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Submitted." }] },
+    );
+    const start = api.requests.length;
+    p.prompt("Design a pricing page for Quill");
+    // The plan card's data: what was learned from references, with its source.
+    expect(await nextPlan(p)).toMatchObject({ approval: "not_required", learned: planLearned });
+
+    let review;
+    do review = (await p.next("review")).review;
+    while (review?.status !== "done");
+    expect(calls.slice(0, 2)).toEqual(["render", "node_info"]);
+    const planResultText = api.requests
+      .slice(start)
+      .flatMap((r: any) => r.messages)
+      .flatMap((m: any) => (Array.isArray(m.content) ? m.content : []))
+      .find((b: any) => b.type === "tool_result" && String(b.content).includes("Plan saved"));
+    expect(planResultText.content).toMatch(/Now build it as planned/);
+
+    const reviewer = api.requests.slice(start).find((r: any) => r.tools.some((t: any) => t.name === "submit_review"));
+    const reviewerText = JSON.stringify(reviewer.messages[0].content);
+    expect(reviewerText).toContain("<plan>");
+    expect(reviewerText).toContain("Exactly one highlighted plan");
+    expect(reviewerText).not.toContain("<references>");
+
+    p.send({ type: "set_auto_review", enabled: false });
+    await p.next("workspace");
+    p.close();
+  });
+
+  it("with approvals on, a planned flow waits for the user, then Approve starts the build", async () => {
+    const p = new FakePlugin("null", (name, input) => (name === "link_flow" ? { links: 0 } : rendered(input)));
+    await p.pair("proj-plan-flow");
+    await approvals(p, true);
+
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "plan_flow",
+            input: {
+              name: "Quill",
+              platform: "mobile",
+              summary: "Students sign up and take notes.",
+              research: ["Students on phones between classes"],
+              journeys: [{ name: "Get started", pages: ["welcome", "home"] }],
+              scope: ["Teacher accounts: a later release"],
+              pages: [
+                { id: "welcome", name: "Welcome", purpose: "First impression", content: ["Logo"], links: ["home"] },
+                { id: "home", name: "Home", purpose: "Notes", content: ["Notes"], links: [] },
+              ],
+            },
+          },
+        ],
+      },
+      { blocks: [{ type: "tool_use", name: "render", input: dsl }] },
+      { blocks: [{ type: "text", text: "Two screens. Approve to build them." }] },
+    );
+    p.prompt("Design the Quill app");
+    let flow;
+    do flow = (await p.next("flow")).flow;
+    while (flow?.status !== "awaiting_approval");
+    expect(flow).toMatchObject({ journeys: [{ name: "Get started" }], scope: ["Teacher accounts: a later release"] });
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    // The render in the planning turn was refused, and no page turn started.
+    expect(api.requests.at(-1).messages.at(-1).content[0]).toMatchObject({ is_error: true });
+    const before = api.requests.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(api.requests.length).toBe(before);
+
+    // Approve & build is continue_flow: the page turns start.
+    api.script(
+      { blocks: [{ type: "text", text: "Welcome built." }] },
+      { blocks: [{ type: "text", text: "Home built." }] },
+    );
+    p.send({ type: "continue_flow", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+    do flow = (await p.next("flow")).flow;
+    while (flow?.status !== "paused");
+    expect(api.requests.slice(before).some((r: any) => lastUserText(r).includes("Build page 1/2"))).toBe(true);
+
+    await approvals(p, false);
     p.close();
   });
 });

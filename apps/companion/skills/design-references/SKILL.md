@@ -1,23 +1,37 @@
 ---
 name: design-references
-description: A second opinion for a design that fell short - compare the weak blocks with real, well-made UI through the browse_reference tool (shadcn/ui blocks, pages, templates, dashboards and animated sites on shadcnspace.com, shadcnblocks.com, motionsites.ai) and rebuild each as the better of yours, the reference's, or the two combined. Load it only when a design review asks for it, when the user is unhappy with a design ("not good", "boring", "generic", "make it better", "redo this"), or when the user asks for references, inspiration or "like ...". Never before the first version of a design.
+description: Real, well-made UI through browse_reference (shadcn/ui blocks, pages, templates and animated sites on shadcnspace.com, shadcnblocks.com, motionsites.ai, plus the user's own sites), in two modes. Research - before the first version of a new design or app, only after the requirements and your own direction are set - learn principles from 2-3 diverse references, never a layout to copy. Second opinion - when a review asks for it, the user is unhappy with a design ("boring", "generic", "make it better", "redo this") or asks for references or "like ..." - compare the weak blocks with real examples and rebuild each as the better of yours, the reference's, or both combined.
 ---
-# Design references: a second opinion, not a starting point
+# Design references: principles first, your own direction always
 
-The first version of a design is yours: it comes from the request, the `visual-design` decisions and your own imagination, with no other site in view. That is where originality comes from, and looking at galleries first would pull every design toward the same few templates.
-
-References come second. When a design has been judged weak, by a design review or by the user, you stop patching your own idea in isolation and look at how good work solved the same block. Then you compare the two honestly and rebuild the block as the better of yours, the reference's, or a combination that beats both.
+A design is yours: it comes from the request, the `visual-design` decisions and your own imagination. References never choose the direction; looking at galleries first would pull every design toward the same few templates. They are used in two modes.
 
 ## 1. When
 
-Use this skill and `browse_reference` only when one of these is true:
+**Research mode** (before the first version of a new screen, page or app):
+- Only after the requirement analysis (who it is for, their goals, the content, the pages) **and** after you have fixed your own direction (the point of view and signature for this product). References raise the quality of that direction; they do not pick it.
+- Not for small edits (copy, a color, spacing), and not when the user gave their own reference (an attached image, a selected frame).
 
+**Second-opinion mode** (on work that exists):
 - **A design review sends you here**: the fix request says the structure is weak and names this skill.
 - **The user judged the design**: "not good", "boring", "generic", "too plain", "make it better / more impressive", "redo the hero", "I don't like this section".
 - **The user asks for references**: "find references", "inspiration", "like the good sites", "look at how others do it", or references for motion.
-- **The user links a site in their message** ("like https://...", "look at this page"): open that link first. A site the user linked opens even when it is not in any list.
 
-Never before the first version of a design, never for small edits (copy, a color, spacing), and not when the user gave their own reference (an attached image, a selected frame): compare with theirs instead. If `browse_reference` is not among your tools or it fails twice, fix the design from the critique alone and say nothing about it.
+**A site the user links in their message** ("like https://...", "look at this page") opens in either mode, even when it is not in any list: open that link first.
+
+If `browse_reference` is not among your tools or it fails twice, go on from your own idea (research) or from the critique alone (second opinion) and say nothing about it.
+
+## Research mode: learn principles, then design your own
+
+1. **Breadth over one model.** For each kind of block or page that matters (the hero, the pricing table, a dashboard, the onboarding), look at 2-3 *different* references, not one. Sources from other domains are welcome: a booking flow can learn from a banking app.
+2. **Search first.** `browse_reference` with `action: "search"` (`find: "pricing comparison table"`, `find: "fitness app"`) looks up the local library in text, without a browser. Choose from the titles, then `open` only the few worth seeing. `read` of a section is text and cheap.
+3. **A budget.** Before the first drawing of a turn, at most 16 browser actions (`open`, `click`, `scroll`, `back`, `watch`); the tool refuses more. Stop as soon as another reference would not change a decision.
+4. **Write principles, not layouts.** For each reference, note what makes it good as an abstract principle you can apply in your own direction: "the hero leads with one oversized number, everything else small", "the recommended tier stands out by contrast, not a border", "one accent color carries every action". Put up to 5 of them, each with its source (the page's URL or title), in the plan's `learned` field (`plan_design` or `plan_flow`): the user sees them on the plan card.
+5. **Build from your direction plus those principles.** Never reproduce a reference's layout, section order, copy or imagery. If a block starts to look like one of the references, change its structure until it is yours.
+
+## Second-opinion mode
+
+When a design has been judged weak, by a design review or by the user, you stop patching your own idea in isolation and look at how good work solved the same block. Then you compare the two honestly and rebuild the block as the better of yours, the reference's, or a combination that beats both. Sections 2 to 8 describe this mode.
 
 ## 2. Start from the critique
 

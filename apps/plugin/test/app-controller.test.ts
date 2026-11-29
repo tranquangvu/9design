@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClientMessage, Flow, ProviderInfo, ServerMessage, Workspace } from "@9design/shared";
+import type { ClientMessage, DesignPlan, Flow, ProviderInfo, ServerMessage, Workspace } from "@9design/shared";
 import type { UiToMain } from "../src/messages";
-import { createAppController } from "../src/ui/store/app-controller";
+import { flowGroups } from "../src/ui/flow";
+import { sourceLabel } from "../src/ui/plan";
+import { APPROVE_PROMPT, createAppController } from "../src/ui/store/app-controller";
 import { createAppStore, type AppState, type AppStore } from "../src/ui/store/app-store";
 import { TEXT_FLUSH_MS } from "../src/ui/store/chat-feed";
 import { selectNeedsDesignSystem, selectWorking } from "../src/ui/store/selectors";
@@ -19,6 +21,7 @@ const PROVIDERS = [
 ] as unknown as ProviderInfo[];
 
 const MODEL = { provider: "anthropic", model: "claude-test" } as const;
+const ZERO = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
 function setup(init: Partial<AppState> = {}) {
   const store: AppStore = createAppStore({ providers: PROVIDERS, model: MODEL, ...init });
@@ -336,5 +339,100 @@ describe("first run", () => {
 
     app.skipDesignSystem();
     expect(selectNeedsDesignSystem(state())).toBe(false);
+  });
+});
+
+const plan = (approval: DesignPlan["approval"] = "pending") =>
+  ({
+    id: "plan-1",
+    goal: "Pricing page for Quill",
+    platform: "Desktop 1440",
+    research: ["Students on a budget", "Three plans"],
+    direction: "Notebook paper, one ink color",
+    sections: [{ name: "Hero", purpose: "Promise", content: [] }],
+    checks: ["Three plans side by side", "One primary action"],
+    approval,
+    createdAt: "",
+  }) satisfies DesignPlan;
+
+describe("plans and phases", () => {
+  it("shows the plan and approves it with a prompt that names it", () => {
+    const { app, server, sent, state } = setup();
+    server({ type: "plan", plan: plan() });
+    expect(state().plan?.approval).toBe("pending");
+
+    app.approvePlan();
+    expect(state().items.at(-1)).toEqual({ kind: "user", text: APPROVE_PROMPT });
+    expect(sent.at(-1)).toMatchObject({ type: "prompt", text: APPROVE_PROMPT, approvePlan: "plan-1" });
+
+    // Nothing to approve once it is approved.
+    server({ type: "turn_end", stopReason: "end_turn", usage: { ...ZERO } });
+    server({ type: "plan", plan: plan("approved") });
+    const count = sent.length;
+    app.approvePlan();
+    expect(sent.length).toBe(count);
+  });
+
+  it("clears the plan with a new chat", () => {
+    const { app, server, state } = setup();
+    server({ type: "plan", plan: plan() });
+    app.newSession();
+    expect(state().plan).toBeNull();
+  });
+
+  it("approves a flow that waits for approval with continue_flow", () => {
+    const { app, server, sent, state } = setup();
+    server({ type: "flow", flow: { ...flow(["pending", "pending"]), status: "awaiting_approval" } });
+    expect(selectWorking(state())).toBe(false);
+
+    app.continueFlow();
+    expect(sent.at(-1)).toMatchObject({ type: "continue_flow" });
+    expect(state().items.at(-1)).toEqual({ kind: "info", text: 'Approved: building "Checkout".' });
+  });
+
+  it("follows the turn's phase from its tool calls and forgets it when the turn ends", () => {
+    const { app, server, state } = setup();
+    app.sendPrompt("A pricing page");
+    server({ type: "tool_call", callId: "c1", name: "get_design_context", input: {}, source: "agent" });
+    expect(state().phase).toBe("research");
+    server({ type: "tool_activity", name: "plan_design" });
+    expect(state().phase).toBe("plan");
+    server({ type: "tool_activity", name: "remember" });
+    expect(state().phase).toBe("plan");
+    server({ type: "tool_activity", name: "render_html" });
+    expect(state().phase).toBe("build");
+    server({ type: "tool_call", callId: "c2", name: "screenshot", input: {}, source: "agent" });
+    expect(state().phase).toBe("verify");
+    server({ type: "turn_end", stopReason: "end_turn", usage: { ...ZERO } });
+    expect(state().phase).toBeNull();
+  });
+
+  it("switches plan approval in the companion", () => {
+    const { app, sent } = setup();
+    app.setApprovePlans(false);
+    expect(sent.at(-1)).toEqual({ type: "set_approve_plans", enabled: false });
+  });
+});
+
+describe("plan cards", () => {
+  it("groups a flow's pages by journey, then the pages in none", () => {
+    const f = {
+      ...flow(["pending", "pending", "pending"]),
+      journeys: [
+        { name: "Sign up", pages: ["p0", "p1"] },
+        { name: "Return", pages: ["p1"] },
+      ],
+    };
+    expect(flowGroups(f).map((g) => [g.name, g.pages.map((p) => p.id)])).toEqual([
+      ["Sign up", ["p0", "p1"]],
+      ["Return", ["p1"]],
+      ["Other pages", ["p2"]],
+    ]);
+    expect(flowGroups(flow(["pending"])).map((g) => g.name)).toEqual([null]);
+  });
+
+  it("shows a reference's source as host and path, or its title", () => {
+    expect(sourceLabel("https://www.shadcnblocks.com/block/pricing-9/")).toBe("shadcnblocks.com/block/pricing-9");
+    expect(sourceLabel("shadcnspace Pricing 4")).toBe("shadcnspace Pricing 4");
   });
 });

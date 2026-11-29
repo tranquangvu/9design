@@ -1,5 +1,6 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type {
+  DesignPlan,
   Flow,
   ModelRef,
   PromptContext,
@@ -9,6 +10,7 @@ import type {
   Usage,
   Workspace,
 } from "@9design/shared";
+import type { Phase } from "../activity";
 import type { ChatItem } from "../chat-log";
 import type { ConnStatus } from "../connection";
 
@@ -70,6 +72,10 @@ export interface AppState {
   usage: TurnUsage | null;
   quiet: QuietProgress | null;
   flow: Flow | null;
+  /** The session's plan for a new screen. */
+  plan: DesignPlan | null;
+  /** The phase of the running turn, from its latest tool call. */
+  phase: Phase | null;
   review: Review | null;
   /** The review card belongs to an earlier turn than the one now running or last run. */
   reviewStale: boolean;
@@ -113,6 +119,8 @@ export function initialAppState(): AppState {
     usage: null,
     quiet: null,
     flow: null,
+    plan: null,
+    phase: null,
     review: null,
     reviewStale: false,
     draft: null,

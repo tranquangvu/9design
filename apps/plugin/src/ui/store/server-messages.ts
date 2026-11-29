@@ -1,5 +1,5 @@
 import type { Flow, HistoryItem, ServerMessage } from "@9design/shared";
-import { activityLabel, isHiddenTool } from "../activity";
+import { activityLabel, isHiddenTool, toolPhase } from "../activity";
 import type { ChatItem } from "../chat-log";
 import type { HandlerContext } from "./context";
 import { selectErrorsInPanel } from "./selectors";
@@ -99,7 +99,22 @@ const onToolCall: Handler<"tool_call"> = (ctx, msg) => {
     ctx.memo.lastMcpCall = now;
   }
 
+  notePhase(ctx, msg.name);
   runToolCall(ctx, { callId: msg.callId, name: msg.name, input: msg.input, assets: msg.assets ?? {} });
+};
+
+/** The running turn's phase follows its latest tool call; calls that say nothing about it leave it as it is. */
+function notePhase(ctx: HandlerContext, name: string) {
+  const phase = toolPhase(name);
+  if (phase && phase !== ctx.store.getState().phase) ctx.store.setState({ phase });
+}
+
+const onToolActivity: Handler<"tool_activity"> = (ctx, msg) => {
+  notePhase(ctx, msg.name);
+};
+
+const onPlan: Handler<"plan"> = (ctx, msg) => {
+  ctx.store.setState({ plan: msg.plan });
 };
 
 const onDraftPreview: Handler<"draft_preview"> = (ctx, msg) => {
@@ -113,6 +128,7 @@ const onTurnEnd: Handler<"turn_end"> = (ctx, msg) => {
     busy: false,
     draft: null,
     quiet: null,
+    phase: null,
     ...(counted ? { usage: { ...msg.usage, ...(msg.costUsd !== undefined ? { costUsd: msg.costUsd } : {}) } } : {}),
   });
 
@@ -183,6 +199,8 @@ export const SERVER_MESSAGE_HANDLERS: { [K in ServerMessage["type"]]: Handler<K>
   workspace: onWorkspace,
   review: onReview,
   flow: onFlow,
+  plan: onPlan,
+  tool_activity: onToolActivity,
   notice: onNotice,
   error: onError,
 };

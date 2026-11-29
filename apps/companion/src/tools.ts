@@ -8,7 +8,11 @@ import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./local-
  * schemas and validated execution.
  */
 
-export const MAX_STEPS = 20;
+/**
+ * Model steps per API turn. Room for research (up to RESEARCH_BROWSER_ACTIONS sequential reference
+ * actions, one step each) plus the plan, the drawing and its checks; a turn that is done ends earlier.
+ */
+export const MAX_STEPS = 40;
 
 export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   render:
@@ -104,6 +108,10 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
   const parsed = schema.safeParse(input);
   if (!parsed.success)
     return { ok: false, error: JSON.stringify({ INVALID_INPUT: z.prettifyError(parsed.error), input }) };
+
+  // A plan waiting for the user's approval: the turn that made it may look but not draw.
+  const blocked = ctx.local.blocked?.(name, parsed.data);
+  if (blocked) return { ok: false, error: blocked };
 
   ctx.onTool?.(name);
   try {

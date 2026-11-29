@@ -1,6 +1,6 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **12**. The same port also serves the [MCP endpoint](#mcp-endpoint).
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **13**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
@@ -26,7 +26,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `hello` | `token`, `projectId`, `protocol` | Must be first |
 | `set_api_key` | `provider` (`anthropic` \| `openai` \| `gemini` \| `compatible`), `key`, `baseUrl?` (compatible only; key may be empty for local servers) | Verified by listing models, then stored. Replies `api_key_saved` + `providers`, or `error` |
 | `remove_api_key` | `provider` | Deletes the key (and the compatible base URL). Replies `providers` |
-| `prompt` | `sessionId \| null`, `text`, `context`, `model: {provider, model} \| null` | `null` session starts a new one; `null` model uses the default. Text starting with `/` is a command (`/init`, `/compact`, `/remember <text>`). One turn at a time per connection |
+| `prompt` | `sessionId \| null`, `text`, `context`, `model: {provider, model} \| null`, `approvePlan?` | `null` session starts a new one; `null` model uses the default. Text starting with `/` is a command (`/init`, `/compact`, `/remember <text>`). One turn at a time per connection. `approvePlan`: the id of the session's pending plan this prompt approves (Approve & build) |
 | `tool_result` | `callId`, `ok`, `result` \| `error` | Reply to a `tool_call` |
 | `abort` | — | Cancels the running turn and pending tool calls. With nothing running (e.g. after a companion restart) it still answers `turn_end` (`aborted`) |
 | `list_sessions` | — | Replies `sessions` |
@@ -38,6 +38,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `add_reference` | `url`, `note?` | Saves a design reference link (https, a public website; all projects). Replies `notice` and `workspace`, or `error` when the link is refused |
 | `remove_reference` | `index` | Replies `workspace` |
 | `clear_reference_cache` | — | Forgets the cached reference pages. Replies `notice` and `workspace` |
+| `set_approve_plans` | `enabled` | Plans for new screens and flows wait for the user's approval (default on). Replies `workspace` (`approvePlans`) |
 | `set_reference_sync` | `enabled` | Weekly background refresh of the reference library on or off. Replies `workspace` |
 | `sync_references` | — | Refresh the reference library now, in the background. Replies `workspace` at once (`library.running`), then `notice` and `workspace` when it is done |
 | `focus` | `context` | Sent on connect and whenever selection or page changes. Routes MCP tool calls to this file |
@@ -63,6 +64,8 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | `workspace` | `workspace: { projectId, brief, instructions, memory: {user, project}, skills, paths, references: { builtin: [{host, about}], links: [{url, note?}], cached, library: {enabled, running, syncedAt, pages, items, newItems} } }` |
 | `notice` | `text`: user-visible notification (memory saved, brief written). One line: a toast; several lines (a report such as `/selftest`): kept in the chat |
 | `draft_preview` | `image` (JPEG base64) or `null`, `width`, `height`: a picture of the `render_html` HTML the model is still writing (Claude Code and the Claude API); `null` when the call is complete. Plugins that do not know it ignore it |
+| `plan` | `plan: DesignPlan \| null`: the session's plan for a new screen (`plan_design`): `{ id, goal, platform, research, direction, sections: {name, purpose, content}[], states?, checks, approval: pending \| approved \| not_required, createdAt }` |
+| `tool_activity` | `name`: a companion-side tool the agent ran (`render_html`, `plan_design`, `browse_reference`, …), for the phase the plugin shows |
 | `error` | `message` |
 
 `ProviderInfo` = `{ id, label, kind: "api" | "cli", ready, status, models: {id, label, note?, contextWindow?}[], defaultModel, customModels, baseUrl?, cli?: { installed, version?, loggedIn, authMethod?, plan?, error? } }`. CLI status never includes account details.
@@ -107,6 +110,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
+- **v13**: research → plan → execute → verify. `plan {plan}` and `tool_activity {name}` (server), `prompt.approvePlan`, `set_approve_plans {enabled}`, `Workspace.approvePlans`, `Session.plan`; `Flow.status` gains `awaiting_approval` (a v12 plugin would not offer a way to start such a flow) and `Flow.research/direction/journeys/scope/checks`; `link_flow` returns `edges` (`"from>to"` page pairs); `plan_design` tool; `DesignPlan.learned` and `Flow.learned` (`{principle, source}[]`, what research took from references).
 - **v12** (additions, all optional): `prompt.files` (text files and folders, read with `read_attachment`), `draft_preview` (server), `selftest_cleanup.nodeIds`; `Flow.device`, `Flow.breakpoints`, `FlowPage.presentation`, `link_flow.platform` and `pages[].presentation`, `DesignSystem.platforms`; `turn_end.costUsd`; `hello_ok.version/update`; `PromptContext.editor`; `Workspace.spend/fastModel/figma`; `set_budget`, `set_fast_model`, `set_figma_token`; internal tools `inspect_node`, `selftest_cleanup`, `kit_read`, `kit_write`, `prototype_map`, `figjam_diagram`, `use_page` (an older plugin without it only leaves the user on the Design System page after a model sets up a design system); canvas tools `componentize`, `sticky_notes`. Earlier in v12: jobs (`Flow.kind`: flow | responsive | states | directions; `FlowPage.brief/sourceId/width/height`; `Flow.diagramId`), prompt `attachments` (images), `get_selection.ids`, `render.beside`, image URLs `figma://node/<id>`; canvas tools `duplicate`, `get_texts`, `annotate`, `organize`, `save_version`, `audit_design_system`, internal `wire_states`; motion tools `prototype` and `motion` (canvas, model-visible), `animationStyles` in get_design_context; design review: `review {review}` (server), `set_auto_review {enabled}`, `Workspace.autoReview`, `check_design` tool, internal `node_info` returns `top`. Photos: `set_photo_key {provider, key}`, `remove_photo_key {provider}`, `Workspace.photos` (which services have a key; keys never leave the companion).
 - **v11**: flows: `flow {flow}` (server), `continue_flow {context, model}`, `Session.flow`, DSL `link`, `render.section`, internal `link_flow`, `plan_flow` tool and render_html `flowPage`.
 - **v10**: skills: `install_skill {source, scope}`, `remove_skill {name, scope}`, `set_skill_enabled {name, enabled}`, `SkillSummary.enabled/origin`; `/<skill>` prompts; `read_skill_file` tool.

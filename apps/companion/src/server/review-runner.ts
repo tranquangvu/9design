@@ -10,6 +10,7 @@ import {
   type ReviewTarget,
   type SubmitReviewInput,
 } from "../review";
+import type { PlanContext } from "../plan";
 import { loadSkills } from "../skills";
 import type { Connection } from "./connection";
 import { STOPPED, type TurnEnd } from "./util";
@@ -75,6 +76,8 @@ export class ReviewRunner {
     request: string,
     model: ModelRef | null,
     maxFixes: number,
+    /** The plan the design was built from: the reviewer checks its sections and checks. */
+    plan?: PlanContext,
   ): Promise<Review | null> {
     let targets: ReviewTarget[];
     try {
@@ -100,7 +103,10 @@ export class ReviewRunner {
         const end = await this.reviewerTurn(
           sessionId,
           review,
-          reviewPrompt(review, targets, request, rubric, { placeholderPhotos }),
+          reviewPrompt(review, targets, request, rubric, {
+            placeholderPhotos,
+            ...(plan ? { plan } : {}),
+          }),
           model,
         );
         this.conn.send(end);
@@ -121,7 +127,7 @@ export class ReviewRunner {
 
         review.status = "fixing";
         this.send();
-        // References come in only here (or when the user asks): the first version is the model's own idea.
+        // A weak structure is compared with references here, with no research budget: the design exists.
         const references = (await loadSkills(this.conn.projectId)).some((s) => s.name === "design-references");
         const fix = await this.conn.modelTurn(
           sessionId,
@@ -131,6 +137,7 @@ export class ReviewRunner {
           DEFAULT_LOCAL_TOOLS,
           model,
           false,
+          { secondOpinion: true },
         );
         this.conn.send(fix);
         if (this.stopRequested || STOPPED.includes(fix.stopReason)) {

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
-import { createFlow, pagePrompt } from "../src/flow";
+import { createFlow, journeyGaps, journeyProblems, pagePrompt, PlanFlowInput } from "../src/flow";
+import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, writesCanvas } from "../src/plan";
+import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
+import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
 import { describeEdits, trimSnapshot } from "../src/edits";
@@ -417,6 +420,131 @@ describe("flows: plans", () => {
       /list → checkout/,
     );
   });
+
+  it("keeps the research behind a whole app: journeys of known pages, scope notes", () => {
+    const full = {
+      ...plan,
+      research: ["Shoppers on phones", "Assumed: guest checkout"],
+      journeys: [{ name: "Buy", pages: ["list", "cart"] }],
+      scope: ["Seller tools: another app"],
+      checks: ["Every price shows the currency"],
+    };
+    expect(PlanFlowInput.safeParse(full).success).toBe(true);
+    const flow = createFlow(full);
+    expect(flow).toMatchObject({ journeys: full.journeys, scope: full.scope, research: full.research });
+    expect(journeyGaps(flow)).toEqual([]);
+    expect(pagePrompt(flow, flow.pages[0]!)).toContain("- Every price shows the currency");
+
+    expect(() => createFlow({ ...full, journeys: [{ name: "Buy", pages: ["list", "pay"] }] })).toThrow(/Buy: pay/);
+    // Old plans without the new fields still parse.
+    expect(PlanFlowInput.safeParse(plan).success).toBe(true);
+  });
+
+  it("points at journey steps without a planned link and pages in no journey", () => {
+    const flow = createFlow({
+      ...plan,
+      pages: [...plan.pages, { id: "help", name: "Help", purpose: "FAQ", content: ["FAQ"], links: [] }],
+      journeys: [{ name: "Return", pages: ["cart", "list"] }],
+    });
+    expect(journeyGaps(flow)).toEqual(["Return: cart does not link to list", "In no journey: help"]);
+  });
+
+  it("after the build, flags journeys with pages missing or steps not linked", () => {
+    const flow = createFlow({ ...plan, journeys: [{ name: "Buy", pages: ["list", "cart"] }] });
+    expect(journeyProblems(flow, [])).toEqual(["Buy: list, cart not built"]);
+    for (const [i, p] of flow.pages.entries()) Object.assign(p, { status: "done", frameId: `1:${i}` });
+    expect(journeyProblems(flow, [])).toEqual(["Buy: no link list → cart"]);
+    expect(journeyProblems(flow, ["list>cart"])).toEqual([]);
+    // An older plugin reports no edges: only missing pages count.
+    expect(journeyProblems(flow)).toEqual([]);
+  });
+});
+
+describe("plans for one screen", () => {
+  const input = {
+    goal: "Pricing page for Quill, a note app for students",
+    platform: "Responsive web 1440/768/390",
+    research: ["Students compare price first", "Assumed: three plans, monthly and yearly"],
+    direction: "Notebook paper with one ink color",
+    sections: [
+      { name: "Hero", purpose: "The promise", content: ["Headline", "Billing toggle"] },
+      { name: "Plans", purpose: "Compare three plans" },
+    ],
+    checks: ["Three plans side by side on desktop", "One primary action per plan"],
+  };
+
+  it("validates tight bounds", () => {
+    expect(PlanDesignInput.safeParse(input).success).toBe(true);
+    expect(PlanDesignInput.safeParse({ ...input, checks: ["only one"] }).success).toBe(false);
+    expect(PlanDesignInput.safeParse({ ...input, research: Array(6).fill("x") }).success).toBe(false);
+    expect(PlanDesignInput.safeParse({ ...input, sections: [] }).success).toBe(false);
+    expect(PlanDesignInput.safeParse({ ...input, goal: "x".repeat(401) }).success).toBe(false);
+  });
+
+  it("makes a plan, a brief and the result the model reads", () => {
+    const plan = createPlan(PlanDesignInput.parse(input), "pending");
+    expect(plan).toMatchObject({ approval: "pending", sections: [{ name: "Hero" }, { name: "Plans", content: [] }] });
+    expect(planBrief(plan)).toContain("2. Plans: Compare three plans");
+    expect(planBrief(plan)).toContain("- One primary action per plan");
+    expect(planResult(plan, true)).toMatch(/Stop here: draw nothing/);
+    expect(planResult(plan, false)).toMatch(/Now build it as planned/);
+  });
+
+  it("keeps up to five learned principles with their sources", () => {
+    const learned = [
+      {
+        principle: "The recommended tier stands out by contrast, not a border",
+        source: "https://shadcnblocks.com/block/pricing-9",
+      },
+    ];
+    const plan = createPlan(PlanDesignInput.parse({ ...input, learned }), "pending");
+    expect(plan.learned).toEqual(learned);
+    expect(planBrief(plan)).toContain("Learned from references");
+    expect(planBrief(plan)).toContain("never reproduce a reference's layout");
+    expect(createPlan(PlanDesignInput.parse(input), "pending")).not.toHaveProperty("learned");
+    expect(PlanDesignInput.safeParse({ ...input, learned: Array(6).fill(learned[0]) }).success).toBe(false);
+    expect(
+      PlanDesignInput.safeParse({ ...input, learned: [{ principle: "x".repeat(201), source: "a" }] }).success,
+    ).toBe(false);
+    expect(PlanDesignInput.safeParse({ ...input, learned: [{ principle: "x" }] }).success).toBe(false);
+    expect(PlanFlowInput.shape.learned.safeParse(learned).success).toBe(true);
+  });
+
+  it("names the tools that write to the canvas", () => {
+    for (const name of [
+      "render_html",
+      "render",
+      "update",
+      "duplicate",
+      "draw_diagram",
+      "set_design_system",
+      "plan_variants",
+    ])
+      expect(writesCanvas(name)).toBe(true);
+    for (const name of ["screenshot", "check_design", "get_selection", "plan_design", "plan_flow", "load_skill"])
+      expect(writesCanvas(name)).toBe(false);
+    expect(writesCanvas("audit_design_system", { fix: false })).toBe(false);
+    expect(writesCanvas("audit_design_system", { fix: true })).toBe(true);
+  });
+
+  it("gives a flow page's review the flow's checks", () => {
+    const flow = createFlow({
+      name: "Shop",
+      platform: "desktop",
+      summary: "Browse and pay.",
+      pages: [
+        { id: "list", name: "Products", purpose: "Browse", content: ["Grid"], links: ["cart"] },
+        { id: "cart", name: "Cart", purpose: "Review", content: ["Items"], links: [] },
+      ],
+      checks: ["Prices in EUR"],
+    });
+    expect(flowPageContext(flow, "cart")).toEqual({
+      goal: "Shop: Browse and pay.",
+      sections: [{ name: "Items", purpose: "Review" }],
+      checks: ["Prices in EUR"],
+    });
+    expect(flowPageContext({ ...flow, checks: undefined }, "cart")).toBeUndefined();
+  });
 });
 
 describe("handoff: code export", () => {
@@ -721,5 +849,49 @@ describe("FigJam diagram layout", () => {
     for (const p of boxes)
       for (const q of boxes)
         if (p !== q) expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
+  });
+});
+
+describe("references during research: the browser budget", () => {
+  it("allows a few browser actions before the first drawing, then refuses with a clear error", () => {
+    const budget = new ReferenceBudget(3);
+    budget.turnStarted(false);
+    for (const action of ["open", "scroll", "click"]) budget.spend(action);
+    // Text stays free.
+    budget.spend("search");
+    budget.spend("read");
+    expect(() => budget.spend("watch")).toThrow(/Reference budget for research used \(3 browser actions/);
+  });
+
+  it("resets per turn, ends with the first drawing and does not apply to second opinions", () => {
+    const budget = new ReferenceBudget(1);
+    budget.turnStarted(false);
+    budget.spend("open");
+    expect(() => budget.spend("open")).toThrow();
+    budget.drew();
+    expect(() => budget.spend("open")).not.toThrow();
+
+    budget.turnStarted(false);
+    budget.spend("open");
+    expect(() => budget.spend("back")).toThrow();
+
+    budget.turnStarted(true);
+    for (let i = 0; i < 10; i++) budget.spend("open");
+    expect(RESEARCH_BROWSER_ACTIONS).toBe(16);
+  });
+
+  it("browse_reference spends the budget before it opens anything", async () => {
+    const budget = new ReferenceBudget(0);
+    budget.turnStarted(false);
+    const ctx = {
+      projectId: "p",
+      notify: () => {},
+      workspaceChanged: () => {},
+      callTool: () => Promise.reject(new Error("no canvas")),
+      references: { spend: (a: string) => budget.spend(a) },
+    } as LocalToolContext;
+    await expect(
+      LOCAL_TOOLS.browse_reference.run({ action: "open", url: "https://shadcnblocks.com/blocks/pricing" }, ctx),
+    ).rejects.toThrow(/Reference budget for research used/);
   });
 });

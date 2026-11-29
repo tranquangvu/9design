@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { Flow, FlowPage } from "@9design/shared";
+import type { Flow, FlowJourney, FlowPage } from "@9design/shared";
 import { z } from "zod";
 import { DEVICE_IDS, DEVICES } from "./devices";
+import { Learned, learnedBrief } from "./plan";
 
 /**
  * Multi-screen work (an app, a feature, a user flow): the model plans the
@@ -63,6 +64,40 @@ export const PlanFlowInput = z.object({
     .min(2)
     .max(30)
     .describe("Every screen of the flow, in the order a user meets them"),
+  research: z
+    .array(z.string().min(1).max(240))
+    .max(6)
+    .optional()
+    .describe(
+      "The requirement analysis behind the page list: who it is for and what they need, the key content and data, what to reuse from the file, and assumptions about gaps in the request (so the user can correct them)",
+    ),
+  journeys: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(60).describe("e.g. 'Sign up', 'Book a class', 'Manage subscription'"),
+        pages: z.array(z.string().regex(SLUG)).min(1).max(30).describe("Page ids in the order the user meets them"),
+      }),
+    )
+    .max(10)
+    .optional()
+    .describe("The core user journeys end to end, each as the list of its page ids"),
+  scope: z
+    .array(z.string().min(1).max(200))
+    .max(6)
+    .optional()
+    .describe("What is deliberately left out of this plan, and why (e.g. 'Admin console: not part of the member app')"),
+  direction: z
+    .string()
+    .min(1)
+    .max(400)
+    .optional()
+    .describe("The visual point of view every page shares: the one idea that makes this product specific"),
+  checks: z
+    .array(z.string().min(1).max(200))
+    .max(6)
+    .optional()
+    .describe("Acceptance criteria every page is verified against (observable on the canvas)"),
+  learned: Learned,
 });
 export type PlanFlowInput = z.infer<typeof PlanFlowInput>;
 
@@ -79,6 +114,10 @@ export function createFlow(plan: PlanFlowInput): Flow {
   }
   const unknown = plan.pages.flatMap((p) => p.links.filter((l) => !ids.has(l)).map((l) => `${p.id} → ${l}`));
   if (unknown.length) throw new Error(`Links to pages that are not in the plan: ${unknown.join(", ")}.`);
+  const strays = (plan.journeys ?? []).flatMap((j) =>
+    j.pages.filter((id) => !ids.has(id)).map((id) => `${j.name}: ${id}`),
+  );
+  if (strays.length) throw new Error(`Journeys name pages that are not in the plan: ${strays.join(", ")}.`);
   const device = plan.device ? DEVICES[plan.device] : undefined;
   const breakpoints = !device && plan.breakpoints ? [...new Set(plan.breakpoints)] : undefined;
   return {
@@ -94,7 +133,51 @@ export function createFlow(plan: PlanFlowInput): Flow {
     summary: plan.summary,
     pages: plan.pages.map((p): FlowPage => ({ ...p, status: "pending" })),
     status: "building",
+    ...(plan.research?.length ? { research: plan.research } : {}),
+    ...(plan.direction ? { direction: plan.direction } : {}),
+    ...(plan.journeys?.length ? { journeys: plan.journeys } : {}),
+    ...(plan.scope?.length ? { scope: plan.scope } : {}),
+    ...(plan.checks?.length ? { checks: plan.checks } : {}),
+    ...(plan.learned?.length ? { learned: plan.learned } : {}),
   };
+}
+
+/**
+ * Steps of a journey whose page does not lead to the next one in the plan, and pages that are in
+ * no journey: hints for the model while it can still revise the plan.
+ */
+export function journeyGaps(flow: Flow): string[] {
+  if (!flow.journeys?.length) return [];
+  const byId = new Map(flow.pages.map((p) => [p.id, p]));
+  const gaps = flow.journeys.flatMap((j) =>
+    j.pages.slice(1).flatMap((to, i) => {
+      const from = j.pages[i]!;
+      return byId.get(from)?.links.includes(to) ? [] : [`${j.name}: ${from} does not link to ${to}`];
+    }),
+  );
+  const covered = new Set(flow.journeys.flatMap((j) => j.pages));
+  const loose = flow.pages.filter((p) => !covered.has(p.id)).map((p) => p.id);
+  return [...gaps, ...(loose.length ? [`In no journey: ${loose.join(", ")}`] : [])];
+}
+
+/**
+ * After the build: journeys with pages that were not built, or steps the prototype does not
+ * connect (`edges`: "from>to" page pairs the plugin linked; absent from older plugins).
+ */
+export function journeyProblems(flow: Flow, edges?: readonly string[]): string[] {
+  const linked = edges ? new Set(edges) : null;
+  const done = new Set(flow.pages.filter((p) => p.status === "done" && p.frameId).map((p) => p.id));
+  return (flow.journeys ?? []).flatMap((j: FlowJourney) => {
+    const missing = j.pages.filter((id) => !done.has(id));
+    if (missing.length) return [`${j.name}: ${missing.join(", ")} not built`];
+    const unlinked = linked
+      ? j.pages
+          .slice(1)
+          .map((to, i) => `${j.pages[i]}>${to}`)
+          .filter((pair) => !linked.has(pair))
+      : [];
+    return unlinked.length ? [`${j.name}: no link ${unlinked.map((u) => u.replace(">", " → ")).join(", ")}`] : [];
+  });
 }
 
 export const nextPage = (flow: Flow) => flow.pages.find((p) => p.status === "pending");
@@ -256,7 +339,7 @@ ${targets.length ? `Leads to: ${targets.map((t) => `${t.name} (data-link="${t.id
 Call render_html once for this page with flowPage: "${page.id}" (${sizeNote(flow)}, and is placed in the flow's section).
 ${built.length ? `Keep the design language of the pages already built (${built.join(", ")}): the same navigation, header, spacing, type and components, so the screens read as one product. Reuse their data-shared names (header, footer, cards) for the same blocks: they become instances of the components made on those pages.` : "This is the first page: it sets the design language (navigation, header, spacing, type, components) for the rest of the flow. Mark the blocks the other pages will repeat (header, nav, footer, cards) with data-shared names."}
 ${presentationNote(flow, page)}Put data-link="<page id>" on the elements that navigate (buttons, links, tabs, list rows), and data-link="back" on back buttons and close buttons. Pages: ${names}.
-Check the result with one screenshot, fix real problems, then reply with one short sentence.`;
+${flow.direction ? `Direction: ${flow.direction}\n` : ""}${flow.learned?.length ? `${learnedBrief(flow.learned)}\n` : ""}${flow.checks?.length ? `Check the result with one screenshot against these criteria, fix real problems, then reply with one short sentence:\n${flow.checks.map((c) => `- ${c}`).join("\n")}` : "Check the result with one screenshot, fix real problems, then reply with one short sentence."}`;
 }
 
 function presentationNote(flow: Flow, page: FlowPage): string {
@@ -279,4 +362,9 @@ function sizeNote(flow: Flow): string {
 }
 
 export const FLOW_GUIDE = `# Apps, features and flows
-When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), plan before drawing: call plan_flow with every screen, in the order a user meets them, and how they connect. Think through the user's journey: entry points, the main path, empty, loading, error and success states where they matter, and navigation between sections. For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions). Pick the platform in plan_flow: device for app screens (iphone, android, ipad…), breakpoints for a responsive website (e.g. [1440, 768, 390]), or a single width. Pickers, filters and share menus are pages with presentation "sheet", confirmations "modal": they open over the page that links to them. Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;
+When the user asks for more than one screen (an app, a feature, a user flow, "all the pages", onboarding, checkout, a dashboard with several views), research the complete page set, then plan before drawing.
+- Research for a whole app starts with analyzing the request: work out the app's category, its users and their goals, then the full inventory of screens such an app needs, not just the happy path: every core journey end to end; entry and auth where relevant (splash, onboarding, sign in, sign up, forgot password); the main sections from the navigation; detail and create/edit screens for each main object; search and filters; profile, settings, notifications; empty, loading, error and success states where they matter. Take content and requirements from the user's message, attachments, links and the brief, and state your assumptions where the request leaves gaps. Then fix the app's own direction, and only then study a few diverse references to raise its quality (browse_reference search for the category, e.g. "fitness app", then 2-3 pages worth opening): keep abstract principles, never a reference's layout, page order, copy or imagery.
+- Then call plan_flow with every screen, in the order a user meets them, and how they connect; add research (who it is for and what they need, the key content per page, your assumptions), journeys (each core journey as its page ids), scope (what you deliberately leave out and why), direction, checks and learned (principles from references, with sources).
+- For several versions of existing work, call plan_variants: kind "states" for the states of a screen (empty, loading, error, success, long content, permissions, dark mode) and kind "directions" when the user wants alternatives to choose from (2-4 genuinely different design directions).
+- Pick the platform in plan_flow: device for app screens (iphone, android, ipad…), breakpoints for a responsive website (e.g. [1440, 768, 390]), or a single width. Pickers, filters and share menus are pages with presentation "sheet", confirmations "modal": they open over the page that links to them.
+- Then build the pages as the plan_flow result says, each with render_html and its flowPage, keeping one design language across them and marking navigating elements with data-link="<page id>".`;

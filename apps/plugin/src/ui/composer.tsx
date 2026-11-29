@@ -43,7 +43,7 @@ const SELECTION_SUGGESTIONS = [
   "Give me 3 variations",
 ];
 
-/** The prompt box: text, attachments (images, files, folders), model, review, send. */
+/** The prompt box: text, attachments (images, files, folders), model, plan approval, review, send. */
 export function Composer({
   commands,
   skills,
@@ -54,6 +54,8 @@ export function Composer({
   picker,
   autoReview,
   onAutoReview,
+  approvePlans,
+  onApprovePlans,
   onManageSkills,
 }: {
   commands: Command[];
@@ -65,6 +67,8 @@ export function Composer({
   picker: ReactNode;
   autoReview: boolean;
   onAutoReview: (enabled: boolean) => void;
+  approvePlans: boolean;
+  onApprovePlans: (enabled: boolean) => void;
   onManageSkills: () => void;
 }) {
   const [text, setText] = useState("");
@@ -333,6 +337,17 @@ export function Composer({
           </DropdownMenu>
           <div className="flex-1" />
           <div className="flex min-w-0 items-center">{picker}</div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <label className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <Switch size="sm" checked={approvePlans} onCheckedChange={(v) => onApprovePlans(v)} />
+                  Plan
+                </label>
+              }
+            />
+            <TooltipContent>Approve the plan for new screens and flows before the agent builds them</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger
               render={

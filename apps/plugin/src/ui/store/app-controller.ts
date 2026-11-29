@@ -10,6 +10,9 @@ import { handleMainMessage } from "./main-messages";
 import { designSystemSkipKey, selectWorking } from "./selectors";
 import { handleServerMessage } from "./server-messages";
 
+/** What "Approve & build" says in the chat (and to the model, with the plan attached by the companion). */
+export const APPROVE_PROMPT = "Approved. Build it as planned.";
+
 /** Anything that can carry messages to the companion (the WebSocket connection, a fake in tests). */
 export interface MessageSink {
   send(msg: ClientMessage): void;
@@ -47,7 +50,15 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
 
   const newSession = () => {
     feed.discardPendingText();
-    store.setState({ undoAvailable: false, session: null, items: [], usage: null, flow: null, review: null });
+    store.setState({
+      undoAvailable: false,
+      session: null,
+      items: [],
+      usage: null,
+      flow: null,
+      plan: null,
+      review: null,
+    });
   };
 
   // A turn does not survive a lost connection (a restarted companion starts with no turns),
@@ -70,7 +81,7 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
     toMain({ type: "turn_boundary", end: true });
   };
 
-  return {
+  const controller = {
     send,
     toMain,
 
@@ -99,7 +110,8 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       if (status !== previous && status === "offline" && selectWorking(store.getState())) endTurnAfterLostConnection();
     },
 
-    sendPrompt(text: string, attachments: Attachment[] = [], files: TextFile[] = []) {
+    /** `approvePlan`: the id of the pending plan this prompt approves (the plan card's button). */
+    sendPrompt(text: string, attachments: Attachment[] = [], files: TextFile[] = [], approvePlan?: string) {
       const state = store.getState();
       if (selectWorking(state)) return;
 
@@ -122,6 +134,7 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
         quiet: command === "/selftest" ? { done: 0, label: "Starting" } : null,
         busy: true,
         usage: null,
+        phase: null,
         reviewStale: !!state.review,
       });
       send({
@@ -132,7 +145,19 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
         model: state.model,
         ...(attachments.length ? { attachments } : {}),
         ...(files.length ? { files } : {}),
+        ...(approvePlan ? { approvePlan } : {}),
       });
+    },
+
+    /** Approve & build: a normal prompt that also tells the companion the plan is approved. */
+    approvePlan() {
+      const plan = store.getState().plan;
+      if (plan?.approval !== "pending") return;
+      controller.sendPrompt(APPROVE_PROMPT, [], [], plan.id);
+    },
+
+    dismissPlan() {
+      store.setState({ plan: null });
     },
 
     newSession,
@@ -166,7 +191,8 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
     },
 
     continueFlow() {
-      const { context, model } = store.getState();
+      const { context, model, flow } = store.getState();
+      if (flow?.status === "awaiting_approval") feed.push({ kind: "info", text: `Approved: building "${flow.name}".` });
       send({ type: "continue_flow", context, model });
     },
 
@@ -184,6 +210,10 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
 
     setAutoReview(enabled: boolean) {
       send({ type: "set_auto_review", enabled });
+    },
+
+    setApprovePlans(enabled: boolean) {
+      send({ type: "set_approve_plans", enabled });
     },
 
     openPanel(panel: PanelName) {
@@ -211,4 +241,6 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       feed.dispose();
     },
   };
+
+  return controller;
 }
