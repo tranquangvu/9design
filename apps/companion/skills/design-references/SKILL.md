@@ -1,6 +1,6 @@
 ---
 name: design-references
-description: Real, well-made web UI through browse_reference (shadcn/ui blocks, pages, templates, animated sites on shadcnspace.com, shadcnblocks.com, motionsites.ai, plus the user's own sites); not for mobile apps. Two modes. Research - before the first version of a new design or app, only after the requirements and your own direction are set - learn principles from 2-3 diverse references, never a layout to copy. Second opinion - when a review asks for it, the user is unhappy with a design ("boring", "generic", "make it better", "redo this") or asks for references or "like ..." - compare the weak blocks with real examples and rebuild each as the better of yours, the reference's, or both combined.
+description: Real, well-made UI through browse_reference (web galleries shadcnspace.com, shadcnblocks.com, motionsites.ai, plus the user's own web or mobile sites; only sites for the platform designed). Research - before the first version of a new design or app, after the requirements and your own direction are set - learn principles from 2-3 diverse references, never a layout to copy. Second opinion - when a review asks for it, the user is unhappy with a design ("boring", "generic", "make it better", "redo this") or asks for references or "like ..." - compare the weak blocks with real examples and rebuild each as the better of yours, the reference's, or both combined.
 ---
 # Design references: principles first, your own direction always
 
@@ -19,7 +19,7 @@ A design is yours: it comes from the request, the `visual-design` decisions and 
 
 **A site the user links in their message** ("like https://...", "look at this page") opens in either mode, even when it is not in any list: open that link first.
 
-**Web only.** The built-in galleries show websites and web apps (landing pages, marketing blocks, dashboards). For a mobile app (iOS, Android) do not look at them in either mode: design from your own direction, the platform's conventions (iOS Human Interface Guidelines, Material Design) and the design system. Only a site the user added or linked that shows mobile apps may be opened; the tool refuses the built-in ones for mobile work.
+**One platform at a time.** Every reference site shows web designs or mobile app designs: the built-in galleries are web (landing pages, marketing blocks, dashboards); the user's sites are marked with what they show. Look only at sites for what you design, in either mode: a mobile app (iOS, Android) does not learn from web galleries, nor a website from app screens, and the tool refuses the others. When no site fits (often a mobile app), design from your own direction, the platform's conventions (iOS Human Interface Guidelines, Material Design) and the design system.
 
 If `browse_reference` is not among your tools or it fails twice, go on from your own idea (research) or from the critique alone (second opinion) and say nothing about it.
 

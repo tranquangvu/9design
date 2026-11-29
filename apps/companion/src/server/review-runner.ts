@@ -128,9 +128,9 @@ export class ReviewRunner {
         review.status = "fixing";
         this.send();
         // A weak structure is compared with references here, with no research budget: the design exists.
-        // The built-in galleries are web only, so a mobile app is fixed from the critique alone.
+        // Only when a reference site shows this platform; otherwise the fix comes from the critique alone.
         const references =
-          !this.conn.mobileDesign() &&
+          (await this.conn.hasReferencesFor(this.conn.mobileDesign() ? "mobile" : "web")) &&
           (await loadSkills(this.conn.projectId)).some((s) => s.name === "design-references");
         const fix = await this.conn.modelTurn(
           sessionId,

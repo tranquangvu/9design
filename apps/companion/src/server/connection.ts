@@ -28,8 +28,8 @@ import { formatUserMessage } from "../prompt";
 import type { Catalog } from "../providers";
 import type { TurnResult } from "../providers/types";
 import { ReferenceBudget } from "../reference-budget";
-import { isMobileDevice, mentionsMobileApp } from "../reference-platform";
-import { cleanHosts, closeReferences, linkHosts, loadReferenceLinks, promptHosts } from "../reference";
+import { hostsFor, isMobileDevice, mentionsMobileApp, type DesignTarget } from "../reference-platform";
+import { allowedHosts, cleanHosts, closeReferences, linkHosts, loadReferenceLinks, promptHosts } from "../reference";
 import {
   createSession,
   isSafeId,
@@ -281,7 +281,7 @@ export class Connection {
 
   /**
    * The work in progress is a mobile app (the flow's device, the plan's platform or the user's
-   * words), so the built-in reference galleries, which show websites only, are not for it.
+   * words): reference browsing then opens only sites that show mobile apps.
    */
   mobileDesign(): boolean {
     const flow = this.flows.current;
@@ -624,6 +624,12 @@ export class Connection {
   /** Hosts the model may browse besides the built-in reference sites: the user's saved links and the ones they linked in chat. */
   async referenceHosts(): Promise<readonly string[]> {
     return cleanHosts([...linkHosts(await loadReferenceLinks()), ...this.linkedHosts]);
+  }
+
+  /** Whether any reference site (built-in, saved or linked in the chat) shows designs for this platform. */
+  async hasReferencesFor(target: DesignTarget): Promise<boolean> {
+    const hosts = allowedHosts(await this.referenceHosts());
+    return hostsFor(hosts, await loadReferenceLinks(), target).length > 0;
   }
 
   /**

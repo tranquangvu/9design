@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, HTTPRequest, Page } from "puppeteer-core";
-import type { ReferenceLink, ScreenshotResult } from "@9design/shared";
+import type { ReferenceLink, ReferencePlatform, ScreenshotResult } from "@9design/shared";
 import { HOME, writePrivate } from "./config";
 import { browserPool, findBrowser } from "./html/browser";
 import { age, readCached, writeCached, type CacheEntry } from "./reference-cache";
@@ -38,16 +38,23 @@ import { allowedByRobots, ROBOTS_REFUSAL } from "./robots";
 export interface ReferenceSite {
   host: string;
   about: string;
+  /** Which designs it shows: a mobile app is not designed from web galleries, nor a website from app screens. */
+  platform: ReferencePlatform;
 }
 
 /** Sites the model may open without the user adding them (subdomains included). */
 export const REFERENCE_SITES: ReferenceSite[] = [
   {
     host: "shadcnspace.com",
-    about: "web: shadcn/ui blocks, animated blocks, components, pages, templates and admin dashboards",
+    about: "shadcn/ui blocks, animated blocks, components, pages, templates and admin dashboards",
+    platform: "web",
   },
-  { host: "shadcnblocks.com", about: "web: shadcn/ui blocks by category, full pages, templates and themes" },
-  { host: "motionsites.ai", about: "web: animated and 3D sites, for motion" },
+  {
+    host: "shadcnblocks.com",
+    about: "shadcn/ui blocks by category, full pages, templates and themes",
+    platform: "web",
+  },
+  { host: "motionsites.ai", about: "animated and 3D sites, for motion", platform: "web" },
 ];
 
 const HOST_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -91,7 +98,7 @@ const tidy = (text: string) =>
 const withScheme = (text: string) => (/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
 
 /** A link the user wants as a reference, normalized, or an error that says what to change. */
-export function parseReferenceLink(given: string, note?: string): ReferenceLink {
+export function parseReferenceLink(given: string, note?: string, platform?: unknown): ReferenceLink {
   const text = (given ?? "").trim();
   if (!text) throw new Error("Paste a link, e.g. https://mobbin.com/browse/ios/apps");
   if (text.length > MAX_URL) throw new Error("That link is too long.");
@@ -108,7 +115,8 @@ export function parseReferenceLink(given: string, note?: string): ReferenceLink 
     throw new Error("This link cannot be a reference: it must be a public website.");
   url.hash = "";
   const cleaned = tidy(note ?? "").slice(0, MAX_NOTE);
-  return { url: url.href, ...(cleaned ? { note: cleaned } : {}) };
+  // Web unless the user marked it mobile (links saved before platforms existed were web galleries).
+  return { url: url.href, ...(cleaned ? { note: cleaned } : {}), platform: platform === "mobile" ? "mobile" : "web" };
 }
 
 /** The user's saved links (all projects). A file edited by hand is read leniently: bad entries are skipped. */
@@ -126,10 +134,12 @@ export async function loadReferenceLinks(): Promise<ReferenceLink[]> {
       : [];
   const links: ReferenceLink[] = [];
   for (const item of list) {
-    const entry = typeof item === "string" ? { url: item } : (item as { url?: unknown; note?: unknown });
+    const entry =
+      typeof item === "string" ? { url: item } : (item as { url?: unknown; note?: unknown; platform?: unknown });
     if (typeof entry?.url !== "string") continue;
     try {
-      links.push(parseReferenceLink(entry.url, typeof entry.note === "string" ? entry.note : undefined));
+      const note = typeof entry.note === "string" ? entry.note : undefined;
+      links.push(parseReferenceLink(entry.url, note, "platform" in entry ? entry.platform : undefined));
     } catch {
       // not a usable link
     }
@@ -140,8 +150,8 @@ export async function loadReferenceLinks(): Promise<ReferenceLink[]> {
 const saveReferenceLinks = (links: ReferenceLink[]) =>
   writePrivate(LINKS_PATH, `${JSON.stringify({ links }, null, 2)}\n`);
 
-export async function addReferenceLink(url: string, note?: string): Promise<ReferenceLink> {
-  const link = parseReferenceLink(url, note);
+export async function addReferenceLink(url: string, note?: string, platform?: unknown): Promise<ReferenceLink> {
+  const link = parseReferenceLink(url, note, platform);
   const links = await loadReferenceLinks();
   const at = links.findIndex((l) => l.url === link.url);
   if (at >= 0) links[at] = link;
@@ -169,13 +179,19 @@ export function promptHosts(text: string): string[] {
   return cleanHosts(urls.slice(0, 20));
 }
 
+/** How a site's platform reads in the model's instructions and tool results. */
+export const PLATFORM_LABEL: Record<ReferencePlatform, string> = {
+  web: "websites and web apps",
+  mobile: "mobile apps",
+};
+
 /** The workspace section that tells the model which sites the user added. */
 export function referencesPrompt(links: readonly ReferenceLink[]): string | undefined {
   if (!links.length) return undefined;
   return [
     "# Reference sites (added by the user)",
-    "The user's own sources for design references. browse_reference opens them like the built-in sites; when you look for references (design-references skill), start with the ones that fit the request.",
-    ...links.map((l) => `- ${l.url}${l.note ? ` (${l.note})` : ""}`),
+    "The user's own sources for design references. browse_reference opens them like the built-in sites; when you look for references (design-references skill), start with the ones that fit the request and the platform you design for.",
+    ...links.map((l) => `- ${l.url} [${PLATFORM_LABEL[l.platform ?? "web"]}]${l.note ? ` (${l.note})` : ""}`),
   ].join("\n");
 }
 

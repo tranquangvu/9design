@@ -1720,13 +1720,14 @@ describe("commands and workspace", () => {
     const first = (await p.next("workspace")).workspace.references;
     expect(first.links).toEqual([]);
     expect(first.builtin.map((b) => b.host)).toEqual(["shadcnspace.com", "shadcnblocks.com", "motionsites.ai"]);
+    expect(first.builtin.every((b) => b.platform === "web")).toBe(true);
 
     p.send({ type: "add_reference", url: "http://192.168.0.1/admin" });
     expect((await p.next("error")).message).toMatch(/cannot be a reference/);
-    p.send({ type: "add_reference", url: "mobbin.com/browse/ios/apps", note: "app screens" });
+    p.send({ type: "add_reference", url: "mobbin.com/browse/ios/apps", note: "app screens", platform: "mobile" });
     expect((await p.next("notice")).text).toBe("Reference added: mobbin.com");
     expect((await p.next("workspace")).workspace.references.links).toEqual([
-      { url: "https://mobbin.com/browse/ios/apps", note: "app screens" },
+      { url: "https://mobbin.com/browse/ios/apps", note: "app screens", platform: "mobile" },
     ]);
 
     // The model learns about the saved link, and a site the user links in the chat opens too.
@@ -1735,6 +1736,8 @@ describe("commands and workspace", () => {
       {
         blocks: [
           { type: "tool_use", name: "browse_reference", input: { action: "open", url: "https://elsewhere.example/" } },
+          // A web page does not learn from a site the user marked as mobile apps.
+          { type: "tool_use", name: "browse_reference", input: { action: "open", url: "https://mobbin.com/browse" } },
         ],
       },
       { blocks: [{ type: "text", text: "ok" }] },
@@ -1742,11 +1745,18 @@ describe("commands and workspace", () => {
     p.prompt("Make the pricing page feel like https://linear.app/pricing");
     await p.next("turn_end");
     expect(api.requests.at(-1)!.system[1].text).toContain("# Reference sites (added by the user)\n");
-    expect(api.requests.at(-1)!.system[1].text).toContain("- https://mobbin.com/browse/ios/apps (app screens)");
+    expect(api.requests.at(-1)!.system[1].text).toContain(
+      "- https://mobbin.com/browse/ios/apps [mobile apps] (app screens)",
+    );
     const refused = api.requests.at(-1)!.messages.at(-1).content[0];
     expect(refused.is_error).toBe(true);
     expect(refused.content).toMatch(
       /elsewhere\.example is not a reference site \(allowed: shadcnspace\.com, shadcnblocks\.com, motionsites\.ai, mobbin\.com, linear\.app;/,
+    );
+    const wrongPlatform = api.requests.at(-1)!.messages.at(-1).content[1];
+    expect(wrongPlatform.is_error).toBe(true);
+    expect(wrongPlatform.content).toMatch(
+      /mobbin\.com shows mobile apps, not designs for a website or web app\. Reference sites for a website or web app: shadcnspace\.com, shadcnblocks\.com, motionsites\.ai, linear\.app\./,
     );
 
     p.send({ type: "remove_reference", index: 0 });

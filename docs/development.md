@@ -40,7 +40,7 @@ pnpm build           # plugin + bundled companion CLI
   - `providers/`: `index.ts` (`Catalog`: status, model lists, key verification, default model; adapter and driver registries), `anthropic.ts`, `openai.ts` (OpenAI and OpenAI-compatible, Chat Completions), `gemini.ts` (Gen AI SDK). Every adapter runs the same loop: stream, validate and run tools, repeat.
   - `cli/`: `common.ts` (binary lookup, JSONL spawn, env scrubbing), `claude-code.ts` (`claude -p`, stream-json), `codex.ts` (`codex exec --json`).
   - `local-tools.ts`: tools that run in the companion (`render_html`, `plan_flow`, `plan_design`, `submit_review`, `load_skill`, `read_skill_file`, `remember`, `write_project_brief`).
-  - `reference-platform.ts`: mobile app detection (flow device, plan platform, prompt words); the built-in galleries are web only, so mobile work does not open them.
+  - `reference-platform.ts`: which designs a reference site shows (web or mobile) and whether the work is a mobile app (flow device, plan platform, prompt words); `browse_reference` opens only the sites that fit.
   - `reference-budget.ts`: the research budget for reference browsing (browser actions before a turn's first drawing).
   - `plan.ts`: plans for one screen (`plan_design` schema, plan briefs for the build and review prompts) and `writesCanvas`, the tools the approval gate refuses while a plan waits for the user (`PlanGate`, `server/plan-gate.ts`).
   - `flow.ts`: multi-page flows (plan validation, the per-page prompt, the flow guide); `FlowRunner` (`server/flow-runner.ts`) drives one turn per page and links the prototype at the end. Local tools get `callTool` to reach the canvas.
