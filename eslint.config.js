@@ -12,7 +12,14 @@ const TYPED_SOURCES = ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts"];
 
 export default tseslint.config(
   {
-    ignores: ["**/node_modules/**", "**/dist/**", "apps/companion/skills/**"],
+    ignores: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "apps/companion/skills/**",
+      "apps/landing/.next/**",
+      "apps/landing/out/**",
+      "apps/landing/next-env.d.ts",
+    ],
   },
 
   js.configs.recommended,
@@ -67,9 +74,9 @@ export default tseslint.config(
     },
   },
 
-  // The plugin UI: React in a browser iframe.
+  // React in the browser: the plugin UI (an iframe in Figma) and the landing site.
   {
-    files: ["apps/plugin/src/ui/**/*.{ts,tsx}"],
+    files: ["apps/plugin/src/ui/**/*.{ts,tsx}", "apps/landing/src/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks },
     languageOptions: { globals: { ...globals.browser } },
     rules: {

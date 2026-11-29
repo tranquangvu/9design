@@ -1,0 +1,246 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { CodeBlock } from "@/components/code-block";
+import { Frame } from "@/components/frame";
+import {
+  DesignSystemShot,
+  FigmaMenuShot,
+  ModelsShot,
+  PairShot,
+  PromptShot,
+  RefineShot,
+  TerminalShot,
+} from "@/components/get-started/shots";
+import { Code, Outline } from "@/components/prose";
+import { ArrowUpRight } from "lucide-react";
+import { ButtonLink } from "@/components/button";
+import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, GITHUB_URL, externalProps } from "@/lib/site";
+
+export const metadata: Metadata = {
+  title: "Get started",
+  description: "Set up 9design step by step: install the companion, add the Figma plugin, connect a model and design.",
+};
+
+const STEPS = [
+  { id: "requirements", label: "Before you start" },
+  { id: "install", label: "1. Install the companion" },
+  { id: "plugin", label: "2. Add the Figma plugin" },
+  { id: "pair", label: "3. Pair them" },
+  { id: "model", label: "4. Connect a model" },
+  { id: "system", label: "5. Set up the project" },
+  { id: "design", label: "6. Design" },
+  { id: "refine", label: "7. Refine and ship" },
+  { id: "next", label: "Next steps" },
+] as const;
+
+/** Setup to first design, one step per section, each with an illustration of what you will see. */
+export default function GetStartedPage() {
+  return (
+    <div className="pt-24 pb-16">
+      <Frame label="Get started" meta="Setup guide">
+        <div className="grid gap-12 lg:grid-cols-[200px_minmax(0,1fr)]">
+          <Outline sections={STEPS} />
+
+          <article className="max-w-3xl min-w-0">
+            <p className="text-sm font-medium text-brand">Get started</p>
+            <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+              From install to your first design
+            </h1>
+            <p className="mt-4 max-w-[60ch] text-lg text-muted">
+              About ten minutes. You install a small companion app on your computer, add the plugin in Figma, connect
+              the model you want to use, and describe what to design.
+            </p>
+
+            <Step id="requirements" title="Before you start">
+              <ul className="list-disc space-y-2 pl-5 marker:text-faint">
+                <li>
+                  <b className="text-ink">Node.js 22 or newer</b>.
+                </li>
+                <li>
+                  <b className="text-ink">Figma desktop</b>. After the first setup the plugin also runs in Figma on the
+                  web.
+                </li>
+                <li>
+                  <b className="text-ink">Chrome, Chromium, Edge or Brave</b> on the same computer. 9design uses it in
+                  the background to lay out designs. No browser? <Code>9design browser install</Code> downloads one.
+                </li>
+                <li>
+                  <b className="text-ink">A model</b>: an API key from Anthropic, OpenAI, Google (Gemini) or any
+                  OpenAI-compatible provider, or Claude Code or Codex installed and signed in.
+                </li>
+              </ul>
+            </Step>
+
+            <Step id="install" title="1. Install the companion" n={1}>
+              <p>
+                The companion runs the model you pick, keeps your keys in the system keychain and stores each
+                project&apos;s brief, memory and sessions. It only listens on your own computer.
+              </p>
+              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it prints a pairing token"]} />
+              <TerminalShot />
+              <p className="mt-5">
+                On macOS, <Code>9design service install</Code> starts the companion at login, so it is always ready.
+              </p>
+            </Step>
+
+            <Step id="plugin" title="2. Add the Figma plugin" n={2}>
+              <p>
+                Open 9design on the Figma Community and choose <b className="text-ink">Open in…</b> with any design
+                file, or search for 9design under <b className="text-ink">Actions → Plugins</b> inside Figma. Save it to
+                run it from the plugins menu next time.
+              </p>
+              <p className="mt-5">
+                <ButtonLink href={FIGMA_COMMUNITY_URL}>
+                  Open in Figma Community <ArrowUpRight />
+                </ButtonLink>
+              </p>
+              <FigmaMenuShot />
+            </Step>
+
+            <Step id="pair" title="3. Pair them" n={3}>
+              <p>
+                The first time the plugin opens, it asks for the pairing token the companion printed. Paste it and press
+                Connect. The plugin remembers it on this computer. Lost it? <Code>9design token</Code> prints it again.
+              </p>
+              <PairShot />
+            </Step>
+
+            <Step id="model" title="4. Connect a model" n={4}>
+              <p>
+                The plugin won&apos;t take a prompt until a model is ready. Open <b className="text-ink">Models</b> and
+                choose one way in:
+              </p>
+              <ul className="mt-3 list-disc space-y-2 pl-5 marker:text-faint">
+                <li>
+                  <b className="text-ink">Your own plan.</b> Install Claude Code (<Code>claude</Code>, then{" "}
+                  <Code>/login</Code>) or Codex (<Code>codex login</Code>). 9design runs your signed-in CLI and never
+                  touches its login.
+                </li>
+                <li>
+                  <b className="text-ink">An API key.</b> Paste a key for Anthropic, OpenAI or Gemini. It is checked,
+                  then stored in your system keychain.
+                </li>
+                <li>
+                  <b className="text-ink">Any OpenAI-compatible endpoint.</b> OpenRouter, DeepSeek, Groq, or a local
+                  model in Ollama or LM Studio: a base URL, and a key if it needs one.
+                </li>
+              </ul>
+              <ModelsShot />
+              <p className="mt-5">
+                Pick the model for each prompt in the picker under the input. Switching keeps the conversation, so you
+                can draft with a strong model and iterate with a fast one.
+              </p>
+            </Step>
+
+            <Step id="system" title="5. Set up the project" n={5}>
+              <p>
+                Each Figma file is a project. Run <Code>/init</Code> once: 9design reads your pages, styles, variables
+                and components and writes a short project brief it follows on every turn.
+              </p>
+              <p className="mt-4">
+                Then choose a design system with the <b className="text-ink">Design</b> button: a style, base color,
+                accent or your own brand color, fonts, radius, icon library and light or dark. Save & apply writes color
+                variables (Light and Dark), text styles, shadows and 20 component sets into the file. Prefer your brand?{" "}
+                <Code>/brand https://your-site.com</Code> builds the system from your website.
+              </p>
+              <DesignSystemShot />
+              <p className="mt-5">
+                Skip it and 9design picks one that fits your first request, so every design is bound to tokens from the
+                start.
+              </p>
+            </Step>
+
+            <Step id="design" title="6. Design" n={6}>
+              <p>
+                Describe what you want, as you would to a designer. A screen, a feature, or a whole app:{" "}
+                <i>&ldquo;A booking app for a yoga studio&rdquo;</i>,{" "}
+                <i>&ldquo;A pricing page for a note-taking app with three plans&rdquo;</i>.
+              </p>
+              <p className="mt-4">
+                For anything new, 9design researches first and shows a plan: the direction, the sections or pages, and
+                the checks the result must pass. Press <b className="text-ink">Approve & build</b>, or type what to
+                change. Small edits skip the plan.
+              </p>
+              <PromptShot />
+              <p className="mt-5">
+                The status line shows each phase: Researching, Planning, Building, Verifying. An app is built page by
+                page into one Figma section and linked as a prototype; press Present to click through it.
+              </p>
+            </Step>
+
+            <Step id="refine" title="7. Refine and ship" n={7}>
+              <p>
+                Every design is reviewed before it is called done: a second reviewer measures the real layers, scores
+                them against a rubric, and the issues are fixed. To change something, select it and ask. 9design edits
+                only what is selected.
+              </p>
+              <RefineShot />
+              <ul className="mt-5 list-disc space-y-2 pl-5 marker:text-faint">
+                <li>
+                  <Code>/responsive</Code>, <Code>/states</Code> and <Code>/dark</Code> add the other sizes, states and
+                  dark mode.
+                </li>
+                <li>
+                  <Code>/handoff</Code> adds Dev Mode annotations, a React export and a spec page.
+                </li>
+                <li>
+                  Every AI turn is one undo step, and <b className="text-ink">Undo AI changes</b> reverts the last one.
+                </li>
+              </ul>
+            </Step>
+
+            <Step id="next" title="Next steps">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Card href="/docs" title="Read the docs">
+                  Every feature, command and setting.
+                </Card>
+                <Card href="/docs#commands" title="All commands">
+                  From /init to /handoff, in one table.
+                </Card>
+                <Card href="/docs#skills" title="Add skills">
+                  Install design guides from GitHub, or write your own.
+                </Card>
+                <Card href={GITHUB_URL} title="GitHub">
+                  Source code, issues and releases.
+                </Card>
+              </div>
+            </Step>
+          </article>
+        </div>
+      </Frame>
+    </div>
+  );
+}
+
+function Step({ id, title, n, children }: { id: string; title: string; n?: number; children: ReactNode }) {
+  return (
+    <section
+      id={id}
+      className="mt-14 scroll-mt-24 border-t border-line pt-10 text-[16px] leading-relaxed text-muted [&_li]:max-w-[60ch] [&_p]:max-w-[60ch]"
+    >
+      <h2 className="mb-4 flex items-center gap-3 text-2xl font-semibold tracking-tight text-ink">
+        {n && (
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-sm text-white">
+            {n}
+          </span>
+        )}
+        {n ? title.replace(/^\d+\.\s*/, "") : title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Card({ href, title, children }: { href: string; title: string; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      {...externalProps(href)}
+      className="rounded-xl border border-line p-4 transition-colors hover:border-brand hover:bg-brand-soft/40"
+    >
+      <p className="font-semibold text-ink">{title} →</p>
+      <p className="mt-1 text-[15px]">{children}</p>
+    </Link>
+  );
+}
