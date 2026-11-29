@@ -2,7 +2,7 @@ import type { Flow, HistoryItem, ServerMessage } from "@9design/shared";
 import { activityLabel, isHiddenTool, nextPhase } from "../activity";
 import type { ChatItem } from "../chat-log";
 import type { HandlerContext } from "./context";
-import { selectErrorsInPanel } from "./selectors";
+import { selectErrorsInPanel, usableModel } from "./selectors";
 import { runToolCall } from "./tool-calls";
 
 type MessageOf<K extends ServerMessage["type"]> = Extract<ServerMessage, { type: K }>;
@@ -22,7 +22,7 @@ const onHelloOk: Handler<"hello_ok"> = (ctx, msg) => {
   ctx.store.setState({
     update: msg.update ?? "",
     providers: msg.providers,
-    model: msg.defaultModel,
+    model: usableModel(msg.providers, null, msg.defaultModel),
     mcpUrl: msg.mcpUrl,
   });
 
@@ -35,7 +35,7 @@ const onProviders: Handler<"providers"> = (ctx, msg) => {
   ctx.store.setState((s) => ({
     providers: msg.providers,
     // Keep the current choice while its provider is still usable.
-    model: s.model && msg.providers.some((p) => p.id === s.model!.provider && p.ready) ? s.model : msg.defaultModel,
+    model: usableModel(msg.providers, s.model, msg.defaultModel),
     notice: "",
   }));
 };

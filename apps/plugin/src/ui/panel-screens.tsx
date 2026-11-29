@@ -1,6 +1,7 @@
 import { CopyCommand } from "./claude-code";
 import { DesignSystemPanel } from "./design-system";
 import { ModelsPanel } from "./models";
+import { Logo } from "./logo";
 import { Panel } from "./panel";
 import { ProjectPanel } from "./project-panel";
 import { SkillsPanel } from "./skills";
@@ -18,6 +19,16 @@ export function ConnectModelScreen() {
 
   return (
     <Panel title="Connect a model">
+      <div className="flex items-start gap-3 rounded-lg border bg-muted/40 p-3">
+        <Logo className="size-9 shrink-0" />
+        <div className="flex flex-col gap-0.5">
+          <span className="text-sm font-semibold">One step before your first design</span>
+          <span className="text-xs text-muted-foreground">
+            9design designs with a model you bring: your Claude Code or Codex plan, or an API key. Connect one below and
+            the chat opens.
+          </span>
+        </div>
+      </div>
       <ModelsPanel providers={providers} send={app.send} error={notice} />
     </Panel>
   );

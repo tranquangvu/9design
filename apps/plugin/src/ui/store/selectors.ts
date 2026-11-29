@@ -1,4 +1,4 @@
-import type { SkillSummary } from "@9design/shared";
+import type { ModelRef, ProviderInfo, SkillSummary } from "@9design/shared";
 import type { AppState } from "./app-store";
 
 /** Stable empty list: a selector that returned a fresh `[]` would re-render its component on every change. */
@@ -12,6 +12,27 @@ export const selectWorking = (s: AppState): boolean =>
 export const selectNeedsSetup = (s: AppState): boolean => s.providers.length > 0 && !s.providers.some((p) => p.ready);
 
 export const selectModelReady = (s: AppState): boolean => s.providers.some((p) => p.ready);
+
+/** A prompt can run: the chosen model's provider is set up (no model chosen: any provider is). */
+export const selectCanPrompt = (s: AppState): boolean =>
+  s.model ? s.providers.some((p) => p.id === s.model!.provider && p.ready) : selectModelReady(s);
+
+/**
+ * The model to use: the current one while its provider is ready, else the saved default, else the
+ * first ready provider's default. A model whose key was removed or CLI signed out is never kept,
+ * so a prompt never goes to a provider that cannot answer.
+ */
+export function usableModel(
+  providers: readonly ProviderInfo[],
+  current: ModelRef | null,
+  saved: ModelRef | null,
+): ModelRef | null {
+  const ready = (m: ModelRef | null) => !!m && providers.some((p) => p.id === m.provider && p.ready);
+  if (ready(current)) return current;
+  if (ready(saved)) return saved;
+  const first = providers.find((p) => p.ready);
+  return first ? { provider: first.id, model: first.defaultModel } : null;
+}
 
 /** The preference that remembers "this file already has its own styles" for the project. */
 export const designSystemSkipKey = (projectId: string) => `ds-skipped:${projectId}`;
