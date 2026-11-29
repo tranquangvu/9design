@@ -1,0 +1,662 @@
+import { timingSafeEqual } from "node:crypto";
+import { WebSocket } from "ws";
+import {
+  isApiProvider,
+  PROTOCOL_VERSION,
+  type CanvasToolName,
+  type ClientMessage,
+  type ModelRef,
+  type PromptContext,
+  type RenderResult,
+  type ScreenshotResult,
+  type ServerMessage,
+  type ToolName,
+  type ToolSource,
+} from "@9design/shared";
+
+import { resolveAssets } from "../assets";
+import { replyToComment } from "../comments";
+import { compactLimit } from "../compaction";
+import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
+import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
+import { dslToHtml } from "../html/from-dsl";
+import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
+import type { PluginHub } from "../mcp";
+import type { PhotoKeys } from "../photos";
+import { formatUserMessage } from "../prompt";
+import type { Catalog } from "../providers";
+import type { TurnResult } from "../providers/types";
+import { cleanHosts, closeReferences, linkHosts, loadReferenceLinks, promptHosts } from "../reference";
+import {
+  createSession,
+  isSafeId,
+  listSessions,
+  loadSession,
+  saveSession,
+  summary,
+  threadFor,
+  threadKey,
+  type Session,
+  type Thread,
+} from "../sessions";
+import { monthSpend, recordSpend, turnCost } from "../spend";
+import { VERSION } from "../version";
+import { joinParts, runApiTurn, threadOpening } from "./api-turn";
+import { runCliTurn } from "./cli-turn";
+import { runCommand } from "./commands";
+import { DesignSystems } from "./design-system";
+import {
+  designerEdits,
+  editTracking,
+  responsiveNotes,
+  selectedGroupFrames,
+  selectionSnapshot,
+  snapshotRoots,
+  type CanvasCall,
+} from "./edit-tracking";
+import { FlowRunner } from "./flow-runner";
+import { acceptAttachments, acceptFiles, attachmentsNote, filesNote } from "./inputs";
+import { KitSync } from "./kit-sync";
+import { Recorder } from "./recorder";
+import { ReviewRunner } from "./review-runner";
+import { ToolChannel } from "./tool-channel";
+import { availableUpdate } from "./update-check";
+import { endWith, errorMessage, log, modelLabel, type TurnEnd } from "./util";
+import { buildWorkspace, handleSettingsMessage } from "./workspace";
+
+const AUTH_TIMEOUT_MS = 10_000;
+
+/** Canvas tools whose input or result depends on the project's design system. */
+const DS_TOOLS = new Set<CanvasToolName>(["render", "update", "get_selection"]);
+
+/** Stop reasons of a prompt after which its follow-up (a flow build, the auto review) runs. */
+const FINISHED = ["end_turn", "max_steps", "max_tokens", "stop_sequence", "command"];
+
+export interface TurnOptions {
+  /** A fresh thread that is not kept (the reviewer): no conversation, no recap. */
+  ephemeral?: boolean;
+  /** Canvas tools the turn may use (default: all). */
+  canvasTools?: ToolName[];
+  /** Shown before the model name in the chat, e.g. "Reviewer". */
+  label?: string;
+}
+
+/**
+ * One connected Figma plugin: pairing, messages, model turns and the jobs that follow them.
+ * The members without `private` are also used by the modules next to this one (commands, flows,
+ * review, workspace) and by the MCP endpoint; they are not an API beyond the companion.
+ */
+export class Connection {
+  private authed = false;
+  projectId = "";
+  /** Latest file/page/selection reported by the plugin. */
+  context: PromptContext = { fileName: "", pageName: "", selection: [] };
+  private turn: AbortController | null = null;
+
+  readonly flows = new FlowRunner(this);
+  readonly reviews = new ReviewRunner(this);
+  readonly kit = new KitSync(this);
+  readonly designSystems = new DesignSystems(this);
+  private tools = new ToolChannel((msg) => this.send(msg));
+
+  /** Frames the current design turn rendered (review targets), and the session it ran in. */
+  renderedRoots: string[] = [];
+  currentSessionId: string | null = null;
+  /** Set by /review: what to review once the command returns. */
+  pendingReview: string[] | null = null;
+  /** Set while a /comments turn runs: replies go to this file. */
+  commentsFileKey: string | null = null;
+  /** Set while a usability test turn runs. */
+  usabilityHooks: LocalToolContext["usability"];
+
+  /** Images attached to the latest prompt (kept until the next prompt with attachments or a new session). */
+  private attachments: ScreenshotResult[] = [];
+  private attachmentsFresh = false;
+  /** Text files attached to the latest prompt that had files (path → text). */
+  private files = new Map<string, string>();
+  private filesFresh = false;
+  /** Sites the user linked in their own messages while this plugin was open: naming one lets the model look at it. */
+  private linkedHosts: string[] = [];
+
+  constructor(
+    private ws: WebSocket,
+    readonly config: Config,
+    readonly hub: PluginHub,
+    readonly catalog: Catalog,
+    readonly port: () => number,
+  ) {
+    const authTimer = setTimeout(() => !this.authed && ws.close(4001, "auth timeout"), AUTH_TIMEOUT_MS);
+
+    ws.on("message", (data) => {
+      let msg: ClientMessage;
+      try {
+        msg = JSON.parse(data.toString()) as ClientMessage;
+      } catch {
+        return this.send({ type: "error", message: "Malformed message" });
+      }
+      this.handle(msg).catch((err) => this.send({ type: "error", message: errorMessage(err) }));
+    });
+
+    ws.on("close", () => {
+      clearTimeout(authTimer);
+      this.turn?.abort();
+      this.tools.rejectAll("The Figma plugin disconnected");
+      this.kit.stop();
+      this.hub.remove(this);
+      if (this.projectId) void closeReferences(this.projectId).catch(() => {});
+    });
+  }
+
+  send(msg: ServerMessage) {
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  notify(text: string) {
+    this.send({ type: "notice", text });
+  }
+
+  /** A model turn is running (a prompt, a flow page, a review round). */
+  get turnRunning() {
+    return this.turn !== null;
+  }
+
+  private async handle(msg: ClientMessage) {
+    // The pairing token comes first: nothing else is handled before it was checked.
+    if (msg.type === "hello") return this.hello(msg.token, msg.projectId, msg.protocol);
+    if (!this.authed) {
+      this.send({ type: "auth_error", message: "Not paired" });
+      return this.ws.close(4003, "unauthorized");
+    }
+
+    switch (msg.type) {
+      case "prompt":
+        return this.onPrompt(msg);
+      case "continue_flow":
+        this.context = msg.context;
+        if (this.turn || this.flows.isRunning || this.reviews.isRunning)
+          return this.send({ type: "error", message: "A turn is already running." });
+        if (!this.flows.resume()) return this.send({ type: "error", message: "This session has no flow to continue." });
+        return this.flows.run(msg.model ?? null);
+      case "focus":
+        this.context = msg.context;
+        return this.hub.touch(this);
+      case "tool_result":
+        return this.tools.settle(msg);
+      case "abort":
+        return this.abort();
+      case "list_sessions":
+        return this.send({ type: "sessions", items: await listSessions(this.projectId) });
+      case "load_session":
+        return this.loadSession(msg.sessionId);
+      case "get_workspace":
+        return this.sendWorkspace();
+      default:
+        await handleSettingsMessage(this, msg);
+    }
+  }
+
+  private async hello(token: string, projectId: string, protocol: number) {
+    const ok =
+      typeof token === "string" &&
+      token.length === this.config.token.length &&
+      timingSafeEqual(Buffer.from(token), Buffer.from(this.config.token));
+    if (!ok) {
+      this.send({ type: "auth_error", message: "Invalid pairing token" });
+      return this.ws.close(4003, "unauthorized");
+    }
+    if (protocol !== PROTOCOL_VERSION) {
+      this.send({
+        type: "auth_error",
+        message: `Protocol mismatch: plugin ${protocol}, companion ${PROTOCOL_VERSION}. Update both.`,
+      });
+      return this.ws.close(4004, "protocol mismatch");
+    }
+    if (!isSafeId(projectId)) {
+      this.send({ type: "auth_error", message: "Invalid project id" });
+      return this.ws.close(4005, "bad project");
+    }
+
+    this.authed = true;
+    this.projectId = projectId;
+    const providers = await this.catalog.list();
+    this.hub.add(this);
+    const update = availableUpdate();
+    this.send({
+      type: "hello_ok",
+      protocol: PROTOCOL_VERSION,
+      mcpUrl: `http://localhost:${this.port()}/mcp`,
+      providers,
+      defaultModel: this.catalog.defaultModel(providers),
+      version: VERSION,
+      ...(update ? { update } : {}),
+    });
+    log(`plugin connected (project ${projectId})`);
+    void this.kit.start();
+  }
+
+  async sendProviders(force = false) {
+    const providers = await this.catalog.list(force);
+    this.send({ type: "providers", providers, defaultModel: this.catalog.defaultModel(providers) });
+  }
+
+  private abort() {
+    this.flows.stop();
+    this.reviews.stop();
+    this.turn?.abort();
+    // Nothing running here (e.g. the companion restarted mid-turn): still end the plugin's turn so Stop always unsticks it.
+    if (!this.turn && !this.flows.isRunning && !this.reviews.isRunning) this.send(endWith("aborted"));
+    this.tools.rejectAll("Aborted by the user", "agent");
+  }
+
+  private async loadSession(sessionId: string) {
+    const s = await loadSession(this.projectId, sessionId);
+    if (!s) return this.send({ type: "error", message: "Session not found" });
+
+    this.send({ type: "session", session: summary(s) });
+    this.send({ type: "history", sessionId: s.id, items: s.log });
+    this.attachments = [];
+    this.files = new Map();
+    this.reviews.reset();
+    this.flows.opened(s);
+  }
+
+  // ---------- prompts ----------
+
+  private async onPrompt(msg: Extract<ClientMessage, { type: "prompt" }>) {
+    this.context = msg.context;
+    this.hub.touch(this);
+    if (this.flows.isRunning || this.reviews.isRunning)
+      return this.send({ type: "error", message: "The agent is still working. Press Stop first." });
+
+    this.pendingReview = null;
+    this.renderedRoots = [];
+    if (msg.files?.length) {
+      this.files = acceptFiles(msg.files);
+      this.filesFresh = this.files.size > 0;
+    }
+    if (msg.attachments?.length) {
+      this.attachments = acceptAttachments(msg.attachments);
+      this.attachmentsFresh = this.attachments.length > 0;
+    }
+
+    const model = msg.model ?? null;
+    const end = await this.prompt(msg.sessionId, msg.text, msg.context, model);
+    this.send(end);
+
+    // "command": a command that started a job or drew without a model turn (/responsive, /dark).
+    const finished = FINISHED.includes(end.stopReason);
+    // A turn that planned a flow hands over to the page-by-page build.
+    if (this.flows.current?.status === "building") {
+      if (finished) await this.flows.run(model);
+      else await this.flows.pause();
+    } else if (this.pendingReview) {
+      const ids = this.pendingReview;
+      this.pendingReview = null;
+      await this.reviews.run(msg.sessionId, ids, msg.text, model, 2);
+    } else if (finished && this.autoReview() && this.renderedRoots.length) {
+      await this.reviews.run(this.currentSessionId, [...this.renderedRoots], msg.text, model, 2);
+    }
+  }
+
+  private async prompt(
+    sessionId: string | null,
+    text: string,
+    context: PromptContext,
+    model: ModelRef | null,
+  ): Promise<TurnEnd> {
+    if (this.turn) {
+      this.send({ type: "error", message: "A turn is already running" });
+      return endWith("busy");
+    }
+
+    const trimmed = text.trim();
+    // Only what the user typed counts: attached files and canvas content never open a site.
+    this.linkedHosts = [...new Set([...this.linkedHosts, ...promptHosts(trimmed)])].slice(-20);
+    if (trimmed.startsWith("/")) return runCommand(this, sessionId, trimmed, context, model);
+
+    const attached = this.attachments.length && this.attachmentsFresh ? attachmentsNote(this.attachments) : "";
+    this.attachmentsFresh = false;
+    const files = this.files.size && this.filesFresh ? filesNote(this.files) : "";
+    this.filesFresh = false;
+    return this.modelTurn(sessionId, trimmed, trimmed + attached + files, context, DEFAULT_LOCAL_TOOLS, model, true);
+  }
+
+  /** The model to run, or why none can (sent as an error): not set up, invalid, unavailable or over budget. */
+  private async readyModel(requested: ModelRef | null): Promise<ModelRef | TurnEnd> {
+    const ref = requested ?? this.catalog.defaultModel(await this.catalog.list());
+    const fail = (message: string, stopReason = "error"): TurnEnd => {
+      this.send({ type: "error", message });
+      return endWith(stopReason);
+    };
+    if (!ref)
+      return fail("No model is set up yet. Add an API key or sign in to Claude Code or Codex (Project → Models).");
+
+    try {
+      this.catalog.checkRef(ref);
+    } catch (err) {
+      return fail(errorMessage(err));
+    }
+    const problem = await this.catalog.problem(ref.provider);
+    if (problem) return fail(problem);
+
+    // The monthly budget covers what 9design can price: Claude models on the API.
+    const budget = this.config.budgetUsd;
+    if (
+      budget &&
+      turnCost(ref, { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }) !== undefined
+    ) {
+      const spent = await monthSpend();
+      if (spent.usd >= budget)
+        return fail(
+          `This month's budget of $${budget} is used up ($${spent.usd.toFixed(2)} spent). Raise it in Models, or use Claude Code on your plan.`,
+          "budget",
+        );
+    }
+    return ref;
+  }
+
+  /** One prompt on the chosen model. Every prompt may use another model; sessions keep one thread per model. */
+  async modelTurn(
+    sessionId: string | null,
+    displayText: string,
+    modelText: string,
+    context: PromptContext,
+    localTools: LocalToolName[],
+    requested: ModelRef | null,
+    /** Attach the selected layers (normal prompts and skill invocations; not /init). */
+    withSelection = displayText === modelText,
+    opts: TurnOptions = {},
+  ): Promise<TurnEnd> {
+    const ready = await this.readyModel(requested);
+    if ("type" in ready) return ready;
+    const ref = ready;
+
+    const session =
+      (sessionId ? await loadSession(this.projectId, sessionId) : null) ?? createSession(this.projectId, displayText);
+    this.send({ type: "session", session: summary(session) });
+    this.flows.follow(session);
+    this.currentSessionId = session.id;
+
+    const key = threadKey(ref);
+    // Compaction is for API threads that are kept: a CLI compacts its own session, and the reviewer's thread is thrown away.
+    const limit = isApiProvider(ref.provider) && !opts.ephemeral ? await this.compactAt(ref) : 0;
+    // Ephemeral turns (the reviewer) start a fresh thread: no build conversation, no recap.
+    const own = session.threads[key];
+    const ownCaughtUp = own?.logIndex === session.log.length;
+    const thread: Thread = opts.ephemeral
+      ? { provider: ref.provider, model: ref.model, messages: [], logIndex: session.log.length }
+      : threadFor(session, ref);
+    if (!opts.ephemeral) this.renderedRoots = [];
+
+    const request = await this.userMessage(session, modelText, context, withSelection, !!opts.ephemeral);
+    const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
+    // The log as it was before this prompt: what a recap for it may cover.
+    const asked = session.log.length;
+    session.log.push({ role: "user", text: displayText });
+
+    const turn = new AbortController();
+    this.turn = turn;
+    // Compaction may move the turn to a new thread: `api.thread` is the one it ended on.
+    const api = isApiProvider(ref.provider)
+      ? {
+          session,
+          ref: { ...ref, provider: ref.provider },
+          thread,
+          request,
+          asked,
+          limit,
+          ephemeral: !!opts.ephemeral,
+          localTools,
+          ...(opts.canvasTools ? { canvasTools: opts.canvasTools } : {}),
+          recorder,
+          signal: turn.signal,
+        }
+      : null;
+    let end = endWith("error");
+    try {
+      const result = api
+        ? await runApiTurn(this, api)
+        : await runCliTurn(
+            this,
+            thread,
+            joinParts(threadOpening(session, thread, asked, !!opts.ephemeral), request),
+            localTools,
+            recorder,
+            turn.signal,
+            opts.canvasTools,
+          );
+      if (result.contextTokens && !opts.ephemeral) (api?.thread ?? thread).contextTokens = result.contextTokens;
+      end = await this.reportTurn(ref, result);
+    } catch (err) {
+      this.send({ type: "error", message: errorMessage(err) });
+    } finally {
+      this.turn = null;
+      this.tools.rejectAll("Turn ended", "agent");
+      await this.closeTurn(session, api?.thread ?? thread, ref, context, opts, own && ownCaughtUp ? own : undefined);
+    }
+    return end;
+  }
+
+  /**
+   * The user message of a turn: the designer's hand edits and responsive notes first (kept
+   * threads only), then the request with its context and, if asked, the selected layers.
+   */
+  private async userMessage(
+    session: Session,
+    modelText: string,
+    context: PromptContext,
+    withSelection: boolean,
+    ephemeral: boolean,
+  ): Promise<string> {
+    if (ephemeral) return formatUserMessage(modelText, context);
+
+    // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
+    const selection = withSelection && context.selection.length ? await selectionSnapshot(this.agentCall) : undefined;
+    const edits = editTracking() ? await designerEdits(this.agentCall, session) : "";
+    // Selected versions of a responsive design: their shared source, so edits reach every width.
+    const responsive = selection
+      ? await responsiveNotes(
+          this.projectId,
+          context.selection.map((n) => n.id),
+        )
+      : "";
+    return joinParts(edits, responsive, formatUserMessage(modelText, context, selection));
+  }
+
+  /** Errors for unusual stop reasons, the turn's cost in the monthly ledger, and the turn_end message. */
+  private async reportTurn(ref: ModelRef, result: TurnResult): Promise<TurnEnd> {
+    if (result.stopReason === "refusal") this.send({ type: "error", message: "The model declined this request." });
+    else if (result.stopReason === "max_steps")
+      this.send({ type: "error", message: "Stopped after the maximum number of steps." });
+    else if (result.stopReason === "max_tokens")
+      this.send({ type: "error", message: "The reply hit the model's output limit." });
+
+    const cost = turnCost(ref, result.usage);
+    const end: TurnEnd = {
+      ...endWith(result.stopReason, result.usage),
+      model: ref,
+      ...(cost !== undefined ? { costUsd: Math.round(cost * 10000) / 10000 } : {}),
+    };
+
+    const spent = await recordSpend(cost, result.usage);
+    // What was spent before this turn, from the same read of the ledger.
+    const before = spent.usd - (cost ?? 0);
+    const budget = this.config.budgetUsd;
+    if (budget && before < budget * 0.8 && spent.usd >= budget * 0.8)
+      this.notify(`80% of this month's $${budget} budget used ($${spent.usd.toFixed(2)}).`);
+    log(
+      `${ref.provider}/${ref.model} ${result.stopReason}: in ${result.usage.inputTokens}, cached ${result.usage.cacheReadTokens}, out ${result.usage.outputTokens}`,
+    );
+    return end;
+  }
+
+  /**
+   * After every turn, failed or not: the thread has seen the log, frames are snapshotted for edit
+   * tracking, and the session is saved before the turn's end is announced (so an immediate
+   * load_session sees it). `caughtUp`: the designer's thread, when the reviewer ran next to it.
+   */
+  private async closeTurn(
+    session: Session,
+    thread: Thread,
+    ref: ModelRef,
+    context: PromptContext,
+    opts: TurnOptions,
+    caughtUp: Thread | undefined,
+  ) {
+    thread.logIndex = session.log.length;
+    // The summary went out with the thread's first message.
+    if (thread.messages.length) delete thread.summary;
+
+    if (!opts.ephemeral && editTracking()) {
+      // Refresh every tracked frame too: the model's own updates this turn are not the designer's edits.
+      const tracked = Object.keys(session.snapshots ?? {});
+      // The versions of a selected responsive design too, so a later hand edit can be synced.
+      const selectedGroups = await selectedGroupFrames(
+        this.projectId,
+        context.selection.map((n) => n.id),
+      );
+      if (tracked.length || this.renderedRoots.length || selectedGroups.length)
+        await snapshotRoots(this.agentCall, session, [...tracked, ...selectedGroups, ...this.renderedRoots]);
+    }
+
+    // The designer's thread does not need the reviewer's turn as a recap: the review comes in its next prompt.
+    if (opts.ephemeral && caughtUp) caughtUp.logIndex = session.log.length;
+    session.lastModel = ref;
+    this.flows.storeIn(session);
+    await saveSession(session);
+  }
+
+  /** How many tokens a thread of this model may hold before it is compacted (0: never). */
+  private async compactAt(ref: ModelRef): Promise<number> {
+    const forced = process.env.NINEDESIGN_COMPACT_AT;
+    if (forced !== undefined) return Math.max(0, Number(forced) || 0);
+    return compactLimit(await this.catalog.contextWindow(ref), this.config.compactAtTokens);
+  }
+
+  /** The model for reviews and routine jobs: the user's fast model when set. */
+  routine(model: ModelRef | null): ModelRef | null {
+    return this.config.fastModel ?? model;
+  }
+
+  autoReview(): boolean {
+    // Tests turn the default off (NINEDESIGN_AUTO_REVIEW=off) so scripted turns stay predictable.
+    return this.config.autoReview ?? process.env.NINEDESIGN_AUTO_REVIEW !== "off";
+  }
+
+  // ---------- keys and context for tools ----------
+
+  /** OpenAI / Gemini keys for illustrations (never sent to the plugin). */
+  async imageKeys(): Promise<{ openai?: string; gemini?: string }> {
+    const [openai, gemini] = await Promise.all([resolveKey(this.config, "openai"), resolveKey(this.config, "gemini")]);
+    return { ...(openai ? { openai } : {}), ...(gemini ? { gemini } : {}) };
+  }
+
+  /** The user's photo service keys (never sent to the plugin). */
+  photoKeys(): Promise<PhotoKeys> {
+    return resolvePhotoKeys(this.config);
+  }
+
+  private async replyComment(commentId: string, message: string) {
+    const token = await resolveFigmaToken(this.config);
+    if (!token || !this.commentsFileKey) throw new Error("Only available while working through comments (/comments).");
+    await replyToComment(token, this.commentsFileKey, commentId, message);
+  }
+
+  /** Hosts the model may browse besides the built-in reference sites: the user's saved links and the ones they linked in chat. */
+  async referenceHosts(): Promise<readonly string[]> {
+    return cleanHosts([...linkHosts(await loadReferenceLinks()), ...this.linkedHosts]);
+  }
+
+  /**
+   * What local tools run with, for the built-in agent and for MCP clients alike (`source`: whose
+   * canvas calls they make). Turns the companion started build flows page by page; an external
+   * terminal agent ("mcp") builds them itself.
+   */
+  toolContext(source: ToolSource): LocalToolContext {
+    return {
+      projectId: this.projectId,
+      notify: (text) => this.notify(text),
+      workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
+      callTool: (name, input) => this.callTool(name, input, source),
+      flow: this.flows.hooks(source === "agent"),
+      review: this.reviews.hooks(),
+      photoKeys: () => this.photoKeys(),
+      imageKeys: () => this.imageKeys(),
+      editor: () => this.context.editor ?? "figma",
+      attachment: (i) => this.attachments[i - 1] ?? null,
+      attachedFile: (path) => this.files.get(path) ?? null,
+      replyComment: (id, message) => this.replyComment(id, message),
+      ...(this.usabilityHooks ? { usability: this.usabilityHooks } : {}),
+      setDesignSystem: (system) => this.designSystems.setFromTool(system),
+      ensureDesignSystem: () => this.designSystems.ensure(),
+      referenceHosts: () => this.referenceHosts(),
+    };
+  }
+
+  // ---------- canvas tools ----------
+
+  /** Canvas calls made by the companion's own agent turns. */
+  private readonly agentCall: CanvasCall = (name, input) => this.callTool(name, input, "agent");
+
+  /** A layer as HTML + Tailwind (for job prompts that start from an existing frame). */
+  nodeHtml(id: string): Promise<string | undefined> {
+    return selectionSnapshot(this.agentCall, [id]);
+  }
+
+  /** Run a canvas tool in this plugin. Used by the built-in agent and by MCP clients. */
+  async callTool(name: CanvasToolName, input: unknown, source: ToolSource): Promise<unknown> {
+    const ds = DS_TOOLS.has(name) ? await loadDesignSystem(this.projectId) : null;
+    // With a design system, gaps and padding stay on the Tailwind spacing scale whoever writes the DSL.
+    if (ds && (name === "render" || name === "update")) input = snapDslSpacing(name, input);
+    const assets = await resolveAssets(name as ToolName, input);
+    const result = await this.tools.call(name, input, assets, source);
+
+    if (name === "get_selection") return this.withSelectionHtml(result, ds);
+    if (name === "render" && source === "agent") this.noteRender(input, result);
+    return result;
+  }
+
+  /** get_selection also hands the selection over as HTML + Tailwind, the format render_html takes back. */
+  private withSelectionHtml(result: unknown, ds: Awaited<ReturnType<typeof loadDesignSystem>>) {
+    const nodes = (result as { nodes?: Record<string, unknown>[] } | null)?.nodes;
+    if (!Array.isArray(nodes) || !nodes.length) return result;
+
+    try {
+      // The project's radius scale and kit components, so the HTML uses the same classes and components.
+      const html = dslToHtml(nodes, {
+        ...(ds
+          ? {
+              radius: radiusScale(ds.system),
+              components: ds.components ?? [],
+              icons: Object.fromEntries(Object.entries(ds.icons ?? {}).map(([icon, id]) => [id, icon])),
+              fonts: [ds.system.font, ds.system.headingFont ?? ds.system.font],
+            }
+          : {}),
+      }).map(({ id, html }) => ({ id, html }));
+      return { ...(result as object), html };
+    } catch {
+      return result;
+    }
+  }
+
+  /** A render by this connection's agent: remember the frame, and follow a replaced one in the flow and review. */
+  private noteRender(input: unknown, result: unknown) {
+    const rootId = (result as Partial<RenderResult> | null)?.rootId;
+    if (!rootId) return;
+
+    const replaced = (input as { replaceId?: string }).replaceId;
+    if (replaced && replaced !== rootId) {
+      this.flows.replaced(replaced, rootId);
+      this.reviews.replaced(replaced, rootId);
+      this.renderedRoots = this.renderedRoots.map((id) => (id === replaced ? rootId : id));
+    }
+    if (!this.renderedRoots.includes(rootId)) this.renderedRoots.push(rootId);
+  }
+
+  // ---------- workspace (Project panel) ----------
+
+  async sendWorkspace() {
+    this.send({ type: "workspace", workspace: await buildWorkspace(this) });
+    this.kit.schedulePush();
+  }
+}

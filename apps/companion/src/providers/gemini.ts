@@ -14,7 +14,13 @@ const client = (apiKey: string, baseUrl?: string) =>
   new GoogleGenAI({ apiKey, ...(baseUrl ? { httpOptions: { baseUrl } } : {}) });
 
 const declarations = (tools: ToolSpec[]) => [
-  { functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) },
+  {
+    functionDeclarations: tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      parametersJsonSchema: t.parameters,
+    })),
+  },
 ];
 
 export const runGeminiTurn: ApiAdapter = async (p) => {
@@ -49,7 +55,11 @@ export const runGeminiTurn: ApiAdapter = async (p) => {
         if (u) {
           // Usage is cumulative per request: keep the latest value of this step.
           const cached = u.cachedContentTokenCount ?? 0;
-          stepUsage = { input: (u.promptTokenCount ?? 0) - cached, cached, output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) };
+          stepUsage = {
+            input: (u.promptTokenCount ?? 0) - cached,
+            cached,
+            output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
+          };
         }
       }
     } catch (err) {

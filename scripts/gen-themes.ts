@@ -5,20 +5,63 @@
  *   apps/companion/node_modules/.bin/tsx scripts/gen-themes.ts /tmp/themes.ts packages/shared/src/themes.ts
  *
  * The source file is data (oklch strings); it is evaluated after stripping its TypeScript-only lines.
+ * The output keeps its own layout (themes.ts is in .prettierignore), so changing this script's
+ * formatting must not change what it writes.
  */
+
 import { readFileSync, writeFileSync } from "node:fs";
+
 import { parseColor, toHex } from "../apps/companion/src/html/color";
-const src = readFileSync(process.argv[2]!, "utf8").replace(/^import .*$/m, "").replace("export const THEMES: RegistryItem[] =", "return").replace(/\] as const satisfies RegistryItem\[\]/, "]").replace(/^export type .*$/gm, "");
-const themes = new Function(src)() as { name: string; title: string; cssVars: { light: Record<string, string>; dark: Record<string, string> } }[];
-const hex = (m: Record<string, string>) =>
-  Object.fromEntries(Object.entries(m).filter(([k]) => k !== "radius").map(([k, v]) => {
-    const c = parseColor(v); if (!c) throw new Error(`bad ${k}=${v}`); return [k, toHex(c)];
-  }));
+
+interface RegistryTheme {
+  name: string;
+  title: string;
+  cssVars: { light: Record<string, string>; dark: Record<string, string> };
+}
+
+/** Registry themes that are neutral bases; every other theme is an accent. */
 const BASE = ["neutral", "stone", "zinc", "mauve", "olive", "mist", "taupe"];
-const tokens = Object.keys(themes[0]!.cssVars.light).filter((k) => k !== "radius");
+
+/** A CSS variable in the registry that is not a color. */
+const NOT_A_COLOR = "radius";
+
+function readThemes(path: string): RegistryTheme[] {
+  const src = readFileSync(path, "utf8")
+    .replace(/^import .*$/m, "")
+    .replace("export const THEMES: RegistryItem[] =", "return")
+    .replace(/\] as const satisfies RegistryItem\[\]/, "]")
+    .replace(/^export type .*$/gm, "");
+
+  // Run by hand on a download the developer chose; only an array literal remains after stripping.
+  return new Function(src)() as RegistryTheme[];
+}
+
+/** CSS variables → token → #RRGGBB(AA). */
+function hexColors(vars: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(vars)
+      .filter(([k]) => k !== NOT_A_COLOR)
+      .map(([k, v]) => {
+        const c = parseColor(v);
+        if (!c) throw new Error(`bad ${k}=${v}`);
+        return [k, toHex(c)];
+      }),
+  );
+}
+
+const themeMap = (themes: RegistryTheme[]) =>
+  Object.fromEntries(
+    themes.map((t) => [t.name, { title: t.title, light: hexColors(t.cssVars.light), dark: hexColors(t.cssVars.dark) }]),
+  );
+
+/** JSON with bare keys where they are identifiers (`background:`, but `"card-foreground":`). */
+const fmt = (o: unknown) => JSON.stringify(o, null, 2).replace(/"([a-z][a-z0-9]*)":/g, "$1:");
+
+const themes = readThemes(process.argv[2]!);
+const tokens = Object.keys(themes[0]!.cssVars.light).filter((k) => k !== NOT_A_COLOR);
 const base = themes.filter((t) => BASE.includes(t.name));
 const accents = themes.filter((t) => !BASE.includes(t.name));
-const fmt = (o: unknown) => JSON.stringify(o, null, 2).replace(/"([a-z][a-z0-9]*)":/g, "$1:");
+
 const out = `/**
  * Theme colors for the design-system setup, generated from shadcn/ui's
  * registry themes (apps/v4/registry/themes.ts), converted from oklch to sRGB hex.
@@ -42,9 +85,10 @@ export interface AccentTheme {
   dark: Partial<ThemeColors>;
 }
 
-export const BASE_COLORS = ${fmt(Object.fromEntries(base.map((t) => [t.name, { title: t.title, light: hex(t.cssVars.light), dark: hex(t.cssVars.dark) }])))} satisfies Record<string, BaseColorTheme>;
+export const BASE_COLORS = ${fmt(themeMap(base))} satisfies Record<string, BaseColorTheme>;
 
-export const ACCENT_COLORS = ${fmt(Object.fromEntries(accents.map((t) => [t.name, { title: t.title, light: hex(t.cssVars.light), dark: hex(t.cssVars.dark) }])))} satisfies Record<string, AccentTheme>;
+export const ACCENT_COLORS = ${fmt(themeMap(accents))} satisfies Record<string, AccentTheme>;
 `;
+
 writeFileSync(process.argv[3]!, out);
 console.log(tokens.length, "tokens", base.length, "base", accents.length, "accents");

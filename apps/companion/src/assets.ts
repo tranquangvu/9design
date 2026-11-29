@@ -1,6 +1,14 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { iconAssetKey, type Asset, type AssetMap, type DslNode, type RenderInput, type ToolName, type UpdateInput } from "@9design/shared";
+import {
+  iconAssetKey,
+  type Asset,
+  type AssetMap,
+  type DslNode,
+  type RenderInput,
+  type ToolName,
+  type UpdateInput,
+} from "@9design/shared";
 
 /**
  * Downloads icons (Iconify) and images referenced by a render call, so the
@@ -25,16 +33,24 @@ const IMAGE_CACHE_MAX = 40;
 /** Image URLs in fills (frames, shapes, update payloads). */
 function fillImages(fill: unknown): string[] {
   const list = Array.isArray(fill) ? fill : [fill];
-  return list.flatMap((f) => (f && typeof f === "object" && (f as { type?: string }).type === "image" ? [(f as { url: string }).url] : []));
+  return list.flatMap((f) =>
+    f && typeof f === "object" && (f as { type?: string }).type === "image" ? [(f as { url: string }).url] : [],
+  );
 }
 
 export async function resolveAssets(tool: ToolName, input: unknown): Promise<AssetMap | undefined> {
   if (tool !== "render" && tool !== "update") return undefined;
   const nodes: DslNode[] = tool === "render" ? (input as RenderInput).nodes : [];
-  const fills = tool === "render" ? nodes.map((n) => ("fill" in n ? n.fill : undefined)) : (input as UpdateInput).changes.map((c) => c.set.fill);
+  const fills =
+    tool === "render"
+      ? nodes.map((n) => ("fill" in n ? n.fill : undefined))
+      : (input as UpdateInput).changes.map((c) => c.set.fill);
   const icons = unique(nodes.flatMap((n) => (n.type === "icon" ? [n.icon] : [])));
   // figma://node/<id> images are exported by the plugin itself.
-  const images = unique([...nodes.flatMap((n) => (n.type === "image" ? [n.url] : [])), ...fills.flatMap(fillImages)]).filter((u) => u.startsWith("https://"));
+  const images = unique([
+    ...nodes.flatMap((n) => (n.type === "image" ? [n.url] : [])),
+    ...fills.flatMap(fillImages),
+  ]).filter((u) => u.startsWith("https://"));
   if (!icons.length && !images.length) return undefined;
 
   const jobs: Promise<[string, Asset]>[] = [
@@ -54,7 +70,8 @@ export async function fetchIcon(icon: string): Promise<Asset> {
     const base = process.env.NINEDESIGN_ICONIFY_URL ?? "https://api.iconify.design";
     const res = await fetch(`${base}/${m[1]}/${m[2]}.svg`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     // Rate limits and server errors pass: report them, and do not remember the icon as unknown.
-    if (res.status === 429 || res.status >= 500) return { kind: "error", message: `Iconify is busy (HTTP ${res.status}); try again in a minute.` };
+    if (res.status === 429 || res.status >= 500)
+      return { kind: "error", message: `Iconify is busy (HTTP ${res.status}); try again in a minute.` };
     const svg = res.ok ? await res.text() : "";
     // Iconify answers unknown icons with 404 (or a literal "404" body).
     const asset: Asset = svg.trimStart().startsWith("<svg")
@@ -99,7 +116,8 @@ async function downloadImage(url: string): Promise<Asset> {
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-      if (!IMAGE_TYPES.has(mime)) throw new Error(`unsupported type "${mime || "unknown"}" (Figma accepts PNG, JPEG, GIF)`);
+      if (!IMAGE_TYPES.has(mime))
+        throw new Error(`unsupported type "${mime || "unknown"}" (Figma accepts PNG, JPEG, GIF)`);
       if (Number(res.headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) throw new Error("image larger than 8 MB");
       const bytes = Buffer.from(await res.arrayBuffer());
       if (bytes.length > MAX_IMAGE_BYTES) throw new Error("image larger than 8 MB");
@@ -117,7 +135,11 @@ export async function fetchText(url: string, types: RegExp, maxBytes: number): P
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (current.protocol !== "https:") throw new Error("only https URLs are allowed");
     await assertPublicHost(current.hostname);
-    const res = await fetch(current, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { "user-agent": "Mozilla/5.0 (9design brand reader)" } });
+    const res = await fetch(current, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { "user-agent": "Mozilla/5.0 (9design brand reader)" },
+    });
     const location = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && location) {
       current = new URL(location, current);
@@ -139,7 +161,8 @@ async function assertPublicHost(hostname: string) {
     throw new Error("local hosts are not allowed");
   }
   const addresses = isIP(host) ? [host] : (await lookup(host, { all: true })).map((a) => a.address);
-  if (!addresses.length || addresses.some(isPrivateAddress)) throw new Error("private network addresses are not allowed");
+  if (!addresses.length || addresses.some(isPrivateAddress))
+    throw new Error("private network addresses are not allowed");
 }
 
 /** Loopback, private, link-local, CGNAT, unspecified and multicast ranges (IPv4 and IPv6). */

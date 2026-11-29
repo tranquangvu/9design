@@ -44,7 +44,8 @@ export class Tokens {
     // "$primary/10": the token at 10% (Tailwind's opacity modifier), unless a token is named that way.
     const modifier = /^(.+)\/(\d{1,3})$/.exec(key);
     const opacity = modifier && Number(modifier[2]) <= 100 ? Number(modifier[2]) / 100 : undefined;
-    const variable = this.variables!.get(key) ?? (opacity !== undefined ? this.variables!.get(modifier![1]!) : undefined);
+    const variable =
+      this.variables!.get(key) ?? (opacity !== undefined ? this.variables!.get(modifier![1]!) : undefined);
     if (variable) {
       const exact = this.variables!.get(key) === variable;
       const base: SolidPaint = { type: "SOLID", color: { r: 0, g: 0, b: 0 } };
@@ -54,7 +55,9 @@ export class Tokens {
     }
     const style = this.paintStyles!.get(key);
     if (style) return { styleId: style.id };
-    warnings.push(`Unknown color token "${value}" on "${where}"; left unfilled. Use get_design_context for valid names.`);
+    warnings.push(
+      `Unknown color token "${value}" on "${where}"; left unfilled. Use get_design_context for valid names.`,
+    );
     return { paints: [] };
   }
 
@@ -110,5 +113,7 @@ export function setRangePaints(t: TextNode, start: number, end: number, paints: 
   if (Array.isArray(now) && lostOpacity(now, paints)) t.setRangeFills(start, end, withOpacity(now, paints));
 }
 
-const lostOpacity = (now: readonly Paint[], wanted: Paint[]) => wanted.some((p, i) => Math.abs((now[i]?.opacity ?? 1) - (p.opacity ?? 1)) > 0.001);
-const withOpacity = (now: readonly Paint[], wanted: Paint[]) => now.map((p, i) => ({ ...p, opacity: wanted[i]?.opacity ?? p.opacity ?? 1 }));
+const lostOpacity = (now: readonly Paint[], wanted: Paint[]) =>
+  wanted.some((p, i) => Math.abs((now[i]?.opacity ?? 1) - (p.opacity ?? 1)) > 0.001);
+const withOpacity = (now: readonly Paint[], wanted: Paint[]) =>
+  now.map((p, i) => ({ ...p, opacity: wanted[i]?.opacity ?? p.opacity ?? 1 }));

@@ -9,14 +9,20 @@ import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
-import { DEFAULT_DESIGN_SYSTEM, PROTOCOL_VERSION, type ClientMessage, type ModelRef, type ServerMessage } from "@9design/shared";
+import {
+  DEFAULT_DESIGN_SYSTEM,
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type ModelRef,
+  type ServerMessage,
+} from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
 import { browserPool, findBrowser } from "../src/html/browser";
 import { readMemory } from "../src/memory";
 import { loadGroups, saveGroup } from "../src/responsive";
 import { startServer } from "../src/server";
-import { startMockAnthropic, type MockAnthropic } from "./mockAnthropic";
-import { startMockGemini, startMockOpenAI, type MockProvider } from "./mockProviders";
+import { startMockAnthropic, type MockAnthropic } from "./mock-anthropic";
+import { startMockGemini, startMockOpenAI, type MockProvider } from "./mock-providers";
 
 /** End-to-end: fake plugin (WebSocket client) ⇄ companion ⇄ scripted Anthropic API. */
 
@@ -78,7 +84,12 @@ class FakePlugin {
       const msg = JSON.parse(d.toString()) as ServerMessage;
       this.received.push(msg);
       if (msg.type === "tool_call") {
-        this.send({ type: "tool_result", callId: msg.callId, ok: true, result: this.onTool(msg.name, msg.input, msg.source) });
+        this.send({
+          type: "tool_result",
+          callId: msg.callId,
+          ok: true,
+          result: this.onTool(msg.name, msg.input, msg.source),
+        });
       }
       for (const w of [...this.waiters]) {
         if (w.pred(msg)) {
@@ -120,7 +131,13 @@ class FakePlugin {
     return this.next("hello_ok");
   }
   prompt(text: string, sessionId: string | null = null, model: ModelRef | null = null) {
-    this.send({ type: "prompt", sessionId, text, model, context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+    this.send({
+      type: "prompt",
+      sessionId,
+      text,
+      model,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [] },
+    });
   }
   close() {
     this.ws.close();
@@ -172,7 +189,11 @@ describe("agent turn", () => {
       {
         blocks: [
           { type: "text", text: "Drawing." },
-          { type: "tool_use", name: "render", input: { nodes: [{ id: "card", type: "frame", width: 320, fill: "$color/surface" }] } },
+          {
+            type: "tool_use",
+            name: "render",
+            input: { nodes: [{ id: "card", type: "frame", width: 320, fill: "$color/surface" }] },
+          },
         ],
       },
       { blocks: [{ type: "text", text: " Done." }] },
@@ -183,11 +204,18 @@ describe("agent turn", () => {
     const end = await p.next("turn_end");
     expect(end.stopReason).toBe("end_turn");
     expect(end.usage.inputTokens).toBe(200);
-    expect(toolCalls).toEqual([{ name: "render", input: { nodes: [{ id: "card", type: "frame", width: 320, fill: "$color/surface" }] } }]);
+    expect(toolCalls).toEqual([
+      { name: "render", input: { nodes: [{ id: "card", type: "frame", width: 320, fill: "$color/surface" }] } },
+    ]);
 
     // Request shape: model settings, cache breakpoints, fallback, eager tool streaming.
     const req = api.requests.at(-2)!;
-    expect(req).toMatchObject({ model: "claude-opus-5-5", thinking: { type: "adaptive" }, fallbacks: "default", cache_control: { type: "ephemeral" } });
+    expect(req).toMatchObject({
+      model: "claude-opus-5-5",
+      thinking: { type: "adaptive" },
+      fallbacks: "default",
+      cache_control: { type: "ephemeral" },
+    });
     expect(req.system[0].cache_control).toEqual({ type: "ephemeral" });
     expect(req.tools.map((t: any) => t.name)).toEqual([
       "render",
@@ -228,7 +256,10 @@ describe("agent turn", () => {
     // Second request carries the tool result, appended after the assistant turn.
     const followUp = api.requests.at(-1)!;
     expect(followUp.messages.map((m: any) => m.role)).toEqual(["user", "assistant", "user"]);
-    expect(followUp.messages[2].content[0]).toMatchObject({ type: "tool_result", content: expect.stringContaining("1:2") });
+    expect(followUp.messages[2].content[0]).toMatchObject({
+      type: "tool_result",
+      content: expect.stringContaining("1:2"),
+    });
 
     p.send({ type: "load_session", sessionId: session.session.id });
     const history = await p.next("history");
@@ -240,12 +271,19 @@ describe("agent turn", () => {
     let ran = false;
     const p = new FakePlugin("null", () => (ran = true));
     await p.pair();
-    api.script({ blocks: [{ type: "tool_use", name: "render", input: { nodes: [] } }] }, { blocks: [{ type: "text", text: "ok" }] });
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render", input: { nodes: [] } }] },
+      { blocks: [{ type: "text", text: "ok" }] },
+    );
     p.prompt("bad");
     await p.next("turn_end");
     expect(ran).toBe(false);
     const result = api.requests.at(-1)!.messages.at(-1).content[0];
-    expect(result).toMatchObject({ type: "tool_result", is_error: true, content: expect.stringContaining("INVALID_INPUT") });
+    expect(result).toMatchObject({
+      type: "tool_result",
+      is_error: true,
+      content: expect.stringContaining("INVALID_INPUT"),
+    });
     p.close();
   });
 
@@ -254,16 +292,31 @@ describe("agent turn", () => {
     const p = new FakePlugin("null", (name, input, source) => (calls.push({ name, input, source }), rendered(input)));
     await p.pair();
     const html = `<div class="p-6 flex items-center gap-4 bg-white"><span class="text-sm">Total</span><button id="buy" class="px-4 py-2 rounded-lg bg-black text-white">Buy</button></div>`;
-    api.script({ blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 390 } }] }, { blocks: [{ type: "text", text: "Done." }] });
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 390 } }] },
+      { blocks: [{ type: "text", text: "Done." }] },
+    );
     p.prompt("a checkout bar");
     await p.next("turn_end");
 
     expect(calls.map((c) => `${c.name}:${c.source}`)).toEqual(["render:agent"]);
     const nodes = calls[0]!.input.nodes;
-    expect(nodes[0]).toMatchObject({ type: "frame", layout: "horizontal", width: 390, padding: 24, gap: 16, crossAlign: "center", fill: "#FFFFFF" });
+    expect(nodes[0]).toMatchObject({
+      type: "frame",
+      layout: "horizontal",
+      width: 390,
+      padding: 24,
+      gap: 16,
+      crossAlign: "center",
+      fill: "#FFFFFF",
+    });
     expect(nodes.find((n: any) => n.id === "buy")).toMatchObject({ type: "frame", fill: "#000000", radius: 8 });
     const result = api.requests.at(-1)!.messages.at(-1).content[0];
-    expect(JSON.parse(result.content)).toEqual({ rootId: "9:1", layers: nodes.length, ids: { buy: expect.stringMatching(/^9:/) } });
+    expect(JSON.parse(result.content)).toEqual({
+      rootId: "9:1",
+      layers: nodes.length,
+      ids: { buy: expect.stringMatching(/^9:/) },
+    });
     p.close();
   });
 
@@ -272,7 +325,10 @@ describe("agent turn", () => {
     const p = new FakePlugin("null", (name, input) => (calls.push({ name, input }), rendered(input)));
     await p.pair();
     const html = `<div data-name="Pricing" class="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">${'<div class="h-40 rounded-xl bg-slate-200"></div>'.repeat(3)}</div>`;
-    api.script({ blocks: [{ type: "tool_use", name: "render_html", input: { html, breakpoints: [1440, 768, 390] } }] }, { blocks: [{ type: "text", text: "Done." }] });
+    api.script(
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html, breakpoints: [1440, 768, 390] } }] },
+      { blocks: [{ type: "text", text: "Done." }] },
+    );
     p.prompt("a responsive pricing section");
     await p.next("turn_end");
     expect(calls.map((c) => [c.input.nodes[0].name, c.input.nodes[0].width, c.input.beside?.side])).toEqual([
@@ -282,56 +338,99 @@ describe("agent turn", () => {
     ]);
     expect(calls[2]!.input.beside.id).toBe("9:1");
     const result = JSON.parse(api.requests.at(-1)!.messages.at(-1).content[0].content);
-    expect(result.versions).toEqual([{ width: 1440, rootId: "9:1" }, { width: 768, rootId: "9:1" }, { width: 390, rootId: "9:1" }]);
+    expect(result.versions).toEqual([
+      { width: 1440, rootId: "9:1" },
+      { width: 768, rootId: "9:1" },
+      { width: 390, rootId: "9:1" },
+    ]);
     p.close();
   });
 
-  it.skipIf(!chrome)("redraws a responsive group in place and gives the model its source when a version is selected", async () => {
-    const calls: { name: string; input: any }[] = [];
-    let next = 0;
-    const p = new FakePlugin("null", (name, input) => {
-      calls.push({ name, input });
-      if (name === "nodes_exist") return { existing: input.ids };
-      if (name === "get_selection") return { nodes: [], html: [{ id: "20:2", html: "<div>edited</div>" }] };
-      return { ...rendered(input), rootId: `20:${++next}` };
-    });
-    await p.pair("proj-group");
-    const html = `<div data-name="Hero" class="p-6 lg:p-16"><h1 class="text-3xl lg:text-6xl">Calm</h1></div>`;
-    api.script(
-      { blocks: [{ type: "tool_use", name: "render_html", input: { html, breakpoints: [1440, 390] } }] },
-      { blocks: [{ type: "text", text: "Done." }] },
-      { blocks: [{ type: "tool_use", name: "render_html", input: { html: html.replace("Calm", "Calmer"), breakpoints: [1440, 390], replaceId: "20:2" } }] },
-      { blocks: [{ type: "text", text: "Done." }] },
-    );
-    p.prompt("a hero");
-    await p.next("turn_end");
-    p.send({ type: "prompt", sessionId: null, text: "make it calmer", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "20:2", name: "Hero · Mobile", type: "FRAME" }] } });
-    await p.next("turn_end");
-    const renders = calls.filter((c) => c.name === "render");
-    expect(renders.map((r) => [r.input.replaceId, r.input.beside?.id])).toEqual([
-      [undefined, undefined],
-      [undefined, "20:1"],
-      ["20:1", undefined],
-      ["20:2", undefined],
-    ]);
-    // The second prompt carried the shared source for the selected version.
-    const prompt = api.requests.map((r: any) => JSON.stringify(r.messages.at(-1).content)).find((t: string) => t.includes("make it calmer"))!;
-    expect(prompt).toContain("<responsive_source frame=\\\"20:2\\\">");
-    expect(prompt).toContain("breakpoints [1440, 390]");
-    p.close();
-  });
+  it.skipIf(!chrome)(
+    "redraws a responsive group in place and gives the model its source when a version is selected",
+    async () => {
+      const calls: { name: string; input: any }[] = [];
+      let next = 0;
+      const p = new FakePlugin("null", (name, input) => {
+        calls.push({ name, input });
+        if (name === "nodes_exist") return { existing: input.ids };
+        if (name === "get_selection") return { nodes: [], html: [{ id: "20:2", html: "<div>edited</div>" }] };
+        return { ...rendered(input), rootId: `20:${++next}` };
+      });
+      await p.pair("proj-group");
+      const html = `<div data-name="Hero" class="p-6 lg:p-16"><h1 class="text-3xl lg:text-6xl">Calm</h1></div>`;
+      api.script(
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, breakpoints: [1440, 390] } }] },
+        { blocks: [{ type: "text", text: "Done." }] },
+        {
+          blocks: [
+            {
+              type: "tool_use",
+              name: "render_html",
+              input: { html: html.replace("Calm", "Calmer"), breakpoints: [1440, 390], replaceId: "20:2" },
+            },
+          ],
+        },
+        { blocks: [{ type: "text", text: "Done." }] },
+      );
+      p.prompt("a hero");
+      await p.next("turn_end");
+      p.send({
+        type: "prompt",
+        sessionId: null,
+        text: "make it calmer",
+        model: null,
+        context: {
+          fileName: "Demo",
+          pageName: "Page 1",
+          selection: [{ id: "20:2", name: "Hero · Mobile", type: "FRAME" }],
+        },
+      });
+      await p.next("turn_end");
+      const renders = calls.filter((c) => c.name === "render");
+      expect(renders.map((r) => [r.input.replaceId, r.input.beside?.id])).toEqual([
+        [undefined, undefined],
+        [undefined, "20:1"],
+        ["20:1", undefined],
+        ["20:2", undefined],
+      ]);
+      // The second prompt carried the shared source for the selected version.
+      const prompt = api.requests
+        .map((r: any) => JSON.stringify(r.messages.at(-1).content))
+        .find((t: string) => t.includes("make it calmer"))!;
+      expect(prompt).toContain('<responsive_source frame=\\"20:2\\">');
+      expect(prompt).toContain("breakpoints [1440, 390]");
+      p.close();
+    },
+  );
 
   it.skipIf(!chrome)("render_html on a device draws the system bars as fixed layers", async () => {
     const calls: { name: string; input: any }[] = [];
     const p = new FakePlugin("null", (name, input) => (calls.push({ name, input }), rendered(input)));
     await p.pair();
-    api.script({ blocks: [{ type: "tool_use", name: "render_html", input: { html: `<div class="pt-(--safe-top) px-4"><h1 class="text-3xl font-bold">Today</h1></div>`, device: "android" } }] }, { blocks: [{ type: "text", text: "Done." }] });
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "render_html",
+            input: {
+              html: `<div class="pt-(--safe-top) px-4"><h1 class="text-3xl font-bold">Today</h1></div>`,
+              device: "android",
+            },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Done." }] },
+    );
     p.prompt("an android home screen");
     await p.next("turn_end");
     const nodes = calls[0]!.input.nodes;
     expect(nodes[0]).toMatchObject({ width: 412, height: 917 });
     expect(nodes.filter((n: any) => n.fixed).map((n: any) => n.name)).toEqual(["Status bar", "Gesture handle"]);
-    expect(JSON.parse(api.requests.at(-1)!.messages.at(-1).content[0].content).device).toMatch(/Android \(Pixel\) 412×917/);
+    expect(JSON.parse(api.requests.at(-1)!.messages.at(-1).content[0].content).device).toMatch(
+      /Android \(Pixel\) 412×917/,
+    );
     p.close();
   });
 
@@ -342,8 +441,28 @@ describe("agent turn", () => {
       if (name === "get_selection") {
         return {
           nodes: [
-            { id: "5:1", parent: null, name: "Hero", type: "frame", layout: "vertical", gap: 24, padding: 48, width: 960, height: "hug", fill: "#FFFFFF" },
-            { id: "5:2", parent: "5:1", name: "Title", type: "text", text: "Ship faster", fontSize: 48, fontWeight: 700, width: "hug" },
+            {
+              id: "5:1",
+              parent: null,
+              name: "Hero",
+              type: "frame",
+              layout: "vertical",
+              gap: 24,
+              padding: 48,
+              width: 960,
+              height: "hug",
+              fill: "#FFFFFF",
+            },
+            {
+              id: "5:2",
+              parent: "5:1",
+              name: "Title",
+              type: "text",
+              text: "Ship faster",
+              fontSize: 48,
+              fontWeight: 700,
+              width: "hug",
+            },
           ],
           truncated: false,
         };
@@ -353,7 +472,16 @@ describe("agent turn", () => {
     });
     await p.pair("proj-select");
     const tools = chrome
-      ? [{ type: "tool_use", name: "render_html", input: { html: `<div class="p-12"><h1 class="text-5xl font-bold">Ship faster</h1></div>`, replaceId: "5:1" } }]
+      ? [
+          {
+            type: "tool_use",
+            name: "render_html",
+            input: {
+              html: `<div class="p-12"><h1 class="text-5xl font-bold">Ship faster</h1></div>`,
+              replaceId: "5:1",
+            },
+          },
+        ]
       : [{ type: "tool_use", name: "update", input: { changes: [{ id: "5:2", set: { text: "Ship much faster" } }] } }];
     api.script({ blocks: tools }, { blocks: [{ type: "text", text: "Done." }] });
     p.send({
@@ -369,7 +497,9 @@ describe("agent turn", () => {
     const first = api.requests.at(-2)!.messages[0].content;
     const text = typeof first === "string" ? first : first.map((b: any) => b.text ?? "").join("");
     expect(text).toContain("<selected_layers>");
-    expect(text).toContain('<div class="flex flex-col items-start gap-6 p-12 w-[960px] bg-[#FFFFFF]" data-figma-id="5:1" data-name="Hero">');
+    expect(text).toContain(
+      '<div class="flex flex-col items-start gap-6 p-12 w-[960px] bg-[#FFFFFF]" data-figma-id="5:1" data-name="Hero">',
+    );
     expect(text).toContain('data-figma-id="5:2">Ship faster</p>');
     if (chrome) {
       expect(calls.map((c) => c.name)).toEqual(["get_selection", "node_info", "render"]);
@@ -412,7 +542,9 @@ describe("design system setup", () => {
   // A local Iconify stand-in (icons become components only when they download): every icon is a small square.
   const iconify = http.createServer((_req, res) => {
     res.writeHead(200, { "content-type": "image/svg+xml" });
-    res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="20" height="20" x="2" y="2"/></svg>');
+    res.end(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="20" height="20" x="2" y="2"/></svg>',
+    );
   });
   beforeAll(async () => {
     await new Promise<void>((r) => iconify.listen(0, "127.0.0.1", () => r()));
@@ -440,7 +572,13 @@ describe("design system setup", () => {
         id: `c${made}:${n}`,
         properties:
           n === "Button"
-            ? { Variant: { type: "VARIANT", options: ["Default", "Outline"] }, Size: { type: "VARIANT", options: ["Default", "Icon"] }, "Label#9:1": { type: "TEXT" }, "Leading#9:2": { type: "INSTANCE_SWAP" }, "Leading icon#9:3": { type: "BOOLEAN" } }
+            ? {
+                Variant: { type: "VARIANT", options: ["Default", "Outline"] },
+                Size: { type: "VARIANT", options: ["Default", "Icon"] },
+                "Label#9:1": { type: "TEXT" },
+                "Leading#9:2": { type: "INSTANCE_SWAP" },
+                "Leading icon#9:3": { type: "BOOLEAN" },
+              }
             : {},
       }));
       made++;
@@ -450,9 +588,16 @@ describe("design system setup", () => {
     p.send({ type: "get_workspace" });
     expect((await p.next("workspace")).workspace.designSystem).toBeNull();
 
-    p.send({ type: "set_design_system", system: { ...DEFAULT_DESIGN_SYSTEM, style: "nova", accent: "blue" }, apply: true });
+    p.send({
+      type: "set_design_system",
+      system: { ...DEFAULT_DESIGN_SYSTEM, style: "nova", accent: "blue" },
+      apply: true,
+    });
     const { workspace } = await p.next("workspace");
-    expect(calls[0]).toMatchObject({ name: "apply_design_system", input: { collection: "Theme", modes: ["Light", "Dark"] } });
+    expect(calls[0]).toMatchObject({
+      name: "apply_design_system",
+      input: { collection: "Theme", modes: ["Light", "Dark"] },
+    });
     expect(calls[0]!.input.colors.find((c: any) => c.name === "primary").values[0]).toBe("#1447E6");
     if (chrome) {
       // Icon components first, then the component sheet (buttons with icon slots), then the style guide.
@@ -460,17 +605,52 @@ describe("design system setup", () => {
       const renders = calls.filter((c) => c.name === "render");
       const [icons, components] = renders;
       const guide = renders.at(-1);
-      expect(icons!.input.nodes.filter((n: any) => n.component).map((n: any) => n.component)).toContain("Icon / lucide:arrow-right");
+      expect(icons!.input.nodes.filter((n: any) => n.component).map((n: any) => n.component)).toContain(
+        "Icon / lucide:arrow-right",
+      );
       const slot = components!.input.nodes.find((n: any) => n.type === "instance" && n.swap === "Leading");
-      expect(slot).toMatchObject({ toggle: "Leading icon", visible: false, componentId: expect.stringMatching(/^c0:Icon \/ lucide:/) });
+      expect(slot).toMatchObject({
+        toggle: "Leading icon",
+        visible: false,
+        componentId: expect.stringMatching(/^c0:Icon \/ lucide:/),
+      });
       expect(components!.input.nodes.some((n: any) => n.variant?.includes("Size=Icon"))).toBe(true);
-      expect(calls.find((c) => c.name === "wire_states")!.input.setIds).toEqual(expect.arrayContaining(["c1:Button", "c1:Tab", "c1:Chip"]));
+      expect(calls.find((c) => c.name === "wire_states")!.input.setIds).toEqual(
+        expect.arrayContaining(["c1:Button", "c1:Tab", "c1:Chip"]),
+      );
       expect(components).toMatchObject({ name: "render", input: { page: "Design System", mode: "Light" } });
       const marked = components!.input.nodes.filter((n: any) => n.component);
-      expect(new Set(marked.map((n: any) => n.component))).toEqual(new Set(["Button", "Badge", "Input", "Checkbox", "Switch", "Avatar", "Kbd", "Separator", "Alert", "Radio", "Chip", "Tab", "Nav item", "Menu item", "Pagination item", "Tooltip", "Progress", "Skeleton", "Toast", "Dialog"]));
+      expect(new Set(marked.map((n: any) => n.component))).toEqual(
+        new Set([
+          "Button",
+          "Badge",
+          "Input",
+          "Checkbox",
+          "Switch",
+          "Avatar",
+          "Kbd",
+          "Separator",
+          "Alert",
+          "Radio",
+          "Chip",
+          "Tab",
+          "Nav item",
+          "Menu item",
+          "Pagination item",
+          "Tooltip",
+          "Progress",
+          "Skeleton",
+          "Toast",
+          "Dialog",
+        ]),
+      );
       expect(guide).toMatchObject({ name: "render", input: { page: "Design System" } });
       expect(guide!.input.nodes.some((n: any) => n.type === "instance" && n.componentId === "c1:Button")).toBe(true);
-      expect(workspace.designSystem).toMatchObject({ styleGuideId: "9:1", componentsId: "9:1", components: expect.arrayContaining([expect.objectContaining({ name: "Button" })]) });
+      expect(workspace.designSystem).toMatchObject({
+        styleGuideId: "9:1",
+        componentsId: "9:1",
+        components: expect.arrayContaining([expect.objectContaining({ name: "Button" })]),
+      });
       expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 20 components, and a style guide/);
 
       // Applying again swaps existing instances over to the new components.
@@ -478,17 +658,35 @@ describe("design system setup", () => {
       p.send({ type: "set_design_system", system: { ...DEFAULT_DESIGN_SYSTEM, style: "maia" }, apply: true });
       await p.next("workspace");
       const swap = calls.find((c) => c.name === "swap_components");
-      expect(swap!.input).toMatchObject({ from: expect.arrayContaining(["c1:Button"]), to: expect.arrayContaining([expect.stringMatching(/^c\d+:Button$/)]), removeIds: ["9:1"] });
+      expect(swap!.input).toMatchObject({
+        from: expect.arrayContaining(["c1:Button"]),
+        to: expect.arrayContaining([expect.stringMatching(/^c\d+:Button$/)]),
+        removeIds: ["9:1"],
+      });
       expect(swap!.input.to).not.toContain("c1:Button");
       await p.next("notice");
     } else {
       expect((await p.next("error")).message).toMatch(/skipped/);
     }
-    expect(workspace.designSystem).toMatchObject({ system: { style: "nova", accent: "blue" }, appliedAt: expect.any(String) });
+    expect(workspace.designSystem).toMatchObject({
+      system: { style: "nova", accent: "blue" },
+      appliedAt: expect.any(String),
+    });
 
     // DSL from the model is kept on the Tailwind spacing scale.
     calls.length = 0;
-    api.script({ blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "a", type: "frame", gap: 18, padding: [13, 22, 0, 7] }] } }] }, { blocks: [{ type: "text", text: "ok" }] });
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "render",
+            input: { nodes: [{ id: "a", type: "frame", gap: 18, padding: [13, 22, 0, 7] }] },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "ok" }] },
+    );
     p.prompt("a box");
     await p.next("turn_end");
     expect(calls.at(-1)!.input.nodes[0]).toMatchObject({ gap: 16, padding: [12, 20, 0, 6] }); // ties go to the smaller step
@@ -524,7 +722,15 @@ describe("design system setup", () => {
     await p.pair("proj-ds-model");
     const start = api.requests.length;
     api.script(
-      { blocks: [{ type: "tool_use", name: "set_design_system", input: { brandColor: "#1F4D3A", font: "Inter", radius: 0.75 } }] },
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "set_design_system",
+            input: { brandColor: "#1F4D3A", font: "Inter", radius: 0.75 },
+          },
+        ],
+      },
       { blocks: [{ type: "text", text: "set up" }] },
     );
     p.prompt("a landing page for a yoga studio");
@@ -536,96 +742,125 @@ describe("design system setup", () => {
     expect(calls[0]).toMatchObject({ name: "use_page", input: {} });
     expect(calls.at(-1)).toMatchObject({ name: "use_page", input: { name: "Page 1" } });
     const result = api.requests[start + 1]!.messages.at(-1).content[0];
-    expect(result).toMatchObject({ type: "tool_result", content: expect.stringContaining("# Design system (set up by the user") });
+    expect(result).toMatchObject({
+      type: "tool_result",
+      content: expect.stringContaining("# Design system (set up by the user"),
+    });
     expect(result.is_error).toBeFalsy();
     p.close();
   });
 
-  it.skipIf(!chrome)("makes data-shared blocks one component reused across pages, and swaps icons into Button instances", async () => {
-    const calls: { name: string; input: any }[] = [];
-    let made = 0;
-    const p = new FakePlugin("null", (name, input) => {
-      calls.push({ name, input });
-      if (name === "apply_design_system") return { variables: 93, textStyles: 52, warnings: [] };
-      if (name === "nodes_exist") return { existing: input.ids };
-      if (name === "wire_states" || name === "swap_components") return {};
-      if (name === "use_page") return { previous: "Page 1" };
-      if (name === "componentize") return { componentId: input.componentId ?? `main:${input.name}`, instances: input.ids.length, warnings: [] };
-      const names = [...new Set(input.nodes.filter((n: any) => n.component).map((n: any) => n.component))] as string[];
-      const sets = names.map((n) => ({
-        name: n,
-        id: `c${made}:${n}`,
-        properties:
-          n === "Button"
-            ? { Variant: { type: "VARIANT", options: ["Default", "Outline", "Ghost"] }, Size: { type: "VARIANT", options: ["Sm", "Default", "Lg", "Icon"] }, State: { type: "VARIANT", options: ["Default"] }, "Label#9:1": { type: "TEXT" }, "Trailing#9:2": { type: "INSTANCE_SWAP" }, "Trailing icon#9:3": { type: "BOOLEAN" } }
-            : {},
-      }));
-      made++;
-      return { ...rendered(input), components: sets };
-    });
-    await p.pair("proj-shared");
-    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
-    await p.next("workspace");
-    calls.length = 0;
-
-    const page = (title: string) =>
-      `<div class="flex flex-col"><header data-shared="Header" class="flex items-center justify-between px-6 py-4 bg-background border-b border-border"><span class="font-semibold">Quill</span><a class="text-sm">Pricing</a></header><main class="p-6 flex flex-col gap-4"><h1 class="text-2xl">${title}</h1><button class="ds-btn ds-btn-outline">Next<iconify-icon icon="lucide:mail-plus"></iconify-icon></button></main></div>`;
-    api.script(
-      { blocks: [{ type: "tool_use", name: "render_html", input: { html: page("Page A"), width: 800 } }] },
-      { blocks: [{ type: "tool_use", name: "render_html", input: { html: page("Page B"), width: 800 } }] },
-      { blocks: [{ type: "text", text: "done" }] },
-    );
-    p.prompt("two pages");
-    await p.next("turn_end");
-    // Page A: the header becomes a component kept on the Design System page; page B reuses it.
-    const componentize = calls.filter((c) => c.name === "componentize");
-    expect(componentize[0]!.input).toMatchObject({ name: "Header", page: "Design System" });
-    expect(componentize[1]!.input).toMatchObject({ name: "Header", componentId: "main:Header" });
-    // The icon became a component first (once), then the Button's trailing slot swaps it in.
-    const iconRenders = calls.filter((c) => c.name === "render" && c.input.nodes.some((n: any) => n.component === "Icon / lucide:mail-plus"));
-    expect(iconRenders).toHaveLength(1);
-    const designs = calls.filter((c) => c.name === "render" && !c.input.page);
-    const button = designs[0]!.input.nodes.find((n: any) => n.type === "instance" && n.properties?.["Label#9:1"] === "Next");
-    expect(button.properties).toMatchObject({ Variant: "Outline", "Trailing icon#9:3": true, "Trailing#9:2": expect.stringMatching(/Icon \/ lucide:mail-plus/) });
-    const results = api.requests.slice(-2).map((r) => r.messages.at(-1).content[0].content as string);
-    expect(results[0]).toContain('"sharedComponents"');
-    expect(results[1]).toContain('"reused":true');
-    p.close();
-  });
-
-  it.skipIf(!chrome)("applies the default design system before the first new design when the model did not pick one", async () => {
-    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
-    try {
+  it.skipIf(!chrome)(
+    "makes data-shared blocks one component reused across pages, and swaps icons into Button instances",
+    async () => {
       const calls: { name: string; input: any }[] = [];
-      const p = dsPlugin(calls);
-      await p.pair("proj-ds-auto");
-      const start = api.requests.length;
-      const html = `<div class="bg-background p-6 flex flex-col gap-4"><h1 class="text-2xl font-semibold text-foreground">Hi</h1><button class="bg-primary text-primary-foreground px-4 py-2 rounded-md">Go</button></div>`;
+      let made = 0;
+      const p = new FakePlugin("null", (name, input) => {
+        calls.push({ name, input });
+        if (name === "apply_design_system") return { variables: 93, textStyles: 52, warnings: [] };
+        if (name === "nodes_exist") return { existing: input.ids };
+        if (name === "wire_states" || name === "swap_components") return {};
+        if (name === "use_page") return { previous: "Page 1" };
+        if (name === "componentize")
+          return { componentId: input.componentId ?? `main:${input.name}`, instances: input.ids.length, warnings: [] };
+        const names = [
+          ...new Set(input.nodes.filter((n: any) => n.component).map((n: any) => n.component)),
+        ] as string[];
+        const sets = names.map((n) => ({
+          name: n,
+          id: `c${made}:${n}`,
+          properties:
+            n === "Button"
+              ? {
+                  Variant: { type: "VARIANT", options: ["Default", "Outline", "Ghost"] },
+                  Size: { type: "VARIANT", options: ["Sm", "Default", "Lg", "Icon"] },
+                  State: { type: "VARIANT", options: ["Default"] },
+                  "Label#9:1": { type: "TEXT" },
+                  "Trailing#9:2": { type: "INSTANCE_SWAP" },
+                  "Trailing icon#9:3": { type: "BOOLEAN" },
+                }
+              : {},
+        }));
+        made++;
+        return { ...rendered(input), components: sets };
+      });
+      await p.pair("proj-shared");
+      p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+      await p.next("workspace");
+      calls.length = 0;
+
+      const page = (title: string) =>
+        `<div class="flex flex-col"><header data-shared="Header" class="flex items-center justify-between px-6 py-4 bg-background border-b border-border"><span class="font-semibold">Quill</span><a class="text-sm">Pricing</a></header><main class="p-6 flex flex-col gap-4"><h1 class="text-2xl">${title}</h1><button class="ds-btn ds-btn-outline">Next<iconify-icon icon="lucide:mail-plus"></iconify-icon></button></main></div>`;
       api.script(
-        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
-        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html: page("Page A"), width: 800 } }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html: page("Page B"), width: 800 } }] },
         { blocks: [{ type: "text", text: "done" }] },
       );
-      p.prompt("a hello card");
-      expect((await p.next("notice")).text).toMatch(/no design system yet/);
+      p.prompt("two pages");
       await p.next("turn_end");
-      // apply_design_system comes before the design's own render, which is then bound to the tokens.
-      const applyAt = calls.findIndex((c) => c.name === "apply_design_system");
-      const designs = calls.filter((c) => c.name === "render" && c.input.page !== "Design System");
-      expect(applyAt).toBeGreaterThanOrEqual(0);
-      expect(calls.indexOf(designs[0]!)).toBeGreaterThan(applyAt);
-      expect(designs[0]!.input.nodes[0]).toMatchObject({ fill: "$background" });
-      expect(designs[0]!.input.mode).toBe("Light");
-      // Once only: the second design finds the system in place.
-      expect(calls.filter((c) => c.name === "apply_design_system")).toHaveLength(1);
-      const first = api.requests[start + 1]!.messages.at(-1).content[0];
-      expect(first.content).toContain("the default one was applied");
-      expect(api.requests[start + 2]!.messages.at(-1).content[0].content).not.toContain("the default one was applied");
+      // Page A: the header becomes a component kept on the Design System page; page B reuses it.
+      const componentize = calls.filter((c) => c.name === "componentize");
+      expect(componentize[0]!.input).toMatchObject({ name: "Header", page: "Design System" });
+      expect(componentize[1]!.input).toMatchObject({ name: "Header", componentId: "main:Header" });
+      // The icon became a component first (once), then the Button's trailing slot swaps it in.
+      const iconRenders = calls.filter(
+        (c) => c.name === "render" && c.input.nodes.some((n: any) => n.component === "Icon / lucide:mail-plus"),
+      );
+      expect(iconRenders).toHaveLength(1);
+      const designs = calls.filter((c) => c.name === "render" && !c.input.page);
+      const button = designs[0]!.input.nodes.find(
+        (n: any) => n.type === "instance" && n.properties?.["Label#9:1"] === "Next",
+      );
+      expect(button.properties).toMatchObject({
+        Variant: "Outline",
+        "Trailing icon#9:3": true,
+        "Trailing#9:2": expect.stringMatching(/Icon \/ lucide:mail-plus/),
+      });
+      const results = api.requests.slice(-2).map((r) => r.messages.at(-1).content[0].content as string);
+      expect(results[0]).toContain('"sharedComponents"');
+      expect(results[1]).toContain('"reused":true');
       p.close();
-    } finally {
-      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
-    }
-  });
+    },
+  );
+
+  it.skipIf(!chrome)(
+    "applies the default design system before the first new design when the model did not pick one",
+    async () => {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+      try {
+        const calls: { name: string; input: any }[] = [];
+        const p = dsPlugin(calls);
+        await p.pair("proj-ds-auto");
+        const start = api.requests.length;
+        const html = `<div class="bg-background p-6 flex flex-col gap-4"><h1 class="text-2xl font-semibold text-foreground">Hi</h1><button class="bg-primary text-primary-foreground px-4 py-2 rounded-md">Go</button></div>`;
+        api.script(
+          { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+          { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+          { blocks: [{ type: "text", text: "done" }] },
+        );
+        p.prompt("a hello card");
+        expect((await p.next("notice")).text).toMatch(/no design system yet/);
+        await p.next("turn_end");
+        // apply_design_system comes before the design's own render, which is then bound to the tokens.
+        const applyAt = calls.findIndex((c) => c.name === "apply_design_system");
+        const designs = calls.filter((c) => c.name === "render" && c.input.page !== "Design System");
+        expect(applyAt).toBeGreaterThanOrEqual(0);
+        expect(calls.indexOf(designs[0]!)).toBeGreaterThan(applyAt);
+        expect(designs[0]!.input.nodes[0]).toMatchObject({ fill: "$background" });
+        expect(designs[0]!.input.mode).toBe("Light");
+        // Once only: the second design finds the system in place.
+        expect(calls.filter((c) => c.name === "apply_design_system")).toHaveLength(1);
+        const first = api.requests[start + 1]!.messages.at(-1).content[0];
+        expect(first.content).toContain("the default one was applied");
+        expect(api.requests[start + 2]!.messages.at(-1).content[0].content).not.toContain(
+          "the default one was applied",
+        );
+        p.close();
+      } finally {
+        process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+      }
+    },
+  );
 });
 
 describe("flows: plan an app, build every page, link the prototype", () => {
@@ -644,7 +879,10 @@ describe("flows: plan an app, build every page, link the prototype", () => {
         {
           type: "tool_use",
           name: "render_html",
-          input: { flowPage: id, html: `<div class="flex flex-col gap-4 p-6"><h1 class="text-2xl font-bold">${title}</h1>${link ? `<button class="px-4 py-2" data-link="${link}">Next</button>` : ""}</div>` },
+          input: {
+            flowPage: id,
+            html: `<div class="flex flex-col gap-4 p-6"><h1 class="text-2xl font-bold">${title}</h1>${link ? `<button class="px-4 py-2" data-link="${link}">Next</button>` : ""}</div>`,
+          },
         },
       ],
     });
@@ -659,8 +897,20 @@ describe("flows: plan an app, build every page, link the prototype", () => {
               platform: "mobile",
               summary: "A new user signs up and lands on their notes.",
               pages: [
-                { id: "welcome", name: "Welcome", purpose: "First impression", content: ["Logo", "Get started"], links: ["sign-up"] },
-                { id: "sign-up", name: "Sign up", purpose: "Create an account", content: ["Email", "Password"], links: ["home"] },
+                {
+                  id: "welcome",
+                  name: "Welcome",
+                  purpose: "First impression",
+                  content: ["Logo", "Get started"],
+                  links: ["sign-up"],
+                },
+                {
+                  id: "sign-up",
+                  name: "Sign up",
+                  purpose: "Create an account",
+                  content: ["Email", "Password"],
+                  links: ["home"],
+                },
                 { id: "home", name: "Home", purpose: "Notes list", content: ["Search", "Notes"], links: [] },
               ],
             },
@@ -692,8 +942,15 @@ describe("flows: plan an app, build every page, link the prototype", () => {
 
     const [diagram, ...renders] = calls.filter((c) => c.name === "render");
     expect(diagram!.input.nodes[0].name).toBe("Quill · user flow");
-    expect(diagram!.input.nodes.filter((n: any) => n.type === "text").map((n: any) => n.text)).toEqual(expect.arrayContaining(["Welcome", "Sign up", "Home"]));
-    expect([diagram, ...renders].map((r) => r!.input.section)).toEqual(["Quill · flow", "Quill · flow", "Quill · flow", "Quill · flow"]);
+    expect(diagram!.input.nodes.filter((n: any) => n.type === "text").map((n: any) => n.text)).toEqual(
+      expect.arrayContaining(["Welcome", "Sign up", "Home"]),
+    );
+    expect([diagram, ...renders].map((r) => r!.input.section)).toEqual([
+      "Quill · flow",
+      "Quill · flow",
+      "Quill · flow",
+      "Quill · flow",
+    ]);
     expect(renders[0]!.input.nodes[0]).toMatchObject({ name: "Welcome", width: 390, height: 844 });
     expect(renders[0]!.input.nodes.some((n: any) => n.link === "sign-up")).toBe(true);
     expect(calls.find((c) => c.name === "link_flow")!.input).toEqual({
@@ -718,43 +975,72 @@ describe("flows: plan an app, build every page, link the prototype", () => {
 });
 
 describe("jobs: responsive versions of existing frames", () => {
-  it.skipIf(!chrome)("/responsive builds a version per viewport beside its source, starting from the source's HTML", async () => {
-    const calls: { name: string; input: any }[] = [];
-    let n = 0;
-    const p = new FakePlugin("null", (name, input) => {
-      calls.push({ name, input });
-      if (name === "node_info") return { nodes: [{ id: "5:1", name: "Home", type: "FRAME", width: 1440, height: 900, top: "5:1" }] };
-      if (name === "get_selection") return { nodes: [{ id: "5:1", parent: null, name: "Home", type: "frame", width: 1440, layout: "vertical" }, { id: "5:2", parent: "5:1", name: "Title", type: "text", text: "Hello" }], truncated: false };
-      if (name === "render") return { ...rendered(input), rootId: `8:${++n}` };
-      return { ok: true };
-    });
-    await p.pair("proj-responsive");
-    const page = (id: string) => ({ blocks: [{ type: "tool_use", name: "render_html", input: { flowPage: id, html: `<div class="p-4"><h1 class="text-2xl">Hello</h1></div>` } }] });
-    api.script(page("home-mobile"), { blocks: [{ type: "text", text: "Mobile done." }] }, page("home-tablet"), { blocks: [{ type: "text", text: "Tablet done." }] });
-    p.send({ type: "prompt", sessionId: null, text: "/responsive mobile tablet", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "5:1", name: "Home", type: "FRAME" }] } });
+  it.skipIf(!chrome)(
+    "/responsive builds a version per viewport beside its source, starting from the source's HTML",
+    async () => {
+      const calls: { name: string; input: any }[] = [];
+      let n = 0;
+      const p = new FakePlugin("null", (name, input) => {
+        calls.push({ name, input });
+        if (name === "node_info")
+          return { nodes: [{ id: "5:1", name: "Home", type: "FRAME", width: 1440, height: 900, top: "5:1" }] };
+        if (name === "get_selection")
+          return {
+            nodes: [
+              { id: "5:1", parent: null, name: "Home", type: "frame", width: 1440, layout: "vertical" },
+              { id: "5:2", parent: "5:1", name: "Title", type: "text", text: "Hello" },
+            ],
+            truncated: false,
+          };
+        if (name === "render") return { ...rendered(input), rootId: `8:${++n}` };
+        return { ok: true };
+      });
+      await p.pair("proj-responsive");
+      const page = (id: string) => ({
+        blocks: [
+          {
+            type: "tool_use",
+            name: "render_html",
+            input: { flowPage: id, html: `<div class="p-4"><h1 class="text-2xl">Hello</h1></div>` },
+          },
+        ],
+      });
+      api.script(page("home-mobile"), { blocks: [{ type: "text", text: "Mobile done." }] }, page("home-tablet"), {
+        blocks: [{ type: "text", text: "Tablet done." }],
+      });
+      p.send({
+        type: "prompt",
+        sessionId: null,
+        text: "/responsive mobile tablet",
+        model: null,
+        context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "5:1", name: "Home", type: "FRAME" }] },
+      });
 
-    let flow;
-    do flow = (await p.next("flow")).flow;
-    while (flow?.status !== "done");
-    expect(flow.kind).toBe("responsive");
-    expect(flow.pages.map((x: any) => [x.name, x.width, x.status])).toEqual([
-      ["Home · Mobile", 390, "done"],
-      ["Home · Tablet", 768, "done"],
-    ]);
-    const renders = calls.filter((c) => c.name === "render");
-    expect(renders.map((r) => [r.input.beside, r.input.nodes[0].width, r.input.nodes[0].name])).toEqual([
-      [{ id: "5:1", side: "right" }, 390, "Home · Mobile"],
-      [{ id: "5:1", side: "right" }, 768, "Home · Tablet"],
-    ]);
-    expect(calls.some((c) => c.name === "get_selection" && c.input.ids?.[0] === "5:1")).toBe(true);
-    const prompts = api.requests.map((r: any) => JSON.stringify(r.messages.at(-1))).filter((t: string) => t.includes("Responsive version"));
-    expect(prompts.length).toBe(2);
-    expect(prompts[0]).toContain("adapt");
-    expect(prompts[0]).toContain("<source>");
-    expect(calls.some((c) => c.name === "link_flow")).toBe(false);
-    expect((await p.next("notice")).text).toMatch(/Built 2 responsive version/);
-    p.close();
-  });
+      let flow;
+      do flow = (await p.next("flow")).flow;
+      while (flow?.status !== "done");
+      expect(flow.kind).toBe("responsive");
+      expect(flow.pages.map((x: any) => [x.name, x.width, x.status])).toEqual([
+        ["Home · Mobile", 390, "done"],
+        ["Home · Tablet", 768, "done"],
+      ]);
+      const renders = calls.filter((c) => c.name === "render");
+      expect(renders.map((r) => [r.input.beside, r.input.nodes[0].width, r.input.nodes[0].name])).toEqual([
+        [{ id: "5:1", side: "right" }, 390, "Home · Mobile"],
+        [{ id: "5:1", side: "right" }, 768, "Home · Tablet"],
+      ]);
+      expect(calls.some((c) => c.name === "get_selection" && c.input.ids?.[0] === "5:1")).toBe(true);
+      const prompts = api.requests
+        .map((r: any) => JSON.stringify(r.messages.at(-1)))
+        .filter((t: string) => t.includes("Responsive version"));
+      expect(prompts.length).toBe(2);
+      expect(prompts[0]).toContain("adapt");
+      expect(prompts[0]).toContain("<source>");
+      expect(calls.some((c) => c.name === "link_flow")).toBe(false);
+      expect((await p.next("notice")).text).toMatch(/Built 2 responsive version/);
+      p.close();
+    },
+  );
 });
 
 describe("references: images attached to a prompt", () => {
@@ -762,8 +1048,18 @@ describe("references: images attached to a prompt", () => {
     const p = new FakePlugin("null", () => ({ ok: true }));
     await p.pair("proj-attach");
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-    api.script({ blocks: [{ type: "tool_use", name: "view_attachment", input: { index: 1 } }] }, { blocks: [{ type: "text", text: "I see a dashboard." }] });
-    p.send({ type: "prompt", sessionId: null, text: "Make something like this", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [] }, attachments: [{ mediaType: "image/png", data: png, width: 1, height: 1 }] });
+    api.script(
+      { blocks: [{ type: "tool_use", name: "view_attachment", input: { index: 1 } }] },
+      { blocks: [{ type: "text", text: "I see a dashboard." }] },
+    );
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "Make something like this",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [] },
+      attachments: [{ mediaType: "image/png", data: png, width: 1, height: 1 }],
+    });
     await p.next("turn_end");
     const first = JSON.stringify(api.requests.at(-2)!.messages.at(-1));
     expect(first).toContain("The user attached 1 image(s)");
@@ -777,7 +1073,10 @@ describe("references: text files and folders attached to a prompt", () => {
   it("lists the files for the model and hands them over with read_attachment, secrets left out", async () => {
     const p = new FakePlugin("null", () => ({ ok: true }));
     await p.pair("proj-files");
-    api.script({ blocks: [{ type: "tool_use", name: "read_attachment", input: { path: "brand/brief.md" } }] }, { blocks: [{ type: "text", text: "Read it." }] });
+    api.script(
+      { blocks: [{ type: "tool_use", name: "read_attachment", input: { path: "brand/brief.md" } }] },
+      { blocks: [{ type: "text", text: "Read it." }] },
+    );
     p.send({
       type: "prompt",
       sessionId: null,
@@ -807,11 +1106,23 @@ describe("learning from the designer's edits", () => {
       const p = new FakePlugin("null", (name, input) => {
         if (name === "render") return { ...rendered(input), rootId: "6:1" };
         if (name === "get_selection")
-          return { nodes: [{ id: "6:1", parent: null, name: "Card", type: "frame", padding }, { id: "6:2", parent: "6:1", name: "Title", type: "text", text: "Hello" }] };
+          return {
+            nodes: [
+              { id: "6:1", parent: null, name: "Card", type: "frame", padding },
+              { id: "6:2", parent: "6:1", name: "Title", type: "text", text: "Hello" },
+            ],
+          };
         return { ok: true };
       });
       await p.pair("proj-edits");
-      api.script({ blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Card" }] } }] }, { blocks: [{ type: "text", text: "Drew a card." }] });
+      api.script(
+        {
+          blocks: [
+            { type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Card" }] } },
+          ],
+        },
+        { blocks: [{ type: "text", text: "Drew a card." }] },
+      );
       p.prompt("Design a card");
       const { session } = await p.next("session");
       await p.next("turn_end");
@@ -858,18 +1169,35 @@ describe("/responsive sync of copy edits", () => {
       });
       await p.pair("proj-sync");
       api.script(
-        { blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "a", type: "frame", name: "Desktop" }] } }, { type: "tool_use", name: "render", input: { nodes: [{ id: "b", type: "frame", name: "Mobile" }] } }] },
+        {
+          blocks: [
+            { type: "tool_use", name: "render", input: { nodes: [{ id: "a", type: "frame", name: "Desktop" }] } },
+            { type: "tool_use", name: "render", input: { nodes: [{ id: "b", type: "frame", name: "Mobile" }] } },
+          ],
+        },
         { blocks: [{ type: "text", text: "Drew both." }] },
       );
       p.prompt("A landing page");
       const { session } = await p.next("session");
       await p.next("turn_end");
-      await saveGroup("proj-sync", { name: "Landing", widths: [1440, 390], frames: { "1440": "7:1", "390": "7:2" }, html: '<h1 class="text-4xl lg:text-7xl">Slow down.</h1>' });
+      await saveGroup("proj-sync", {
+        name: "Landing",
+        widths: [1440, 390],
+        frames: { "1440": "7:1", "390": "7:2" },
+        html: '<h1 class="text-4xl lg:text-7xl">Slow down.</h1>',
+      });
 
       // The designer retypes the mobile title, then syncs.
       titles["7:21"] = "Breathe in.";
       const calls = api.requests.length;
-      const sync = (sessionId: string | null = session.id) => p.send({ type: "prompt", sessionId, text: "/responsive sync", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "7:2", name: "Mobile", type: "FRAME" }] } });
+      const sync = (sessionId: string | null = session.id) =>
+        p.send({
+          type: "prompt",
+          sessionId,
+          text: "/responsive sync",
+          model: null,
+          context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "7:2", name: "Mobile", type: "FRAME" }] },
+        });
       sync(null); // a reopened plugin starts a new session: the snapshot is found in the one that drew it
       expect((await p.next("turn_end")).stopReason).toBe("command");
       expect(api.requests.length).toBe(calls); // no model turn
@@ -897,8 +1225,35 @@ describe("simulated usability test", () => {
     const calls: { name: string; input: any }[] = [];
     const p = new FakePlugin("null", (name, input) => {
       calls.push({ name, input });
-      if (name === "node_info") return { nodes: input.ids.map((id: string, i: number) => ({ id, name: i ? "Home" : "Welcome", type: "FRAME", width: 390, height: 844 })) };
-      if (name === "prototype_map") return { frames: [{ id: "3:1", name: "Welcome", links: [{ nodeId: "3:5", layer: "CTA", text: "Get started", trigger: "ON_CLICK", action: "NAVIGATE", to: { id: "3:2", name: "Home" } }] }] };
+      if (name === "node_info")
+        return {
+          nodes: input.ids.map((id: string, i: number) => ({
+            id,
+            name: i ? "Home" : "Welcome",
+            type: "FRAME",
+            width: 390,
+            height: 844,
+          })),
+        };
+      if (name === "prototype_map")
+        return {
+          frames: [
+            {
+              id: "3:1",
+              name: "Welcome",
+              links: [
+                {
+                  nodeId: "3:5",
+                  layer: "CTA",
+                  text: "Get started",
+                  trigger: "ON_CLICK",
+                  action: "NAVIGATE",
+                  to: { id: "3:2", name: "Home" },
+                },
+              ],
+            },
+          ],
+        };
       return { ok: true };
     });
     await p.pair("proj-usability");
@@ -909,14 +1264,32 @@ describe("simulated usability test", () => {
           {
             type: "tool_use",
             name: "submit_usability",
-            input: { completed: true, steps: [{ screen: "Welcome", action: "Tap Get started", thought: "Clear" }], issues: [{ severity: "P2", nodeId: "3:5", problem, fix: "Bigger" }], summary: "Fine." },
+            input: {
+              completed: true,
+              steps: [{ screen: "Welcome", action: "Tap Get started", thought: "Clear" }],
+              issues: [{ severity: "P2", nodeId: "3:5", problem, fix: "Bigger" }],
+              summary: "Fine.",
+            },
           },
         ],
       },
       { blocks: [{ type: "text", text: "Done." }] },
     ];
     api.script(...persona("Button small"), ...persona("No shortcut"), ...persona("Low contrast label"));
-    p.send({ type: "prompt", sessionId: null, text: "/usability-test Sign up and reach the home screen", model: null, context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "3:1", name: "Welcome", type: "FRAME" }, { id: "3:2", name: "Home", type: "FRAME" }] } });
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "/usability-test Sign up and reach the home screen",
+      model: null,
+      context: {
+        fileName: "Demo",
+        pageName: "Page 1",
+        selection: [
+          { id: "3:1", name: "Welcome", type: "FRAME" },
+          { id: "3:2", name: "Home", type: "FRAME" },
+        ],
+      },
+    });
 
     let notice;
     do notice = (await p.next("notice")).text;
@@ -925,10 +1298,19 @@ describe("simulated usability test", () => {
     expect(notice).toContain("Casey, on a phone"); // mobile frames get the on-the-go persona
     expect(notice).toContain("3 problem(s) annotated");
     const testerReqs = api.requests.filter((r: any) => r.tools.some((t: any) => t.name === "submit_usability"));
-    expect(testerReqs[0].tools.map((t: any) => t.name)).toEqual(["screenshot", "get_texts", "prototype_map", "submit_usability"]);
+    expect(testerReqs[0].tools.map((t: any) => t.name)).toEqual([
+      "screenshot",
+      "get_texts",
+      "prototype_map",
+      "submit_usability",
+    ]);
     expect(testerReqs.filter((r: any) => r.messages.length === 1).length).toBe(3); // three fresh conversations
     const notes = calls.find((c) => c.name === "annotate")!.input;
-    expect(notes.notes.map((n: any) => [n.nodeId, n.category])).toEqual([["3:5", "Usability"], ["3:5", "Usability"], ["3:5", "Usability"]]);
+    expect(notes.notes.map((n: any) => [n.nodeId, n.category])).toEqual([
+      ["3:5", "Usability"],
+      ["3:5", "Usability"],
+      ["3:5", "Usability"],
+    ]);
     expect(notes.replace).toBe(false);
     p.close();
   });
@@ -940,17 +1322,39 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     const p = new FakePlugin("null", (name, input) => {
       calls.push({ name, input });
       if (name === "render") return { ...rendered(input), rootId: "7:1" };
-      if (name === "node_info") return { nodes: [{ id: "7:1", name: "Pricing", type: "FRAME", width: 1440, height: 900, top: "7:1" }] };
-      if (name === "check_design") return { root: { id: "7:1" }, sections: [], findings: [{ rule: "row-imbalance", severity: "P2", nodeId: "7:5" }], counts: {}, checkedNodes: 40, note: "" };
+      if (name === "node_info")
+        return { nodes: [{ id: "7:1", name: "Pricing", type: "FRAME", width: 1440, height: 900, top: "7:1" }] };
+      if (name === "check_design")
+        return {
+          root: { id: "7:1" },
+          sections: [],
+          findings: [{ rule: "row-imbalance", severity: "P2", nodeId: "7:5" }],
+          counts: {},
+          checkedNodes: 40,
+          note: "",
+        };
       return { ok: true };
     });
     await p.pair("proj-review");
     p.send({ type: "set_auto_review", enabled: true });
     expect((await p.next("workspace")).workspace.autoReview).toBe(true);
 
-    const scores = { hierarchy: 3, layout: 2, spacing: 3, typography: 3, color: 3, imagery: null, consistency: 3, content: 3 };
+    const scores = {
+      hierarchy: 3,
+      layout: 2,
+      spacing: 3,
+      typography: 3,
+      color: 3,
+      imagery: null,
+      consistency: 3,
+      content: 3,
+    };
     api.script(
-      { blocks: [{ type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Pricing" }] } }] },
+      {
+        blocks: [
+          { type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Pricing" }] } },
+        ],
+      },
       { blocks: [{ type: "text", text: "Drew the pricing page." }] },
       // Reviewer, round 1.
       { blocks: [{ type: "tool_use", name: "check_design", input: { nodeId: "7:1" } }] },
@@ -962,7 +1366,15 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
             input: {
               scores,
               specificity: "Specific enough.",
-              issues: [{ severity: "P2", criterion: "layout", nodeId: "7:5", problem: "Plan cards are 412 / 356px tall", fix: "Make the cards fill the row height" }],
+              issues: [
+                {
+                  severity: "P2",
+                  criterion: "layout",
+                  nodeId: "7:5",
+                  problem: "Plan cards are 412 / 356px tall",
+                  fix: "Make the cards fill the row height",
+                },
+              ],
               keep: "The headline",
               summary: "Solid, one layout issue.",
               disposition: "ship",
@@ -980,7 +1392,15 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
           {
             type: "tool_use",
             name: "submit_review",
-            input: { scores: { ...scores, layout: 4 }, specificity: "Specific.", issues: [], verdicts: [{ issue: 1, status: "resolved" }], keep: "The headline", summary: "Fixed.", disposition: "ship" },
+            input: {
+              scores: { ...scores, layout: 4 },
+              specificity: "Specific.",
+              issues: [],
+              verdicts: [{ issue: 1, status: "resolved" }],
+              keep: "The headline",
+              summary: "Fixed.",
+              disposition: "ship",
+            },
           },
         ],
       },
@@ -1004,7 +1424,14 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     const reviewerReqs = api.requests.filter((r: any) => r.tools.some((t: any) => t.name === "submit_review"));
     expect(reviewerReqs.length).toBe(5); // round 1: check, submit, final text; round 2: submit, final text
     const reviewerTools = reviewerReqs[0].tools.map((t: any) => t.name);
-    expect(reviewerTools).toEqual(["screenshot", "get_design_context", "check_design", "submit_review", "load_skill", "read_skill_file"]);
+    expect(reviewerTools).toEqual([
+      "screenshot",
+      "get_design_context",
+      "check_design",
+      "submit_review",
+      "load_skill",
+      "read_skill_file",
+    ]);
     const firstUser = reviewerReqs[0].messages[0].content;
     expect(reviewerReqs[0].messages.length).toBe(1);
     expect(JSON.stringify(firstUser)).toContain("design reviewer");
@@ -1024,12 +1451,18 @@ describe("skills from the chat", () => {
   it("/<skill> puts the skill in the prompt; switching it off hides it from the agent", async () => {
     const dir = join(process.env.NINEDESIGN_HOME!, "skills", "demo-taste");
     mkdirSync(join(dir, "references"), { recursive: true });
-    writeFileSync(join(dir, "SKILL.md"), "---\nname: demo-taste\ndescription: >-\n  Gives pages taste.\n---\n# Demo taste\nUse one section per screen.");
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      "---\nname: demo-taste\ndescription: >-\n  Gives pages taste.\n---\n# Demo taste\nUse one section per screen.",
+    );
     writeFileSync(join(dir, "references", "layout.md"), "# Layout");
     const p = new FakePlugin();
     await p.pair("proj-skill-chat");
     p.send({ type: "get_workspace" });
-    expect((await p.next("workspace")).workspace.skills.find((s) => s.name === "demo-taste")).toMatchObject({ source: "user", enabled: true });
+    expect((await p.next("workspace")).workspace.skills.find((s) => s.name === "demo-taste")).toMatchObject({
+      source: "user",
+      enabled: true,
+    });
 
     api.script({ blocks: [{ type: "text", text: "ok" }] });
     p.prompt("/demo-taste a hero for a coffee shop");
@@ -1081,18 +1514,29 @@ describe("commands and workspace", () => {
     expect((await p.next("error")).message).toMatch(/cannot be a reference/);
     p.send({ type: "add_reference", url: "mobbin.com/browse/ios/apps", note: "app screens" });
     expect((await p.next("notice")).text).toBe("Reference added: mobbin.com");
-    expect((await p.next("workspace")).workspace.references.links).toEqual([{ url: "https://mobbin.com/browse/ios/apps", note: "app screens" }]);
+    expect((await p.next("workspace")).workspace.references.links).toEqual([
+      { url: "https://mobbin.com/browse/ios/apps", note: "app screens" },
+    ]);
 
     // The model learns about the saved link, and a site the user links in the chat opens too.
     // The refusal (no browser is started for it) lists what is allowed.
-    api.script({ blocks: [{ type: "tool_use", name: "browse_reference", input: { action: "open", url: "https://elsewhere.example/" } }] }, { blocks: [{ type: "text", text: "ok" }] });
+    api.script(
+      {
+        blocks: [
+          { type: "tool_use", name: "browse_reference", input: { action: "open", url: "https://elsewhere.example/" } },
+        ],
+      },
+      { blocks: [{ type: "text", text: "ok" }] },
+    );
     p.prompt("Make the pricing page feel like https://linear.app/pricing");
     await p.next("turn_end");
     expect(api.requests.at(-1)!.system[1].text).toContain("# Reference sites (added by the user)\n");
     expect(api.requests.at(-1)!.system[1].text).toContain("- https://mobbin.com/browse/ios/apps (app screens)");
     const refused = api.requests.at(-1)!.messages.at(-1).content[0];
     expect(refused.is_error).toBe(true);
-    expect(refused.content).toMatch(/elsewhere\.example is not a reference site \(allowed: shadcnspace\.com, shadcnblocks\.com, motionsites\.ai, mobbin\.com, linear\.app;/);
+    expect(refused.content).toMatch(
+      /elsewhere\.example is not a reference site \(allowed: shadcnspace\.com, shadcnblocks\.com, motionsites\.ai, mobbin\.com, linear\.app;/,
+    );
 
     p.send({ type: "remove_reference", index: 0 });
     expect((await p.next("workspace")).workspace.references.links).toEqual([]);
@@ -1126,7 +1570,10 @@ describe("commands and workspace", () => {
     // The mock reports 160 tokens of context per request.
     process.env.NINEDESIGN_COMPACT_AT = "150";
     try {
-      api.script({ blocks: [{ type: "text", text: SUMMARY }] }, { blocks: [{ type: "text", text: "Added a footer." }] });
+      api.script(
+        { blocks: [{ type: "text", text: SUMMARY }] },
+        { blocks: [{ type: "text", text: "Added a footer." }] },
+      );
       p.prompt("add a footer", first.id);
       expect((await p.next("notice")).text).toMatch(/Compacting the conversation: it is close to what .* can hold/);
       expect((await p.next("session")).session.id).toBe(first.id);
@@ -1234,7 +1681,10 @@ describe("commands and workspace", () => {
     p.prompt("hero section");
     const first = (await p.next("session")).session;
     await p.next("turn_end");
-    api.script({ blocks: [], error: { status: 400, message: "prompt is too long: 210000 tokens > 200000 maximum" } }, { blocks: [{ type: "text", text: "Added a footer." }] });
+    api.script(
+      { blocks: [], error: { status: 400, message: "prompt is too long: 210000 tokens > 200000 maximum" } },
+      { blocks: [{ type: "text", text: "Added a footer." }] },
+    );
     p.prompt("add a footer", first.id);
     expect((await p.next("notice")).text).toMatch(/no longer fits/);
     expect((await p.next("turn_end")).stopReason).toBe("end_turn");
@@ -1268,7 +1718,10 @@ describe("commands and workspace", () => {
       p.prompt("hero section", null, model);
       const first = (await p.next("session")).session;
       await p.next("turn_end");
-      api.script({ blocks: [{ type: "text", text: SUMMARY }] }, { blocks: [{ type: "text", text: "Added a footer." }] });
+      api.script(
+        { blocks: [{ type: "text", text: SUMMARY }] },
+        { blocks: [{ type: "text", text: "Added a footer." }] },
+      );
       p.prompt("add a footer", first.id, model);
       expect((await p.next("notice")).text).toMatch(/Compacting the conversation/);
       await p.next("turn_end");
@@ -1283,7 +1736,15 @@ describe("commands and workspace", () => {
     const p = new FakePlugin("null", () => ({ pages: [] }));
     await p.pair("proj-init");
     api.script(
-      { blocks: [{ type: "tool_use", name: "write_project_brief", input: { markdown: "# Demo app\nA note-taking app for students." } }] },
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "write_project_brief",
+            input: { markdown: "# Demo app\nA note-taking app for students." },
+          },
+        ],
+      },
       { blocks: [{ type: "text", text: "Brief written." }] },
     );
     p.prompt("/init");
@@ -1311,7 +1772,10 @@ describe("commands and workspace", () => {
     expect(api.requests.length).toBe(calls);
     const next = (await p.next("session")).session;
     expect(next.id).not.toBe(first.id);
-    expect((await p.next("history")).items.map((i) => (i as { text: string }).text)).toEqual(["hero section", "Made a hero section."]);
+    expect((await p.next("history")).items.map((i) => (i as { text: string }).text)).toEqual([
+      "hero section",
+      "Made a hero section.",
+    ]);
 
     // The first prompt of the new session gets the carried-over conversation as a recap.
     api.script({ blocks: [{ type: "text", text: "Next." }] });
@@ -1351,11 +1815,18 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
   }
 
   it("requires the bearer token and rejects browser origins", async () => {
-    const init = { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{}" };
+    const init = {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: "{}",
+    };
     expect((await fetch(`${base}/mcp`, init)).status).toBe(401);
     const wrong = await fetch(`${base}/mcp`, { ...init, headers: { ...init.headers, authorization: "Bearer nope" } });
     expect(wrong.status).toBe(401);
-    const browser = await fetch(`${base}/mcp`, { ...init, headers: { ...init.headers, authorization: `Bearer ${config.token}`, origin: "https://evil.example" } });
+    const browser = await fetch(`${base}/mcp`, {
+      ...init,
+      headers: { ...init.headers, authorization: `Bearer ${config.token}`, origin: "https://evil.example" },
+    });
     expect(browser.status).toBe(403);
     await expect(mcpClient("wrong-token")).rejects.toThrow();
   });
@@ -1364,7 +1835,17 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     const client = await mcpClient();
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names).toEqual(
-      expect.arrayContaining(["render", "render_html", "update", "screenshot", "get_project_context", "load_skill", "remember", "write_project_brief", "browse_reference"]),
+      expect.arrayContaining([
+        "render",
+        "render_html",
+        "update",
+        "screenshot",
+        "get_project_context",
+        "load_skill",
+        "remember",
+        "write_project_brief",
+        "browse_reference",
+      ]),
     );
     expect(names).not.toContain("apply_design_system");
     expect(client.getInstructions()).toContain("get_project_context");
@@ -1382,11 +1863,22 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
   it("routes tool calls to the plugin the user worked in last", async () => {
     const wsUrl = base.replace("http", "ws");
     const calls: string[] = [];
-    const a = new FakePlugin("null", (name, _i, source) => (calls.push(`a:${name}:${source}`), { rootId: "1:1" }), wsUrl);
-    const b = new FakePlugin("null", (name, _i, source) => (calls.push(`b:${name}:${source}`), { rootId: "2:2" }), wsUrl);
+    const a = new FakePlugin(
+      "null",
+      (name, _i, source) => (calls.push(`a:${name}:${source}`), { rootId: "1:1" }),
+      wsUrl,
+    );
+    const b = new FakePlugin(
+      "null",
+      (name, _i, source) => (calls.push(`b:${name}:${source}`), { rootId: "2:2" }),
+      wsUrl,
+    );
     await a.pair("proj-mcp-a");
     await b.pair("proj-mcp-b");
-    a.send({ type: "focus", context: { fileName: "File A", pageName: "Home", selection: [{ id: "1:5", name: "Hero", type: "FRAME" }] } });
+    a.send({
+      type: "focus",
+      context: { fileName: "File A", pageName: "Home", selection: [{ id: "1:5", name: "Hero", type: "FRAME" }] },
+    });
     await new Promise((r) => setTimeout(r, 50));
 
     const client = await mcpClient();
@@ -1394,7 +1886,10 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     expect(JSON.stringify(ctx.content)).toContain("File A");
     expect(JSON.stringify(ctx.content)).toContain("Hero (FRAME, id 1:5)");
 
-    const res = await client.callTool({ name: "render", arguments: { nodes: [{ id: "root", type: "frame", width: 390 }] } });
+    const res = await client.callTool({
+      name: "render",
+      arguments: { nodes: [{ id: "root", type: "frame", width: 390 }] },
+    });
     expect(res.isError).toBeFalsy();
     expect(JSON.stringify(res.content)).toContain("1:1");
     expect(calls).toEqual(["a:render:mcp"]);
@@ -1404,14 +1899,20 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     expect(calls).toHaveLength(1);
 
     if (chrome) {
-      const html = await client.callTool({ name: "render_html", arguments: { html: `<div class="p-4 bg-rose-50">Hi</div>`, width: 320 } });
+      const html = await client.callTool({
+        name: "render_html",
+        arguments: { html: `<div class="p-4 bg-rose-50">Hi</div>`, width: 320 },
+      });
       expect(html.isError).toBeFalsy();
       expect(JSON.stringify(html.content)).toContain("1:1");
       expect(calls).toEqual(["a:render:mcp", "a:render:mcp"]);
       calls.pop();
     }
 
-    const remembered = await client.callTool({ name: "remember", arguments: { scope: "project", text: "Use 12px radius on cards" } });
+    const remembered = await client.callTool({
+      name: "remember",
+      arguments: { scope: "project", text: "Use 12px radius on cards" },
+    });
     expect(remembered.isError).toBeFalsy();
     expect((await a.next("notice")).text).toContain("12px radius");
     expect(await readMemory("project", "proj-mcp-a")).toEqual([expect.stringMatching(/^Use 12px radius on cards/)]);
@@ -1443,7 +1944,9 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     const shots: string[] = [];
     const p = new FakePlugin("null", (name) => {
       shots.push(name);
-      return name === "screenshot" ? { kind: "image", mediaType: "image/png", base64: "iVBORw0KGgo=", width: 10, height: 10 } : { rootId: "5:5" };
+      return name === "screenshot"
+        ? { kind: "image", mediaType: "image/png", base64: "iVBORw0KGgo=", width: 10, height: 10 }
+        : { rootId: "5:5" };
     });
     await p.pair("proj-multi");
 
@@ -1453,17 +1956,26 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     p.send({ type: "set_api_key", provider: "openai", key: "sk-openai-test" });
     expect(await p.next("api_key_saved")).toMatchObject({ provider: "openai", storage: "file" });
     let providers = (await p.next("providers")).providers;
-    expect(providers.find((x) => x.id === "openai")).toMatchObject({ ready: true, models: [{ id: "gpt-test-2" }, { id: "gpt-test-1" }] });
+    expect(providers.find((x) => x.id === "openai")).toMatchObject({
+      ready: true,
+      models: [{ id: "gpt-test-2" }, { id: "gpt-test-1" }],
+    });
     // Context windows, where the endpoint lists them (compaction follows them).
     expect(providers.find((x) => x.id === "openai")!.models.map((m) => m.contextWindow)).toEqual([undefined, 131072]);
     p.send({ type: "set_api_key", provider: "gemini", key: "gemini-test-key" });
     await p.next("api_key_saved");
     providers = (await p.next("providers")).providers;
-    expect(providers.find((x) => x.id === "gemini")!.models).toMatchObject([{ id: "gemini-test-pro", contextWindow: 1048576 }]);
+    expect(providers.find((x) => x.id === "gemini")!.models).toMatchObject([
+      { id: "gemini-test-pro", contextWindow: 1048576 },
+    ]);
     p.send({ type: "set_api_key", provider: "compatible", key: "sk-openai-test", baseUrl: `${compatible.url}/` });
     await p.next("api_key_saved");
     providers = (await p.next("providers")).providers;
-    expect(providers.find((x) => x.id === "compatible")).toMatchObject({ ready: true, baseUrl: compatible.url, models: [{ id: "qwen-local" }, { id: "llama-local" }] });
+    expect(providers.find((x) => x.id === "compatible")).toMatchObject({
+      ready: true,
+      baseUrl: compatible.url,
+      models: [{ id: "qwen-local" }, { id: "llama-local" }],
+    });
 
     // 1) Claude
     api.script({ blocks: [{ type: "text", text: "Claude drew a hero." }] });
@@ -1473,10 +1985,16 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     expect(api.requests.at(-1)!.model).toBe("claude-sonnet-5-5");
 
     // 2) OpenAI: tool call, then text. Gets the system prompt, tools and a recap of the Claude turn.
-    openai.script({ tool: { name: "render", args: { nodes: [{ id: "root", type: "frame", width: 390 }] } } }, { text: "GPT added a card." });
+    openai.script(
+      { tool: { name: "render", args: { nodes: [{ id: "root", type: "frame", width: 390 }] } } },
+      { text: "GPT added a card." },
+    );
     p.prompt("Add a card", session.id, { provider: "openai", model: "gpt-test-2" });
     const end = await p.next("turn_end");
-    expect(end).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 60, cacheReadTokens: 40, outputTokens: 14 } });
+    expect(end).toMatchObject({
+      stopReason: "end_turn",
+      usage: { inputTokens: 60, cacheReadTokens: 40, outputTokens: 14 },
+    });
     const [o1, o2] = openai.requests.slice(-2);
     expect(o1!.model).toBe("gpt-test-2");
     expect(o1!.reasoning_effort).toBe("high");
@@ -1495,8 +2013,14 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     expect(g1!.url).toContain("/models/gemini-test-pro:streamGenerateContent");
     expect(g1!.systemInstruction.parts[0].text).toContain("You are 9design");
     expect(g1!.contents[0].parts[0].text).toContain("GPT added a card.");
-    expect(g2!.contents[1].parts[0]).toMatchObject({ functionCall: { name: "screenshot" }, thoughtSignature: "sig-123" });
-    expect(g2!.contents[2].parts[0].functionResponse).toMatchObject({ name: "screenshot", parts: [{ inlineData: { mimeType: "image/png" } }] });
+    expect(g2!.contents[1].parts[0]).toMatchObject({
+      functionCall: { name: "screenshot" },
+      thoughtSignature: "sig-123",
+    });
+    expect(g2!.contents[2].parts[0].functionResponse).toMatchObject({
+      name: "screenshot",
+      parts: [{ inlineData: { mimeType: "image/png" } }],
+    });
     expect(shots).toEqual(["render", "screenshot"]);
 
     // 4) OpenAI-compatible endpoint: no reasoning_effort.
@@ -1589,8 +2113,8 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
   const saved = { ...process.env };
 
   beforeAll(async () => {
-    process.env.NINEDESIGN_CLAUDE_BIN = fileURLToPath(new URL("./fakeClaude.mjs", import.meta.url));
-    process.env.NINEDESIGN_CODEX_BIN = fileURLToPath(new URL("./fakeCodex.mjs", import.meta.url));
+    process.env.NINEDESIGN_CLAUDE_BIN = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
+    process.env.NINEDESIGN_CODEX_BIN = fileURLToPath(new URL("./fake-codex.mjs", import.meta.url));
     const dir = mkdtempSync(join(tmpdir(), "fake-cli-"));
     logFile = join(dir, "claude.jsonl");
     codexLog = join(dir, "codex.jsonl");
@@ -1601,20 +2125,35 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
   });
   afterAll(() => {
     server.close();
-    for (const k of ["NINEDESIGN_CLAUDE_BIN", "NINEDESIGN_CODEX_BIN", "FAKE_CLAUDE_LOG", "FAKE_CODEX_LOG", "FAKE_CLAUDE_LOGGED_OUT"]) {
+    for (const k of [
+      "NINEDESIGN_CLAUDE_BIN",
+      "NINEDESIGN_CODEX_BIN",
+      "FAKE_CLAUDE_LOG",
+      "FAKE_CODEX_LOG",
+      "FAKE_CLAUDE_LOGGED_OUT",
+    ]) {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
   });
 
-  const runs = (file = logFile): any[] => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+  const runs = (file = logFile): any[] =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l))
+      : [];
 
   async function plugin(onTool?: (name: string, input: any, source: string) => unknown) {
     const p = new FakePlugin("null", onTool, wsUrl);
     await p.pair("proj-cc");
     p.send({ type: "refresh_providers" });
     const { providers } = await p.next("providers");
-    expect(providers.find((x) => x.id === "claude-code")).toMatchObject({ ready: true, cli: { installed: true, loggedIn: true, version: "9.9.9", plan: "max" } });
+    expect(providers.find((x) => x.id === "claude-code")).toMatchObject({
+      ready: true,
+      cli: { installed: true, loggedIn: true, version: "9.9.9", plan: "max" },
+    });
     expect(providers.find((x) => x.id === "codex")).toMatchObject({ ready: true, cli: { authMethod: "chatgpt" } });
     // Account details from `claude auth status` never leave the companion.
     expect(JSON.stringify(providers)).not.toMatch(/someone@example\.com|org-1/);
@@ -1626,14 +2165,29 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     const p = await plugin((name, _i, source) => (calls.push(`${name}:${source}`), { rootId: "9:9" }));
     p.prompt("DRAW a pricing card", null, CC);
     const end = await p.next("turn_end");
-    expect(end).toMatchObject({ stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 100 } });
+    expect(end).toMatchObject({
+      stopReason: "end_turn",
+      usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 100 },
+    });
     // The tool call counts as this turn's own work, not as an external MCP client.
     expect(calls).toEqual(["render:agent"]);
-    const text = p.received.filter((m) => m.type === "text_delta").map((m: any) => m.text).join("");
+    const text = p.received
+      .filter((m) => m.type === "text_delta")
+      .map((m: any) => m.text)
+      .join("");
     expect(text).toBe("Done: made a card.");
 
     const [run] = runs();
-    expect(run.args).toEqual(expect.arrayContaining(["-p", "--strict-mcp-config", "--permission-mode", "dontAsk", "--allowedTools", "mcp__9design"]));
+    expect(run.args).toEqual(
+      expect.arrayContaining([
+        "-p",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "dontAsk",
+        "--allowedTools",
+        "mcp__9design",
+      ]),
+    );
     expect(run.args[run.args.indexOf("--tools") + 1]).toBe(""); // no Bash, no file tools
     expect(run.args).toContain("--session-id");
     expect(run.args).not.toContain("--model");
@@ -1648,7 +2202,11 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     // The turn token is dead once the turn is over.
     const late = await fetch(run.mcp.mcpServers["9design"].url, {
       method: "POST",
-      headers: { authorization: auth, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      headers: {
+        authorization: auth,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     expect(late.status).toBe(401);

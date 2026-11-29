@@ -10,8 +10,17 @@ describe("attaching files and folders", () => {
     expect(classifyFile("app/.env.local", 100, "")).toMatchObject({ kind: "skip", reason: "may hold secrets" });
     expect(classifyFile("app/certs/server.key", 100, "")).toMatchObject({ kind: "skip", reason: "may hold secrets" });
     expect(classifyFile("app/node_modules/react/index.js", 100, "")).toMatchObject({ kind: "skip", quiet: true });
-    expect(classifyFile("docs/brief.pdf", 100, "application/pdf")).toMatchObject({ kind: "skip", reason: expect.stringMatching(/PDF/) });
-    expect(classifyFile("video.mp4", 100, "video/mp4")).toMatchObject({ kind: "skip", reason: "not an image or a text file" });
-    expect(classifyFile("data/huge.json", 900_000, "")).toMatchObject({ kind: "skip", reason: expect.stringMatching(/larger than/) });
+    expect(classifyFile("docs/brief.pdf", 100, "application/pdf")).toMatchObject({
+      kind: "skip",
+      reason: expect.stringMatching(/PDF/),
+    });
+    expect(classifyFile("video.mp4", 100, "video/mp4")).toMatchObject({
+      kind: "skip",
+      reason: "not an image or a text file",
+    });
+    expect(classifyFile("data/huge.json", 900_000, "")).toMatchObject({
+      kind: "skip",
+      reason: expect.stringMatching(/larger than/),
+    });
   });
 });

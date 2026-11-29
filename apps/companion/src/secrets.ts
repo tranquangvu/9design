@@ -5,9 +5,12 @@
  * Set NINEDESIGN_KEYCHAIN=off to disable (tests, headless machines).
  */
 
+import type * as Keyring from "@napi-rs/keyring";
+
 const SERVICE = "9design";
 
-type KeyringModule = typeof import("@napi-rs/keyring");
+// The type only: the native module itself is loaded lazily (and may be missing).
+type KeyringModule = typeof Keyring;
 let keyring: KeyringModule | null | undefined;
 
 async function load(): Promise<KeyringModule | null> {

@@ -88,7 +88,12 @@ export function trimPartialHtml(html: string): string {
   return open > html.lastIndexOf(">") ? html.slice(0, open) : html;
 }
 
-type Render = (document: string, width: number, viewportHeight: number, maxHeight: number) => Promise<{ base64: string; width: number; height: number }>;
+type Render = (
+  document: string,
+  width: number,
+  viewportHeight: number,
+  maxHeight: number,
+) => Promise<{ base64: string; width: number; height: number }>;
 
 export interface DraftPreviewOptions {
   projectId: string;
@@ -161,12 +166,20 @@ export class DraftPreview {
       const device = deviceId ? DEVICES[deviceId] : undefined;
       const width = Number(partialScalar(json, "width")) || device?.width || 1440;
       const height = Number(partialScalar(json, "height")) || device?.height;
-      let { html, blocks } = splitTailwindBlocks(trimPartialHtml(raw));
+      const split = splitTailwindBlocks(trimPartialHtml(raw));
+      const blocks = split.blocks;
       const ds = await loadDesignSystem(this.opts.projectId);
-      if (device) html = withDeviceChrome(html, device, ds?.system.mode === "dark" ? "light" : "dark");
+      const html = device
+        ? withDeviceChrome(split.html, device, ds?.system.mode === "dark" ? "light" : "dark")
+        : split.html;
       const css = await tailwindCss(html, ds ? [designCss(ds.system), ...blocks] : blocks);
       const viewport = height ?? (width < 600 ? 844 : 900);
-      const shot = await (this.opts.render ?? previewHtml)(buildDocument(html, css), width, viewport, height ?? viewport * 4);
+      const shot = await (this.opts.render ?? previewHtml)(
+        buildDocument(html, css),
+        width,
+        viewport,
+        height ?? viewport * 4,
+      );
       if (this.stopped || this.latest === "") return; // ended while shooting
       this.shown = raw.length;
       this.sent = true;

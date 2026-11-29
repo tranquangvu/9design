@@ -7,15 +7,22 @@ const GAP = 120;
 
 /** Put `node` next to `anchor` (right or below), on the anchor's page or section, without covering other layers. */
 export function placeBeside(node: SceneNode, anchor: SceneNode, side: "right" | "below" = "right") {
-  const parent = anchor.parent && (anchor.parent.type === "PAGE" || anchor.parent.type === "SECTION") ? anchor.parent : null;
+  const parent =
+    anchor.parent && (anchor.parent.type === "PAGE" || anchor.parent.type === "SECTION") ? anchor.parent : null;
   if (parent && node.parent !== parent) (parent as ChildrenMixin & BaseNode).appendChild(node);
   const siblings = (parent ? (parent as ChildrenMixin).children : []).filter((c) => c.id !== node.id);
   let x = side === "right" ? anchor.x + anchor.width + GAP : anchor.x;
   let y = side === "right" ? anchor.y : anchor.y + anchor.height + GAP;
-  const hits = (cx: number, cy: number) => siblings.some((s) => cx < s.x + s.width && cx + node.width > s.x && cy < s.y + s.height && cy + node.height > s.y);
+  const hits = (cx: number, cy: number) =>
+    siblings.some((s) => cx < s.x + s.width && cx + node.width > s.x && cy < s.y + s.height && cy + node.height > s.y);
   for (let i = 0; i < 50 && hits(x, y); i++) {
-    if (side === "right") x = Math.max(...siblings.filter((s) => y < s.y + s.height && y + node.height > s.y).map((s) => s.x + s.width)) + GAP;
-    else y = Math.max(...siblings.filter((s) => x < s.x + s.width && x + node.width > s.x).map((s) => s.y + s.height)) + GAP;
+    if (side === "right")
+      x =
+        Math.max(...siblings.filter((s) => y < s.y + s.height && y + node.height > s.y).map((s) => s.x + s.width)) +
+        GAP;
+    else
+      y =
+        Math.max(...siblings.filter((s) => x < s.x + s.width && x + node.width > s.x).map((s) => s.y + s.height)) + GAP;
   }
   node.x = x;
   node.y = y;
@@ -25,7 +32,10 @@ export function placeBeside(node: SceneNode, anchor: SceneNode, side: "right" | 
 function fitSection(section: SectionNode) {
   const kids = section.children;
   if (!kids.length) return;
-  section.resizeWithoutConstraints(Math.max(section.width, ...kids.map((c) => c.x + c.width + 80)), Math.max(section.height, ...kids.map((c) => c.y + c.height + 80)));
+  section.resizeWithoutConstraints(
+    Math.max(section.width, ...kids.map((c) => c.x + c.width + 80)),
+    Math.max(section.height, ...kids.map((c) => c.y + c.height + 80)),
+  );
 }
 
 export async function duplicate(input: DuplicateInput) {
@@ -50,8 +60,17 @@ export async function getTexts({ nodeId }: GetTextsInput) {
     // Reading order: top to bottom, then left to right on roughly the same line.
     .sort((a, b) => (a.b && b.b ? (Math.abs(a.b.y - b.b.y) > 8 ? a.b.y - b.b.y : a.b.x - b.b.x) : 0))
     .slice(0, 600)
-    .map(({ t }) => ({ id: t.id, text: t.characters.slice(0, 500), layer: t.name.slice(0, 60), ...(t.parent?.type === "INSTANCE" || isInInstance(t) ? { inInstance: true } : {}) }));
-  return { count: texts.length, texts, hint: "Change text with update ({ id, set: { text } }). Text inside instances may be a component property." };
+    .map(({ t }) => ({
+      id: t.id,
+      text: t.characters.slice(0, 500),
+      layer: t.name.slice(0, 60),
+      ...(t.parent?.type === "INSTANCE" || isInInstance(t) ? { inInstance: true } : {}),
+    }));
+  return {
+    count: texts.length,
+    texts,
+    hint: "Change text with update ({ id, set: { text } }). Text inside instances may be a component property.",
+  };
 }
 
 function isInInstance(n: BaseNode): boolean {
@@ -59,14 +78,23 @@ function isInInstance(n: BaseNode): boolean {
   return false;
 }
 
-const CATEGORY_COLORS: Record<string, AnnotationCategoryColor> = { behavior: "blue", interaction: "violet", accessibility: "green", content: "orange", spec: "teal" };
+const CATEGORY_COLORS: Record<string, AnnotationCategoryColor> = {
+  behavior: "blue",
+  interaction: "violet",
+  accessibility: "green",
+  content: "orange",
+  spec: "teal",
+};
 
 export async function annotate(input: AnnotateInput) {
   const categories = await figma.annotations.getAnnotationCategoriesAsync();
   const categoryId = async (label: string) => {
     const found = categories.find((c) => c.label.toLowerCase() === label.toLowerCase());
     if (found) return found.id;
-    const created = await figma.annotations.addAnnotationCategoryAsync({ label, color: CATEGORY_COLORS[label.toLowerCase()] ?? "yellow" });
+    const created = await figma.annotations.addAnnotationCategoryAsync({
+      label,
+      color: CATEGORY_COLORS[label.toLowerCase()] ?? "yellow",
+    });
     categories.push(created);
     return created.id;
   };
@@ -144,10 +172,19 @@ export async function saveVersion(input: SaveVersionInput) {
   return { saved: true, id: result?.id, title: input.title };
 }
 
-/** figma://node/<id>: an existing layer (a screen) exported as an image, e.g. for slides and specs. */
-export async function nodeImage(url: string, ctx: { warnings: string[] }): Promise<Image | null> {
+/**
+ * figma://node/<id>: an existing layer (a screen) exported as an image, e.g. for slides and specs.
+ * With `images`, an export is made once per url (exports are slow); a missing layer warns every time.
+ */
+export async function nodeImage(
+  url: string,
+  ctx: { warnings: string[]; images?: Map<string, Image> },
+): Promise<Image | null> {
   const m = /^figma:\/\/node\/(.+)$/.exec(url);
   if (!m) return null;
+  const cached = ctx.images?.get(url);
+  if (cached) return cached;
+
   const node = await figma.getNodeByIdAsync(decodeURIComponent(m[1]!));
   if (!node || !("exportAsync" in node)) {
     ctx.warnings.push(`${url}: layer not found.`);
@@ -155,5 +192,9 @@ export async function nodeImage(url: string, ctx: { warnings: string[] }): Promi
   }
   const scene = node as SceneNode;
   const scale = Math.min(2, 4096 / Math.max(scene.width, scene.height, 1));
-  return figma.createImage(await scene.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } }));
+  const image = figma.createImage(
+    await scene.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } }),
+  );
+  ctx.images?.set(url, image);
+  return image;
 }

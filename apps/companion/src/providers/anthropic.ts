@@ -35,7 +35,9 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
   const tools = p.tools.map(toTool);
   const system = [
     { type: "text" as const, text: p.system.base, cache_control: { type: "ephemeral" as const } },
-    ...(p.system.workspace ? [{ type: "text" as const, text: p.system.workspace, cache_control: { type: "ephemeral" as const } }] : []),
+    ...(p.system.workspace
+      ? [{ type: "text" as const, text: p.system.workspace, cache_control: { type: "ephemeral" as const } }]
+      : []),
   ];
   const usage = zeroUsage();
   let contextTokens = 0;
@@ -75,7 +77,8 @@ export const runAnthropicTurn: ApiAdapter = async (p) => {
     }
     addUsage(usage, message);
     const u = message.usage;
-    contextTokens = u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + u.output_tokens;
+    contextTokens =
+      u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + u.output_tokens;
 
     if (message.stop_reason === "refusal") return done("refusal"); // never run tools from a refused turn
     if (message.stop_reason === "pause_turn") {
@@ -119,11 +122,14 @@ function addUsage(usage: Usage, message: BetaMessage) {
   usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
 }
 
-export { ANTHROPIC_MODELS, CLAUDE_ALIASES, claudeModelLabel } from "./claudeModels";
-import { ANTHROPIC_MODELS } from "./claudeModels";
+export { ANTHROPIC_MODELS, CLAUDE_ALIASES, claudeModelLabel } from "./claude-models";
 
 /** The model's input context window as the API reports it, or undefined when it does not. */
-export async function anthropicContextWindow(apiKey: string, model: string, baseUrl?: string): Promise<number | undefined> {
+export async function anthropicContextWindow(
+  apiKey: string,
+  model: string,
+  baseUrl?: string,
+): Promise<number | undefined> {
   const client = new Anthropic({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}), maxRetries: 0, timeout: 8_000 });
   const info = await client.models.retrieve(model);
   return typeof info.max_input_tokens === "number" && info.max_input_tokens > 0 ? info.max_input_tokens : undefined;

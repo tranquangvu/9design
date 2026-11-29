@@ -43,7 +43,11 @@ async function interFontFaces() {
     const path = require.resolve(`@fontsource-variable/inter/${sheet}`);
     let css = await readFile(path, "utf8");
     const files = [...new Set([...css.matchAll(/url\(\.\/(files\/[\w.-]+\.woff2)\)/g)].map((m) => m[1]))];
-    for (const f of files) css = css.replaceAll(`url(./${f})`, `url(data:font/woff2;base64,${(await readFile(resolve(dirname(path), f))).toString("base64")})`);
+    for (const f of files)
+      css = css.replaceAll(
+        `url(./${f})`,
+        `url(data:font/woff2;base64,${(await readFile(resolve(dirname(path), f))).toString("base64")})`,
+      );
     // The family is "Inter" here, the name Figma and index.css use.
     rules.push(css.replaceAll("'Inter Variable'", "Inter").replace(/\/\*[^*]*\*\/\s*/g, ""));
   }

@@ -21,9 +21,16 @@ import {
   urlProblem,
   type Outline,
 } from "../src/reference";
-import { age, CACHE_TTL_MS, clearReferenceCache, readCached, referenceCacheCount, writeCached } from "../src/referenceCache";
-import { loadLibrary, searchLibrary, syncReferences, toPage, type LibrarySite } from "../src/referenceLibrary";
-import { publicAddress, startReferenceProxy } from "../src/referenceProxy";
+import {
+  age,
+  CACHE_TTL_MS,
+  clearReferenceCache,
+  readCached,
+  referenceCacheCount,
+  writeCached,
+} from "../src/reference-cache";
+import { loadLibrary, searchLibrary, syncReferences, toPage, type LibrarySite } from "../src/reference-library";
+import { publicAddress, startReferenceProxy } from "../src/reference-proxy";
 import { parseRobots, robotsAllow } from "../src/robots";
 import { executeTool } from "../src/tools";
 
@@ -47,7 +54,17 @@ describe("reference browser: what may be opened", () => {
   });
 
   it("keeps only bare public host names from the user's list", () => {
-    expect(cleanHosts(["https://www.Mobbin.com/browse", "dribbble.com", "localhost", "127.0.0.1", "not a host", 5, "dribbble.com"])).toEqual(["mobbin.com", "dribbble.com"]);
+    expect(
+      cleanHosts([
+        "https://www.Mobbin.com/browse",
+        "dribbble.com",
+        "localhost",
+        "127.0.0.1",
+        "not a host",
+        5,
+        "dribbble.com",
+      ]),
+    ).toEqual(["mobbin.com", "dribbble.com"]);
     expect(cleanHosts("mobbin.com")).toEqual([]);
     expect(hostAllowed("mobbin.com", allowedHosts(["mobbin.com"]))).toBe(true);
   });
@@ -84,13 +101,25 @@ describe("reference browser: what may be opened", () => {
 
 describe("reference browser: the user's own links", () => {
   it("accepts public https links and says what is wrong with the rest", () => {
-    expect(parseReferenceLink("mobbin.com/browse/ios/apps", "  mobile\napp screens ")).toEqual({ url: "https://mobbin.com/browse/ios/apps", note: "mobile app screens" });
-    expect(parseReferenceLink("https://www.Awwwards.com/websites/#top")).toEqual({ url: "https://www.awwwards.com/websites/" });
+    expect(parseReferenceLink("mobbin.com/browse/ios/apps", "  mobile\napp screens ")).toEqual({
+      url: "https://mobbin.com/browse/ios/apps",
+      note: "mobile app screens",
+    });
+    expect(parseReferenceLink("https://www.Awwwards.com/websites/#top")).toEqual({
+      url: "https://www.awwwards.com/websites/",
+    });
     expect(() => parseReferenceLink("")).toThrow(/Paste a link/);
     expect(() => parseReferenceLink("http://mobbin.com")).toThrow(/https/);
     expect(() => parseReferenceLink("https://user:pw@mobbin.com")).toThrow(/credentials/);
     expect(() => parseReferenceLink("https://mobbin.com:8443/")).toThrow(/port/);
-    for (const local of ["https://localhost/", "https://127.0.0.1/", "https://192.168.1.10/", "https://nas.local/", "https://intranet/", "https://[::1]/"]) {
+    for (const local of [
+      "https://localhost/",
+      "https://127.0.0.1/",
+      "https://192.168.1.10/",
+      "https://nas.local/",
+      "https://intranet/",
+      "https://[::1]/",
+    ]) {
       expect(() => parseReferenceLink(local)).toThrow(/public website/);
     }
   });
@@ -101,7 +130,10 @@ describe("reference browser: the user's own links", () => {
     await addReferenceLink("land-book.com");
     // The same link again updates its note instead of adding a second entry.
     await addReferenceLink("https://mobbin.com/browse/ios/apps", "iOS app screens");
-    expect(await loadReferenceLinks()).toEqual([{ url: "https://mobbin.com/browse/ios/apps", note: "iOS app screens" }, { url: "https://land-book.com/" }]);
+    expect(await loadReferenceLinks()).toEqual([
+      { url: "https://mobbin.com/browse/ios/apps", note: "iOS app screens" },
+      { url: "https://land-book.com/" },
+    ]);
     expect(linkHosts(await loadReferenceLinks())).toEqual(["mobbin.com", "land-book.com"]);
     await expect(addReferenceLink("http://127.0.0.1:7777")).rejects.toThrow();
     await removeReferenceLink(0);
@@ -116,13 +148,20 @@ describe("reference browser: the user's own links", () => {
     expect(openUrl("https://mobbin.com/apps/airbnb", hosts).hostname).toBe("mobbin.com");
     expect(() => openUrl("https://example.com/", hosts)).toThrow(/Project → Reference sites/);
     // Links in a message the user wrote: https only, names only.
-    expect(promptHosts("Make it feel like https://linear.app/pricing, not like http://old.example or https://10.0.0.1/admin. See (https://www.stripe.com).")).toEqual(["linear.app", "stripe.com"]);
+    expect(
+      promptHosts(
+        "Make it feel like https://linear.app/pricing, not like http://old.example or https://10.0.0.1/admin. See (https://www.stripe.com).",
+      ),
+    ).toEqual(["linear.app", "stripe.com"]);
     expect(promptHosts("no links here")).toEqual([]);
   });
 
   it("tells the model about the user's links only when there are some", () => {
     expect(referencesPrompt([])).toBeUndefined();
-    const text = referencesPrompt([{ url: "https://mobbin.com/browse/ios/apps", note: "app screens" }, { url: "https://land-book.com/" }])!;
+    const text = referencesPrompt([
+      { url: "https://mobbin.com/browse/ios/apps", note: "app screens" },
+      { url: "https://land-book.com/" },
+    ])!;
     expect(text).toMatch(/^# Reference sites \(added by the user\)/);
     expect(text).toContain("- https://mobbin.com/browse/ios/apps (app screens)");
     expect(text).toContain("- https://land-book.com/");
@@ -155,7 +194,9 @@ Sitemap: https://shadcnspace.com/sitemap.xml`);
   });
 
   it("lets the longest rule decide, with wildcards and end anchors", () => {
-    const r = parseRobots("User-agent: *\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\nUser-agent: a\nUser-agent: *\nDisallow: /shared");
+    const r = parseRobots(
+      "User-agent: *\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\nUser-agent: a\nUser-agent: *\nDisallow: /shared",
+    );
     const ok = (path: string) => robotsAllow(r, new URL(path, "https://example.com"));
     expect(ok("/private/x")).toBe(false);
     expect(ok("/private/open/x")).toBe(true);
@@ -167,7 +208,13 @@ Sitemap: https://shadcnspace.com/sitemap.xml`);
 });
 
 describe("reference library: catalog", () => {
-  const site: LibrarySite = { origin: "https://gallery.example", seeds: ["/blocks"], listings: /^\/blocks\/[a-z-]+$/, items: /^\/block\/[a-z0-9-]+$/, headings: /^\/blocks\/[a-z-]+$/ };
+  const site: LibrarySite = {
+    origin: "https://gallery.example",
+    seeds: ["/blocks"],
+    listings: /^\/blocks\/[a-z-]+$/,
+    items: /^\/block\/[a-z0-9-]+$/,
+    headings: /^\/blocks\/[a-z-]+$/,
+  };
 
   it("turns what a listing page names into designs, keeping when each was first seen", () => {
     const raw = {
@@ -184,17 +231,48 @@ describe("reference library: catalog", () => {
       ],
     };
     const known = new Map([["https://gallery.example/block/pricing9", "2026-11-01T00:00:00.000Z"]]);
-    const page = toPage(site, new URL("https://gallery.example/blocks/pricing"), raw, "2026-11-28T00:00:00.000Z", known);
-    expect(page).toMatchObject({ url: "https://gallery.example/blocks/pricing", title: "Pricing blocks", site: "gallery.example" });
+    const page = toPage(
+      site,
+      new URL("https://gallery.example/blocks/pricing"),
+      raw,
+      "2026-11-28T00:00:00.000Z",
+      known,
+    );
+    expect(page).toMatchObject({
+      url: "https://gallery.example/blocks/pricing",
+      title: "Pricing blocks",
+      site: "gallery.example",
+    });
     expect(page.items).toEqual([
-      { title: "Pricing 9 - Comparison table", url: "https://gallery.example/block/pricing9", firstSeen: "2026-11-01T00:00:00.000Z" },
-      { title: "Pricing 3 - Three plans", url: "https://gallery.example/blocks/pricing#pricing-3", firstSeen: "2026-11-28T00:00:00.000Z" },
+      {
+        title: "Pricing 9 - Comparison table",
+        url: "https://gallery.example/block/pricing9",
+        firstSeen: "2026-11-01T00:00:00.000Z",
+      },
+      {
+        title: "Pricing 3 - Three plans",
+        url: "https://gallery.example/blocks/pricing#pricing-3",
+        firstSeen: "2026-11-28T00:00:00.000Z",
+      },
     ]);
   });
 
   it("takes cards that are not links as designs of the page itself", () => {
-    const cards: LibrarySite = { origin: "https://motion.example", seeds: ["/"], items: /(?!)/, headings: /^\/$/, plainHeadings: true };
-    const raw = { title: "Animated sites", links: [{ title: "Sign up", url: "https://motion.example/auth" }], headings: [{ title: "Noodle Twirl", url: "https://motion.example/" }, { title: "Card Tunnel", url: "https://motion.example/" }] };
+    const cards: LibrarySite = {
+      origin: "https://motion.example",
+      seeds: ["/"],
+      items: /(?!)/,
+      headings: /^\/$/,
+      plainHeadings: true,
+    };
+    const raw = {
+      title: "Animated sites",
+      links: [{ title: "Sign up", url: "https://motion.example/auth" }],
+      headings: [
+        { title: "Noodle Twirl", url: "https://motion.example/" },
+        { title: "Card Tunnel", url: "https://motion.example/" },
+      ],
+    };
     const known = new Map([["https://motion.example/|Noodle Twirl", "2026-11-01T00:00:00.000Z"]]);
     expect(toPage(cards, new URL("https://motion.example/"), raw, "2026-11-28T00:00:00.000Z", known).items).toEqual([
       { title: "Noodle Twirl", url: "https://motion.example/", firstSeen: "2026-11-01T00:00:00.000Z" },
@@ -237,7 +315,8 @@ describe("reference browser: the proxy is the only way out", () => {
   it("resolves public names only", async () => {
     await expect(publicAddress("localhost")).rejects.toThrow(/local/);
     await expect(publicAddress("printer.local")).rejects.toThrow(/local/);
-    for (const ip of ["127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "[::1]", "0.0.0.0"]) await expect(publicAddress(ip)).rejects.toThrow(/private/);
+    for (const ip of ["127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "[::1]", "0.0.0.0"])
+      await expect(publicAddress(ip)).rejects.toThrow(/private/);
     await expect(publicAddress("93.184.216.34")).resolves.toBe("93.184.216.34");
   });
 
@@ -281,10 +360,13 @@ describe("reference browser: the proxy is the only way out", () => {
 /** A plain http request through the proxy (absolute URL in the request line); returns the status. */
 function fetchVia(proxyPort: number, url: string): Promise<number> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: "127.0.0.1", port: proxyPort, method: "GET", path: url, headers: { host: new URL(url).host } }, (res) => {
-      res.resume();
-      resolve(res.statusCode ?? 0);
-    });
+    const req = httpRequest(
+      { host: "127.0.0.1", port: proxyPort, method: "GET", path: url, headers: { host: new URL(url).host } },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      },
+    );
     req.on("error", reject);
     req.end();
   });
@@ -301,7 +383,10 @@ describe("reference browser: what the model reads", () => {
       { ref: 1, level: 1, text: "Hero section", near: false },
       { ref: 2, level: 2, text: "Hero 63 - Pizza Menu Hero", near: true },
     ],
-    elements: [{ ref: 3, kind: "link", label: "Open preview", href: "/preview/hero-63" }, { ref: 4, kind: "button", label: "Show Code" }],
+    elements: [
+      { ref: 3, kind: "link", label: "Open preview", href: "/preview/hero-63" },
+      { ref: 4, kind: "button", label: "Show Code" },
+    ],
     more: 12,
     videos: 1,
   };
@@ -341,7 +426,9 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
   let extraDesign = false;
   const canaryRequests: string[] = [];
 
-  const page = (canaryUrl: string) => `<!doctype html><html><head><title>Gallery</title></head><body style="margin:0;font:16px sans-serif">
+  const page = (
+    canaryUrl: string,
+  ) => `<!doctype html><html><head><title>Gallery</title></head><body style="margin:0;font:16px sans-serif">
     <header><a href="/">Home</a></header>
     <main>
       <h1>Hero blocks</h1>
@@ -383,16 +470,36 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
       if (req.url === "/changing") {
         // Every load lists a different first link.
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        return res.end(`<!doctype html><title>Changing</title><main><h1>List</h1><a href="/two">Block ${loads[req.url]}</a></main>`);
+        return res.end(
+          `<!doctype html><title>Changing</title><main><h1>List</h1><a href="/two">Block ${loads[req.url]}</a></main>`,
+        );
       }
       if (req.url?.startsWith("/gallery")) {
-        const listing = (title: string, links: string[]) => `<!doctype html><title>${title}</title><nav><a href="/gallery">All</a></nav><main><h1>${title}</h1>${links.join("")}</main>`;
+        const listing = (title: string, links: string[]) =>
+          `<!doctype html><title>${title}</title><nav><a href="/gallery">All</a></nav><main><h1>${title}</h1>${links.join("")}</main>`;
         const design = (id: string, title: string) => `<a href="/design/${id}">${title}</a>`;
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        if (req.url === "/gallery") return res.end(listing("Gallery index", [`<a href="/gallery/hero">Hero</a>`, `<a href="/gallery/pricing">Pricing</a>`, `<a href="/about">About us</a>`]));
-        if (req.url === "/gallery/hero") return res.end(listing("Hero blocks", [design("hero-1", "Hero 1 - Split with photo"), design("hero-2", "Hero 2 - Centered headline")]));
+        if (req.url === "/gallery")
+          return res.end(
+            listing("Gallery index", [
+              `<a href="/gallery/hero">Hero</a>`,
+              `<a href="/gallery/pricing">Pricing</a>`,
+              `<a href="/about">About us</a>`,
+            ]),
+          );
+        if (req.url === "/gallery/hero")
+          return res.end(
+            listing("Hero blocks", [
+              design("hero-1", "Hero 1 - Split with photo"),
+              design("hero-2", "Hero 2 - Centered headline"),
+            ]),
+          );
         return res.end(
-          listing("Pricing blocks", [design("pricing-1", "Pricing 1 - Three cards"), design("pricing-2", "Pricing 2 - Comparison table"), ...(extraDesign ? [design("pricing-3", "Pricing 3 - Toggle between plans")] : [])]),
+          listing("Pricing blocks", [
+            design("pricing-1", "Pricing 1 - Three cards"),
+            design("pricing-2", "Pricing 2 - Comparison table"),
+            ...(extraDesign ? [design("pricing-3", "Pricing 3 - Toggle between plans")] : []),
+          ]),
         );
       }
       if (req.url === "/out") {
@@ -400,7 +507,8 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
         return res.end();
       }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      if (req.url?.startsWith("/two")) return res.end(`<!doctype html><title>Two</title><main><h1>Second</h1><p>${"word ".repeat(2000)}</p></main>`);
+      if (req.url?.startsWith("/two"))
+        return res.end(`<!doctype html><title>Two</title><main><h1>Second</h1><p>${"word ".repeat(2000)}</p></main>`);
       res.end(page(canaryUrl));
     });
     await new Promise<void>((r) => site.listen(0, "127.0.0.1", () => r()));
@@ -415,7 +523,8 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
   });
 
   // The local test site is allowed by exact origin; everything else follows the real rules.
-  const act = (input: Parameters<typeof browseReference>[1], projectId = "ref-e2e") => browseReference(projectId, input, { allowOrigins: [origin] });
+  const act = (input: Parameters<typeof browseReference>[1], projectId = "ref-e2e") =>
+    browseReference(projectId, input, { allowOrigins: [origin] });
   const shot = async (input: Parameters<typeof browseReference>[1]) => {
     const r = await act(input);
     expect(typeof r).toBe("object");
@@ -479,11 +588,16 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     const away = await shot({ action: "click", ref: ref(home.text, "Away") });
     expect(away.text).toContain("That link was not followed: not-a-reference.example is not a reference site");
     expect(away.text).toContain(`URL: ${origin}/`);
-    await expect(act({ action: "open", url: `${origin}/out` })).rejects.toThrow(/not-a-reference\.example is not a reference site/);
+    await expect(act({ action: "open", url: `${origin}/out` })).rejects.toThrow(
+      /not-a-reference\.example is not a reference site/,
+    );
   });
 
   it("runs several opens sent together in order, each with its own screenshot", async () => {
-    const [a, b] = (await Promise.all([act({ action: "open", url: `${origin}/` }), act({ action: "open", url: `${origin}/two` })])) as (ScreenshotResult & { text: string })[];
+    const [a, b] = (await Promise.all([
+      act({ action: "open", url: `${origin}/` }),
+      act({ action: "open", url: `${origin}/two` }),
+    ])) as (ScreenshotResult & { text: string })[];
     expect(a!.text).toContain("Title: Gallery");
     expect(b!.text).toContain("Title: Two");
     expect(a!.base64).not.toBe(b!.base64);
@@ -495,19 +609,33 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     expect(loads["/cached?a"]).toBe(1);
 
     // Another project, later: the same screenshot and refs, no page load.
-    const again = (await browseReference("ref-cache-2", { action: "open", url: `${origin}/cached?a` }, { allowOrigins: [origin] })) as ScreenshotResult & { text: string };
-    expect(again.text.split("\n")[1]).toMatch(/^Note: from the reference cache \(saved moments ago\), no browser was opened/);
+    const again = (await browseReference(
+      "ref-cache-2",
+      { action: "open", url: `${origin}/cached?a` },
+      { allowOrigins: [origin] },
+    )) as ScreenshotResult & { text: string };
+    expect(again.text.split("\n")[1]).toMatch(
+      /^Note: from the reference cache \(saved moments ago\), no browser was opened/,
+    );
     expect(again.base64).toBe(first.base64);
     expect(again.text).toContain('link "Second page" → /two');
     expect(loads["/cached?a"]).toBe(1);
     // A different viewport is a different picture.
-    await browseReference("ref-cache-2", { action: "open", url: `${origin}/cached?a`, width: 390 }, { allowOrigins: [origin] });
+    await browseReference(
+      "ref-cache-2",
+      { action: "open", url: `${origin}/cached?a`, width: 390 },
+      { allowOrigins: [origin] },
+    );
     expect(loads["/cached?a"]).toBe(2);
 
     // Acting on the cached page loads it, then the click lands on the element the ref meant.
     await browseReference("ref-cache-3", { action: "open", url: `${origin}/cached?a` }, { allowOrigins: [origin] });
     expect(loads["/cached?a"]).toBe(2);
-    const clicked = (await browseReference("ref-cache-3", { action: "click", ref: ref(again.text, "Second page") }, { allowOrigins: [origin] })) as ScreenshotResult & { text: string };
+    const clicked = (await browseReference(
+      "ref-cache-3",
+      { action: "click", ref: ref(again.text, "Second page") },
+      { allowOrigins: [origin] },
+    )) as ScreenshotResult & { text: string };
     expect(loads["/cached?a"]).toBe(3);
     expect(clicked.text).toContain(`URL: ${origin}/two`);
 
@@ -515,10 +643,20 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     const fresh = await shot({ action: "open", url: `${origin}/cached?a`, fresh: true });
     expect(fresh.text).not.toContain("reference cache");
     expect(loads["/cached?a"]).toBe(4);
-    await expect(browseReference("ref-cache-2", { action: "open", url: `${origin}/cached?a` })).rejects.toThrow(/only https/);
+    await expect(browseReference("ref-cache-2", { action: "open", url: `${origin}/cached?a` })).rejects.toThrow(
+      /only https/,
+    );
     // cache: false neither reads nor writes.
-    await browseReference("ref-cache-4", { action: "open", url: `${origin}/cached?b` }, { allowOrigins: [origin], cache: false });
-    await browseReference("ref-cache-4", { action: "open", url: `${origin}/cached?b` }, { allowOrigins: [origin], cache: false });
+    await browseReference(
+      "ref-cache-4",
+      { action: "open", url: `${origin}/cached?b` },
+      { allowOrigins: [origin], cache: false },
+    );
+    await browseReference(
+      "ref-cache-4",
+      { action: "open", url: `${origin}/cached?b` },
+      { allowOrigins: [origin], cache: false },
+    );
     expect(loads["/cached?b"]).toBe(2);
   });
 
@@ -527,7 +665,8 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     const text = (await act({ action: "read" })) as string;
     const before = loads["/two"];
     // Another project sees the page and reads it without a browser.
-    const other = (input: Parameters<typeof browseReference>[1]) => browseReference("ref-cache-5", input, { allowOrigins: [origin] });
+    const other = (input: Parameters<typeof browseReference>[1]) =>
+      browseReference("ref-cache-5", input, { allowOrigins: [origin] });
     await other({ action: "open", url: `${origin}/two` });
     const cachedText = (await other({ action: "read" })) as string;
     expect(cachedText.split("\n")[1]).toMatch(/from the reference cache/);
@@ -541,14 +680,21 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     const seen = await shot({ action: "open", url: `${origin}/changing` });
     const stale = (await other({ action: "open", url: `${origin}/changing` })) as ScreenshotResult & { text: string };
     expect(stale.text).toContain("Block 1");
-    const result = (await other({ action: "click", ref: ref(seen.text, "Block 1") })) as ScreenshotResult & { text: string };
+    const result = (await other({ action: "click", ref: ref(seen.text, "Block 1") })) as ScreenshotResult & {
+      text: string;
+    };
     expect(result.text.split("\n")[1]).toMatch(/the page changed since it was cached, so click \d+ was not done/);
     expect(result.text).toContain("Block 2");
     expect(result.text).toContain(`URL: ${origin}/changing`);
   });
 
   it("collects a gallery into the library, finds designs without a browser, and marks what is new a sync later", async () => {
-    const gallery: LibrarySite = { origin, seeds: ["/gallery"], listings: /^\/gallery\/[a-z]+$/, items: /^\/design\/[a-z0-9-]+$/ };
+    const gallery: LibrarySite = {
+      origin,
+      seeds: ["/gallery"],
+      listings: /^\/gallery\/[a-z]+$/,
+      items: /^\/design\/[a-z0-9-]+$/,
+    };
     const sync = () => syncReferences({ sites: [gallery], allowOrigins: [origin], pauseMs: 0 });
     const hosts = ["127.0.0.1"];
 
@@ -569,7 +715,11 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     // A site the user no longer allows is not offered.
     expect(await searchLibrary("pricing", ["shadcnspace.com"])).toMatch(/Nothing in the library matches/);
     // The listing pages the sync opened are in the page cache: a design turn sees them without a page load.
-    const cached = (await browseReference("ref-library-user", { action: "open", url: `${origin}/gallery/pricing` }, { allowOrigins: [origin] })) as ScreenshotResult & { text: string };
+    const cached = (await browseReference(
+      "ref-library-user",
+      { action: "open", url: `${origin}/gallery/pricing` },
+      { allowOrigins: [origin] },
+    )) as ScreenshotResult & { text: string };
     expect(cached.text).toContain("from the reference cache");
     expect(loads["/gallery/pricing"]).toBe(1);
 
@@ -578,9 +728,15 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     const second = await sync();
     expect(second).toMatchObject({ pages: 3, items: 5, newItems: 1 });
     expect(loads["/gallery/pricing"]).toBe(2);
-    expect(await searchLibrary(undefined, hosts)).toContain(`- Pricing 3 - Toggle between plans → ${origin}/design/pricing-3 [new]`);
+    expect(await searchLibrary(undefined, hosts)).toContain(
+      `- Pricing 3 - Toggle between plans → ${origin}/design/pricing-3 [new]`,
+    );
     expect(await searchLibrary("pricing", hosts)).toMatch(/Pricing 3 - Toggle between plans → .* \[new\]/);
-    expect((await loadLibrary()).pages.map((p) => p.title).sort()).toEqual(["Gallery index", "Hero blocks", "Pricing blocks"]);
+    expect((await loadLibrary()).pages.map((p) => p.title).sort()).toEqual([
+      "Gallery index",
+      "Hero blocks",
+      "Pricing blocks",
+    ]);
   });
 
   it("finds links across the page and shows motion as frames", async () => {

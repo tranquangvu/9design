@@ -59,11 +59,24 @@ function systemCandidates(): string[] {
     return [...apps.map((a) => `/Applications/${a}`), ...apps.map((a) => join(homedir(), "Applications", a))];
   }
   if (process.platform === "win32") {
-    const roots = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean) as string[];
-    const rel = ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe", "BraveSoftware\\Brave-Browser\\Application\\brave.exe"];
+    const roots = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(
+      Boolean,
+    ) as string[];
+    const rel = [
+      "Google\\Chrome\\Application\\chrome.exe",
+      "Microsoft\\Edge\\Application\\msedge.exe",
+      "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    ];
     return roots.flatMap((r) => rel.map((p) => join(r, p)));
   }
-  const names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
+  const names = [
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "brave-browser",
+  ];
   const dirs = (process.env.PATH ?? "").split(":").concat(["/usr/bin", "/usr/local/bin", "/snap/bin"]);
   return names.flatMap((n) => dirs.map((d) => join(d, n)));
 }
@@ -83,7 +96,8 @@ export async function findBrowser(): Promise<BrowserInfo | null> {
       (b) => b.browser === BrowserKind.CHROMEHEADLESSSHELL || b.browser === BrowserKind.CHROME,
     );
     const pick = installed.at(-1);
-    if (pick && (await executable(pick.executablePath))) return { path: pick.executablePath, shell: pick.browser === BrowserKind.CHROMEHEADLESSSHELL };
+    if (pick && (await executable(pick.executablePath)))
+      return { path: pick.executablePath, shell: pick.browser === BrowserKind.CHROMEHEADLESSSHELL };
   } catch {
     // no cache dir yet
   }
@@ -97,7 +111,13 @@ export async function installBrowser(onProgress?: (done: number, total: number) 
   if (!platform) throw new Error("This platform is not supported by Chrome for Testing.");
   const browser = BrowserKind.CHROMEHEADLESSSHELL;
   const buildId = await resolveBuildId(browser, platform, "stable");
-  const installed = await install({ browser, buildId, platform, cacheDir: BROWSERS_DIR, ...(onProgress ? { downloadProgressCallback: onProgress } : {}) });
+  const installed = await install({
+    browser,
+    buildId,
+    platform,
+    cacheDir: BROWSERS_DIR,
+    ...(onProgress ? { downloadProgressCallback: onProgress } : {}),
+  });
   return installed.executablePath;
 }
 
@@ -167,7 +187,15 @@ class BrowserPool {
       executablePath: info.path,
       headless: info.shell ? "shell" : true,
       pipe: true,
-      args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb"],
+      args: [
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-sync",
+        "--mute-audio",
+        "--hide-scrollbars",
+        "--force-color-profile=srgb",
+      ],
     });
     browser.on("disconnected", () => {
       this.browser = undefined;
@@ -189,31 +217,57 @@ export interface Snapshot {
   warnings: string[];
 }
 
+/** Serve the document in the locked-down page (see `answer`) and wait for it to load. */
+async function loadDocument(
+  page: Page,
+  document: string,
+  viewport: { width: number; height: number; deviceScaleFactor?: number },
+  failedImages: Set<string>,
+  documentOnly = false,
+) {
+  await page.setViewport({ deviceScaleFactor: 1, ...viewport });
+  await page.setRequestInterception(true);
+  page.on("request", (req) => void answer(req, document, failedImages, documentOnly));
+  await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+}
+
+/** Web fonts make text measure like it will in Figma. NINEDESIGN_HTML_FONTS=off skips them (tests, offline). */
+async function loadWebFonts(page: Page) {
+  if (process.env.NINEDESIGN_HTML_FONTS === "off") return;
+  const stacks = (await page.evaluate(FAMILIES_SCRIPT)) as string[];
+  const families = [...new Set(stacks.map(primaryFamily))]
+    .filter((f) => !SYSTEM_FONTS.has(f.toLowerCase()))
+    .slice(0, MAX_FONT_FAMILIES);
+  if (families.length) await page.evaluate(LOAD_FONTS_SCRIPT(families.map(fontUrls), FONT_TIMEOUT_MS));
+}
+
+/** The size of the design: the body's first element (the viewport may be taller than the frame). */
+const FIRST_BOX_SCRIPT =
+  "(() => { const el = document.body.firstElementChild || document.body; const r = el.getBoundingClientRect(); return { w: Math.ceil(r.width), h: Math.ceil(r.height) }; })()";
+
 /** Lay out a full HTML document at the given viewport and read back the box tree. */
-export async function snapshot(document: string, viewport: { width: number; height: number }, signal?: AbortSignal): Promise<Snapshot> {
+export async function snapshot(
+  document: string,
+  viewport: { width: number; height: number },
+  signal?: AbortSignal,
+): Promise<Snapshot> {
   const { page, release } = await browserPool.page();
   const failedImages = new Set<string>();
   const onAbort = () => void page.close().catch(() => {});
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    await page.setViewport({ width: viewport.width, height: viewport.height, deviceScaleFactor: 1 });
-    await page.setRequestInterception(true);
-    page.on("request", (req) => void answer(req, document, failedImages));
-    await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-
-    // Web fonts make text measure like it will in Figma. NINEDESIGN_HTML_FONTS=off skips them (tests, offline).
-    if (process.env.NINEDESIGN_HTML_FONTS !== "off") {
-      const stacks = (await page.evaluate(FAMILIES_SCRIPT)) as string[];
-      const families = [...new Set(stacks.map(primaryFamily))].filter((f) => !SYSTEM_FONTS.has(f.toLowerCase())).slice(0, MAX_FONT_FAMILIES);
-      if (families.length) await page.evaluate(LOAD_FONTS_SCRIPT(families.map(fontUrls), FONT_TIMEOUT_MS));
-    }
+    await loadDocument(page, document, { width: viewport.width, height: viewport.height }, failedImages);
+    await loadWebFonts(page);
 
     const root = (await page.evaluate(EXTRACT_SCRIPT)) as RawEl;
     if (signal?.aborted) throw new Error("Aborted by the user.");
-    const warnings = failedImages.size ? [`${failedImages.size} image(s) could not be downloaded (only https PNG/JPEG/GIF from public hosts)`] : [];
+    const warnings = failedImages.size
+      ? [`${failedImages.size} image(s) could not be downloaded (only https PNG/JPEG/GIF from public hosts)`]
+      : [];
     return { root, warnings };
   } catch (err) {
-    if (signal?.aborted) throw new Error("Aborted by the user.");
+    // Aborting closes the page, which fails whatever was in flight: report the abort, not that.
+    if (signal?.aborted) throw new Error("Aborted by the user.", { cause: err });
     throw err;
   } finally {
     signal?.removeEventListener("abort", onAbort);
@@ -222,26 +276,25 @@ export async function snapshot(document: string, viewport: { width: number; heig
 }
 
 /** A full-page PNG of an HTML document in the same locked-down page (for evals). */
-export async function screenshotHtml(document: string, width: number): Promise<{ base64: string; width: number; height: number }> {
+export async function screenshotHtml(
+  document: string,
+  width: number,
+): Promise<{ base64: string; width: number; height: number }> {
   const { page, release } = await browserPool.page();
   const failedImages = new Set<string>();
   try {
-    await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
-    await page.setRequestInterception(true);
-    page.on("request", (req) => void answer(req, document, failedImages));
-    await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-    if (process.env.NINEDESIGN_HTML_FONTS !== "off") {
-      const stacks = (await page.evaluate(FAMILIES_SCRIPT)) as string[];
-      const families = [...new Set(stacks.map(primaryFamily))].filter((f) => !SYSTEM_FONTS.has(f.toLowerCase())).slice(0, MAX_FONT_FAMILIES);
-      if (families.length) await page.evaluate(LOAD_FONTS_SCRIPT(families.map(fontUrls), FONT_TIMEOUT_MS));
-    }
-    // The design is the body's first element: shoot exactly its box (the viewport may be taller than the frame).
-    const box = (await page.evaluate(
-      "(() => { const el = document.body.firstElementChild || document.body; const r = el.getBoundingClientRect(); return { w: Math.ceil(r.width), h: Math.ceil(r.height) }; })()",
-    )) as { w: number; h: number };
+    await loadDocument(page, document, { width, height: 900 }, failedImages);
+    await loadWebFonts(page);
+
+    // Shoot exactly the design's box.
+    const box = (await page.evaluate(FIRST_BOX_SCRIPT)) as { w: number; h: number };
     const height = Math.max(1, Math.min(8000, box.h));
     await page.setViewport({ width, height: Math.max(height, 100), deviceScaleFactor: 1 });
-    const base64 = (await page.screenshot({ type: "png", encoding: "base64", clip: { x: 0, y: 0, width: Math.min(width, Math.max(1, box.w)), height } })) as string;
+    const base64 = (await page.screenshot({
+      type: "png",
+      encoding: "base64",
+      clip: { x: 0, y: 0, width: Math.min(width, Math.max(1, box.w)), height },
+    })) as string;
     return { base64, width: Math.min(width, box.w), height };
   } finally {
     await release();
@@ -252,20 +305,26 @@ export async function screenshotHtml(document: string, width: number): Promise<{
  * A quick look at HTML that is still being written: the same locked-down page, but nothing is
  * fetched (no images, no web fonts) so it takes a fraction of a second. JPEG, scaled to ~840px wide (sharp enough to enlarge).
  */
-export async function previewHtml(document: string, width: number, viewportHeight: number, maxHeight: number): Promise<{ base64: string; width: number; height: number }> {
+export async function previewHtml(
+  document: string,
+  width: number,
+  viewportHeight: number,
+  maxHeight: number,
+): Promise<{ base64: string; width: number; height: number }> {
   const { page, release } = await browserPool.page();
   try {
     const scale = Math.min(1, 840 / width);
-    await page.setViewport({ width, height: viewportHeight, deviceScaleFactor: scale });
-    await page.setRequestInterception(true);
-    page.on("request", (req) => void answer(req, document, new Set(), true));
-    await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-    const box = (await page.evaluate(
-      "(() => { const el = document.body.firstElementChild || document.body; const r = el.getBoundingClientRect(); return { w: Math.ceil(r.width), h: Math.ceil(r.height) }; })()",
-    )) as { w: number; h: number };
+    await loadDocument(page, document, { width, height: viewportHeight, deviceScaleFactor: scale }, new Set(), true);
+
+    const box = (await page.evaluate(FIRST_BOX_SCRIPT)) as { w: number; h: number };
     const height = Math.max(1, Math.min(maxHeight, Math.max(box.h, viewportHeight)));
     await page.setViewport({ width, height, deviceScaleFactor: scale });
-    const base64 = (await page.screenshot({ type: "jpeg", quality: 70, encoding: "base64", clip: { x: 0, y: 0, width, height } })) as string;
+    const base64 = (await page.screenshot({
+      type: "jpeg",
+      quality: 70,
+      encoding: "base64",
+      clip: { x: 0, y: 0, width, height },
+    })) as string;
     return { base64, width: Math.round(width * scale), height: Math.round(height * scale) };
   } finally {
     await release();
@@ -275,22 +334,33 @@ export async function previewHtml(document: string, width: number, viewportHeigh
 /** Google Fonts CSS URLs to try for a family: variable weights with italics, weights only, then the plain family. */
 function fontUrls(family: string): string[] {
   const base = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}`;
-  return [`${base}:ital,wght@0,100..900;1,100..900&display=block`, `${base}:wght@100..900&display=block`, `${base}&display=block`];
+  return [
+    `${base}:ital,wght@0,100..900;1,100..900&display=block`,
+    `${base}:wght@100..900&display=block`,
+    `${base}&display=block`,
+  ];
 }
 
 async function answer(req: HTTPRequest, document: string, failedImages: Set<string>, documentOnly = false) {
   try {
     const url = req.url();
     if (url === ORIGIN) {
-      return await req.respond({ status: 200, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": CSP }, body: document });
+      return await req.respond({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        headers: { "content-security-policy": CSP },
+        body: document,
+      });
     }
     if (req.isNavigationRequest() || documentOnly) return await req.abort("blockedbyclient");
     const parsed = new URL(url);
     const type = req.resourceType();
-    if (parsed.protocol === "https:" && FONT_HOSTS.has(parsed.hostname) && (type === "stylesheet" || type === "font")) return await req.continue();
+    if (parsed.protocol === "https:" && FONT_HOSTS.has(parsed.hostname) && (type === "stylesheet" || type === "font"))
+      return await req.continue();
     if (type === "image" && parsed.protocol === "https:") {
       const asset = await fetchImage(url);
-      if (asset.kind === "image") return await req.respond({ status: 200, contentType: asset.mime, body: Buffer.from(asset.base64, "base64") });
+      if (asset.kind === "image")
+        return await req.respond({ status: 200, contentType: asset.mime, body: Buffer.from(asset.base64, "base64") });
       failedImages.add(url);
     }
     return await req.abort("blockedbyclient");

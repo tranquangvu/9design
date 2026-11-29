@@ -49,7 +49,8 @@ export const KITS: Record<StyleId, Kit> = {
     switch: "rounded-full shadow-xs",
     alert: "rounded-lg border px-4 py-3 text-sm",
     label: "text-sm font-medium",
-    notes: "Classic, balanced product UI: medium density (gap-4/6, p-6 cards), subtle shadow-xs on controls and cards, thin borders.",
+    notes:
+      "Classic, balanced product UI: medium density (gap-4/6, p-6 cards), subtle shadow-xs on controls and cards, thin borders.",
   },
   nova: {
     button: "rounded-lg text-sm font-medium",
@@ -87,7 +88,8 @@ export const KITS: Record<StyleId, Kit> = {
     switch: "rounded-full",
     alert: "rounded-lg border px-4 py-3 text-sm",
     label: "text-sm font-medium",
-    notes: "Soft and friendly: pill buttons and inputs, large card radius, generous spacing (gap-6, p-6), tinted input fills.",
+    notes:
+      "Soft and friendly: pill buttons and inputs, large card radius, generous spacing (gap-6, p-6), tinted input fills.",
   },
   lyra: {
     button: "rounded-none text-xs font-medium",
@@ -106,7 +108,8 @@ export const KITS: Record<StyleId, Kit> = {
     switch: "rounded-full",
     alert: "rounded-none border px-2.5 py-2 text-xs",
     label: "text-xs font-medium",
-    notes: "Boxy and sharp: no rounding anywhere (rounded-none), small type (text-xs), 1px rings and borders, dense grids. Pairs with mono fonts.",
+    notes:
+      "Boxy and sharp: no rounding anywhere (rounded-none), small type (text-xs), 1px rings and borders, dense grids. Pairs with mono fonts.",
   },
   mira: {
     button: "rounded-md text-xs/relaxed font-medium",
@@ -125,7 +128,8 @@ export const KITS: Record<StyleId, Kit> = {
     switch: "rounded-full",
     alert: "rounded-lg border px-2 py-1.5 text-xs/relaxed",
     label: "text-xs font-medium",
-    notes: "Compact, information-dense interfaces (dashboards, tools): small controls (h-7), text-xs/sm, tight gaps (gap-2/3), p-4 cards.",
+    notes:
+      "Compact, information-dense interfaces (dashboards, tools): small controls (h-7), text-xs/sm, tight gaps (gap-2/3), p-4 cards.",
   },
   luma: {
     button: "rounded-4xl text-sm font-medium",
@@ -144,7 +148,8 @@ export const KITS: Record<StyleId, Kit> = {
     switch: "rounded-full border-2 border-transparent",
     alert: "rounded-2xl border px-4 py-3 text-sm",
     label: "text-sm font-medium",
-    notes: "Fluid, luminous and soft: very round shapes, borderless filled inputs, floating cards with shadow-md and faint rings, airy spacing.",
+    notes:
+      "Fluid, luminous and soft: very round shapes, borderless filled inputs, floating cards with shadow-md and faint rings, airy spacing.",
   },
   sera: {
     button: "rounded-none text-xs font-semibold uppercase tracking-widest",
@@ -156,14 +161,16 @@ export const KITS: Record<StyleId, Kit> = {
     cardHeader: "gap-1.5",
     cardTitle: "text-lg font-semibold uppercase tracking-wider",
     cardDescription: "text-sm leading-relaxed text-muted-foreground",
-    badge: "rounded-none border-0 bg-transparent! px-0 text-[0.625rem] font-semibold uppercase tracking-widest text-foreground!",
+    badge:
+      "rounded-none border-0 bg-transparent! px-0 text-[0.625rem] font-semibold uppercase tracking-widest text-foreground!",
     tabs: "p-1",
     tab: "px-4 py-1.5 text-xs font-semibold uppercase tracking-wider",
     checkbox: "rounded-none border border-input",
     switch: "rounded-none",
     alert: "rounded-none border bg-background px-4 py-3 text-sm",
     label: "text-xs font-semibold uppercase tracking-wider",
-    notes: "Editorial and typographic: uppercase, widely tracked labels and buttons, underlined inputs, no rounding, big whitespace (p-8, gap-8+), strong type hierarchy. Serif headings suit it.",
+    notes:
+      "Editorial and typographic: uppercase, widely tracked labels and buttons, underlined inputs, no rounding, big whitespace (p-8, gap-8+), strong type hierarchy. Serif headings suit it.",
   },
   rhea: {
     button: "rounded-2xl text-sm font-medium",
@@ -182,7 +189,8 @@ export const KITS: Record<StyleId, Kit> = {
     switch: "rounded-2xl border-2 border-transparent",
     alert: "rounded-2xl border px-4 py-3 text-sm",
     label: "text-sm font-medium",
-    notes: "Like Luma but compact: soft rounded shapes and filled inputs at smaller sizes (h-8 controls, p-5 cards, gap-3/4).",
+    notes:
+      "Like Luma but compact: soft rounded shapes and filled inputs at smaller sizes (h-8 controls, p-5 cards, gap-3/4).",
   },
 };
 
@@ -190,10 +198,14 @@ export const KITS: Record<StyleId, Kit> = {
 export function kitCss(style: StyleId): string {
   const k = KITS[style];
   const sp = k.cardSpace;
-  const rule = (selector: string, classes: string) => (classes.trim() ? `  ${selector} { @apply ${classes.trim()}; }` : "");
+  const rule = (selector: string, classes: string) =>
+    classes.trim() ? `  ${selector} { @apply ${classes.trim()}; }` : "";
   return [
     "@layer components {",
-    rule(".ds-btn", `inline-flex shrink-0 items-center justify-center whitespace-nowrap border border-transparent bg-primary text-primary-foreground ${k.button} ${k.sizes.md}`),
+    rule(
+      ".ds-btn",
+      `inline-flex shrink-0 items-center justify-center whitespace-nowrap border border-transparent bg-primary text-primary-foreground ${k.button} ${k.sizes.md}`,
+    ),
     rule(".ds-btn-sm", k.sizes.sm),
     rule(".ds-btn-lg", k.sizes.lg),
     rule(".ds-btn-icon", `${k.sizes.icon} px-0`),
@@ -202,7 +214,10 @@ export function kitCss(style: StyleId): string {
     rule(".ds-btn-ghost", "bg-transparent text-foreground"),
     rule(".ds-btn-destructive", "bg-destructive/10 text-destructive"),
     rule(".ds-btn-link", "h-auto bg-transparent px-0 text-primary underline underline-offset-4"),
-    rule(".ds-badge", `inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap border border-transparent bg-primary text-primary-foreground ${k.badge}`),
+    rule(
+      ".ds-badge",
+      `inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap border border-transparent bg-primary text-primary-foreground ${k.badge}`,
+    ),
     rule(".ds-badge-secondary", "bg-secondary text-secondary-foreground"),
     rule(".ds-badge-outline", "border-border bg-transparent text-foreground"),
     rule(".ds-badge-destructive", "bg-destructive/10 text-destructive"),
@@ -218,19 +233,31 @@ export function kitCss(style: StyleId): string {
     rule(".ds-select", "justify-between"),
     rule(".ds-textarea", `flex min-h-16 w-full text-foreground ${k.input} h-auto py-2`),
     rule(".ds-textarea::placeholder", "text-muted-foreground"),
-    rule(".ds-checkbox", `inline-flex size-4 shrink-0 items-center justify-center text-primary-foreground ${k.checkbox}`),
+    rule(
+      ".ds-checkbox",
+      `inline-flex size-4 shrink-0 items-center justify-center text-primary-foreground ${k.checkbox}`,
+    ),
     rule(".ds-checkbox-checked", "border-primary bg-primary"),
     rule(".ds-switch", `inline-flex h-[1.15rem] w-8 shrink-0 items-center bg-input p-px ${k.switch}`),
     rule(".ds-switch-on", "justify-end bg-primary"),
     rule(".ds-switch-thumb", "size-4 rounded-full bg-background shadow-sm"),
     rule(".ds-tabs", `inline-flex w-fit items-center bg-muted text-muted-foreground ${k.tabs}`),
-    rule(".ds-tab", `inline-flex items-center justify-center gap-1.5 whitespace-nowrap border border-transparent ${k.tab}`),
+    rule(
+      ".ds-tab",
+      `inline-flex items-center justify-center gap-1.5 whitespace-nowrap border border-transparent ${k.tab}`,
+    ),
     rule(".ds-tab-active", "bg-background text-foreground shadow-sm"),
     rule(".ds-alert", `flex w-full items-start gap-2.5 bg-card text-card-foreground ${k.alert}`),
     rule(".ds-alert-destructive", "text-destructive"),
-    rule(".ds-avatar", "inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-medium text-muted-foreground"),
+    rule(
+      ".ds-avatar",
+      "inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-medium text-muted-foreground",
+    ),
     rule(".ds-separator", "h-px w-full shrink-0 bg-border"),
-    rule(".ds-kbd", "inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-muted px-1 font-mono text-xs text-muted-foreground"),
+    rule(
+      ".ds-kbd",
+      "inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-muted px-1 font-mono text-xs text-muted-foreground",
+    ),
     // Interaction states (component variants State=Hover|Pressed|Focus|Disabled, or for drawing a state).
     rule(".ds-btn.ds-state-hover", "bg-primary/90"),
     rule(".ds-btn-secondary.ds-state-hover", "bg-secondary/80"),
@@ -247,38 +274,62 @@ export function kitCss(style: StyleId): string {
     rule(".ds-state-focus", "border-ring ring-[3px] ring-ring/50"),
     rule(".ds-state-disabled", "opacity-50"),
     // More components.
-    rule(".ds-radio", `inline-flex size-4 shrink-0 items-center justify-center rounded-full ${k.checkbox.replace(/rounded-\S+/, "")}`),
+    rule(
+      ".ds-radio",
+      `inline-flex size-4 shrink-0 items-center justify-center rounded-full ${k.checkbox.replace(/rounded-\S+/, "")}`,
+    ),
     rule(".ds-radio-checked", "border-primary"),
     rule(".ds-radio-dot", "size-2 rounded-full bg-primary"),
-    rule(".ds-chip", `inline-flex h-8 w-fit shrink-0 items-center gap-1.5 whitespace-nowrap border border-border bg-background px-3 text-foreground ${k.tab.replace(/p[xy]-\S+/g, "")} rounded-full`),
+    rule(
+      ".ds-chip",
+      `inline-flex h-8 w-fit shrink-0 items-center gap-1.5 whitespace-nowrap border border-border bg-background px-3 text-foreground ${k.tab.replace(/p[xy]-\S+/g, "")} rounded-full`,
+    ),
     rule(".ds-chip-selected", "border-primary bg-primary text-primary-foreground"),
-    rule(".ds-nav-item", `flex h-9 w-full items-center gap-2 px-2 text-muted-foreground ${k.tab.replace(/p[xy]-\S+/g, "")}`),
+    rule(
+      ".ds-nav-item",
+      `flex h-9 w-full items-center gap-2 px-2 text-muted-foreground ${k.tab.replace(/p[xy]-\S+/g, "")}`,
+    ),
     rule(".ds-nav-item-active", "bg-accent text-accent-foreground"),
-    rule(".ds-menu", "flex min-w-48 flex-col rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"),
+    rule(
+      ".ds-menu",
+      "flex min-w-48 flex-col rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+    ),
     rule(".ds-menu-item", "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm"),
     rule(".ds-menu-item-hover", "bg-accent text-accent-foreground"),
     rule(".ds-menu-item-disabled", "opacity-50"),
     rule(".ds-menu-label", "px-2 py-1.5 text-xs font-medium text-muted-foreground"),
     rule(".ds-menu-separator", "-mx-1 my-1 h-px bg-border"),
     rule(".ds-tooltip", "inline-flex w-fit items-center rounded-md bg-foreground px-3 py-1.5 text-xs text-background"),
-    rule(".ds-toast", "flex w-[356px] items-start gap-3 rounded-lg border border-border bg-popover p-4 text-sm text-popover-foreground shadow-lg"),
+    rule(
+      ".ds-toast",
+      "flex w-[356px] items-start gap-3 rounded-lg border border-border bg-popover p-4 text-sm text-popover-foreground shadow-lg",
+    ),
     rule(".ds-toast-success", "text-foreground"),
     rule(".ds-toast-destructive", "border-destructive/30 text-destructive"),
-    rule(".ds-dialog", "flex w-[440px] flex-col gap-4 rounded-lg border border-border bg-background p-6 text-foreground shadow-lg"),
+    rule(
+      ".ds-dialog",
+      "flex w-[440px] flex-col gap-4 rounded-lg border border-border bg-background p-6 text-foreground shadow-lg",
+    ),
     rule(".ds-dialog-title", "text-lg font-semibold leading-none"),
     rule(".ds-dialog-description", "text-sm text-muted-foreground"),
     rule(".ds-dialog-footer", "flex justify-end gap-2"),
     rule(".ds-progress", "h-2 w-full overflow-hidden rounded-full bg-primary/20"),
     rule(".ds-progress-bar", "h-full rounded-full bg-primary"),
     rule(".ds-skeleton", "rounded-md bg-accent"),
-    rule(".ds-pagination-item", `inline-flex ${k.sizes.icon} items-center justify-center border border-transparent text-foreground ${k.button}`),
+    rule(
+      ".ds-pagination-item",
+      `inline-flex ${k.sizes.icon} items-center justify-center border border-transparent text-foreground ${k.button}`,
+    ),
     rule(".ds-pagination-item-active", `border-border bg-background ${k.outline}`),
     rule(".ds-breadcrumb", "flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"),
     rule(".ds-breadcrumb-current", "text-foreground"),
     rule(".ds-table", "w-full caption-bottom text-sm"),
     rule(".ds-th", "h-10 border-b border-border px-2 text-left align-middle font-medium text-muted-foreground"),
     rule(".ds-td", "border-b border-border p-2 align-middle"),
-    rule(".ds-empty", "flex w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-12 text-center"),
+    rule(
+      ".ds-empty",
+      "flex w-full flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-12 text-center",
+    ),
     "}",
   ]
     .filter(Boolean)

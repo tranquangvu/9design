@@ -6,9 +6,10 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { TOOL_INPUTS, type ScreenshotResult, type ToolName, type ToolSource } from "@9design/shared";
 import { PLUGIN_TOOL_DESCRIPTIONS } from "./tools";
 import type { Config } from "./config";
-import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./localTools";
+import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./local-tools";
 import { MCP_INSTRUCTIONS, workspaceSections } from "./prompt";
 import type { Connection } from "./server";
+import { VERSION } from "./version";
 
 /**
  * MCP endpoint used by the user's own agent CLIs (signed in with their own
@@ -25,7 +26,6 @@ import type { Connection } from "./server";
  */
 
 const MAX_BODY = 4 * 1024 * 1024;
-import { VERSION } from "./version";
 
 /**
  * A short-lived token handed to a Claude Code process the companion started for
@@ -104,8 +104,20 @@ export async function handleMcpRequest(
   // Stateless: a fresh server + transport per request (no session state to leak or expire).
   const server = buildServer(
     turn
-      ? { resolve: () => turn.connection, source: "agent", localTools: turn.localTools, ...(turn.canvasTools ? { canvasTools: turn.canvasTools } : {}), instructions: BASE_SYSTEM_NOTE, onTool: turn.onTool }
-      : { resolve: () => requirePlugin(hub), source: "mcp", localTools: DEFAULT_MCP_LOCAL_TOOLS, instructions: MCP_INSTRUCTIONS },
+      ? {
+          resolve: () => turn.connection,
+          source: "agent",
+          localTools: turn.localTools,
+          ...(turn.canvasTools ? { canvasTools: turn.canvasTools } : {}),
+          instructions: BASE_SYSTEM_NOTE,
+          onTool: turn.onTool,
+        }
+      : {
+          resolve: () => requirePlugin(hub),
+          source: "mcp",
+          localTools: DEFAULT_MCP_LOCAL_TOOLS,
+          instructions: MCP_INSTRUCTIONS,
+        },
   );
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
@@ -133,7 +145,13 @@ const BASE_SYSTEM_NOTE = "Tools for the 9design Figma canvas. Follow the system 
 function buildServer({ resolve, source, localTools, canvasTools, instructions, onTool }: Routing): McpServer {
   const server = new McpServer({ name: "9design", version: VERSION }, { instructions });
 
-  const readOnly = new Set<ToolName>(["get_selection", "screenshot", "get_design_context", "get_page_overview", "check_design"]);
+  const readOnly = new Set<ToolName>([
+    "get_selection",
+    "screenshot",
+    "get_design_context",
+    "get_page_overview",
+    "check_design",
+  ]);
   for (const name of Object.keys(TOOL_INPUTS) as ToolName[]) {
     if (canvasTools && !canvasTools.includes(name)) continue;
     server.registerTool(
@@ -167,7 +185,9 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
         const brief = sections.some((s) => s.startsWith("# Project brief"))
           ? ""
           : "\n\n# Project brief\n(none yet — offer to set up the project: inspect the file and call write_project_brief)";
-        return text(`# Figma\nFile: ${fileName}\nPage: ${pageName}\nSelection:\n${sel}${brief}\n\n${sections.join("\n\n")}`.trim());
+        return text(
+          `# Figma\nFile: ${fileName}\nPage: ${pageName}\nSelection:\n${sel}${brief}\n\n${sections.join("\n\n")}`.trim(),
+        );
       }),
   );
 
@@ -177,25 +197,9 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
       guard(async () => {
         const c = resolve();
         onTool?.(name);
-        const ctx: LocalToolContext = {
-          projectId: c.projectId,
-          notify: (msg) => c.notify(msg),
-          workspaceChanged: () => void c.sendWorkspace().catch(() => {}),
-          callTool: (tool, input) => c.callTool(tool, input, source),
-          // Turns the companion started build flows page by page; an external terminal agent builds them itself.
-          flow: c.flowHooks(source === "agent"),
-          review: c.reviewHooks(),
-          photoKeys: () => c.photoKeys(),
-          imageKeys: () => c.imageKeys(),
-          editor: () => c.context.editor ?? "figma",
-          attachment: (i) => c.attachmentAt(i),
-          replyComment: (id, message) => c.replyCommentFromTool(id, message),
-          ...(c.usabilityContext() ? { usability: c.usabilityContext()! } : {}),
-          setDesignSystem: (system) => c.setDesignSystemFromTool(system),
-          ensureDesignSystem: () => c.ensureDesignSystem(),
-          referenceHosts: () => c.referenceHosts(),
-        };
-        return toResult(await (t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>)(args, ctx));
+        // The same context as the built-in agent's local tools: the tools behave the same either way.
+        const run = t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>;
+        return toResult(await run(args, c.toolContext(source)));
       }),
     );
   }
@@ -204,7 +208,10 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
 
 function requirePlugin(hub: PluginHub): Connection {
   const c = hub.active();
-  if (!c) throw new Error("No Figma file is connected. Ask the user to open the 9design plugin in Figma (Plugins → 9design).");
+  if (!c)
+    throw new Error(
+      "No Figma file is connected. Ask the user to open the 9design plugin in Figma (Plugins → 9design).",
+    );
   return c;
 }
 

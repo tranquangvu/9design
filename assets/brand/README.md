@@ -4,7 +4,7 @@ The mark is one bowl and one stem: the stem rises above the bowl like a d and fa
 
 | File | Size | Use |
 | --- | --- | --- |
-| `logo.svg` | 128 (vector) | The app icon with rounded corners: README, docs, the plugin UI (`apps/plugin/src/ui/Logo.tsx` draws the same SVG) |
+| `logo.svg` | 128 (vector) | The app icon with rounded corners: README, docs, the plugin UI (`apps/plugin/src/ui/logo.tsx` draws the same SVG) |
 | `logo-square.svg` | 128 (vector) | Full-bleed square, for places that round the corners themselves |
 | `logo-small.svg`, `favicon.svg` | 32 (vector) | The same mark with heavier strokes, for 16–32px. `favicon.svg` is inlined into `dist/ui.html` by `apps/plugin/build.mjs` |
 | `favicon.ico` | 16, 32, 48 | Classic favicon (PNG-compressed entries) |

@@ -9,7 +9,7 @@ export default defineConfig({
       // Isolate tests from the real ~/.9design and the OS keychain.
       NINEDESIGN_HOME: join(tmpdir(), `9design-test-${process.pid}`),
       NINEDESIGN_KEYCHAIN: "off",
-      // Never run the real CLIs from tests. Tests that need them point these at test/fake*.mjs.
+      // Never run the real CLIs from tests. Tests that need them point these at test/fake-*.mjs.
       NINEDESIGN_CLAUDE_BIN: join(tmpdir(), "9design-no-claude"),
       NINEDESIGN_CODEX_BIN: join(tmpdir(), "9design-no-codex"),
       // render_html tests use the local Chrome when there is one, without fetching Google Fonts.
@@ -20,6 +20,7 @@ export default defineConfig({
       NINEDESIGN_EDIT_TRACKING: "off",
       // No team kit sync (kit_read/kit_write calls) in tests.
       NINEDESIGN_KIT: "off",
+      // No check for a newer published companion (network).
       NINEDESIGN_UPDATE_CHECK: "off",
       // No background walk of the reference sites.
       NINEDESIGN_REFERENCE_SYNC: "off",

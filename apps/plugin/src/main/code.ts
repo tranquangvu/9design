@@ -57,7 +57,20 @@ figma.on("currentpagechange", () => {
 // ---------- one undo step per AI turn ----------
 // Plugin edits pile up in one undo entry until commitUndo; committing at every turn
 // boundary makes each turn one step. "Undo" is offered only until the user edits.
-const READ_ONLY = new Set(["get_selection", "screenshot", "get_design_context", "get_page_overview", "check_design", "get_texts", "node_info", "nodes_exist", "inspect_node", "kit_read", "kit_write", "prototype_map"]);
+const READ_ONLY = new Set([
+  "get_selection",
+  "screenshot",
+  "get_design_context",
+  "get_page_overview",
+  "check_design",
+  "get_texts",
+  "node_info",
+  "nodes_exist",
+  "inspect_node",
+  "kit_read",
+  "kit_write",
+  "prototype_map",
+]);
 let toolsRunning = 0;
 let turnChanged = false;
 let undoAvailable = false;
@@ -122,12 +135,24 @@ async function followWork(ids: string[]) {
   leftView = viewNow();
 }
 
-figma.ui.onmessage = async (msg: UiToMain) => {
+// Figma ignores the handler's return value: a failure outside run_tool (client storage, page switch) is logged.
+figma.ui.onmessage = (msg: UiToMain) => {
+  handleMessage(msg).catch((err: unknown) => console.error(`9design: ${msg.type} failed`, err));
+};
+
+async function handleMessage(msg: UiToMain) {
   switch (msg.type) {
     case "ready": {
       const token = ((await figma.clientStorage.getAsync(TOKEN_KEY)) as string | undefined) ?? "";
       const prefs = ((await figma.clientStorage.getAsync(PREFS_KEY)) as Record<string, unknown> | undefined) ?? {};
-      post({ type: "init", projectId: projectId(), token, context: context(), prefs, hasDesigns: figma.currentPage.children.length > 0 });
+      post({
+        type: "init",
+        projectId: projectId(),
+        token,
+        context: context(),
+        prefs,
+        hasDesigns: figma.currentPage.children.length > 0,
+      });
       break;
     }
     case "save_token":
@@ -187,11 +212,16 @@ figma.ui.onmessage = async (msg: UiToMain) => {
         post({ type: "tool_done", callId: msg.callId, ok: true, result });
         await followWork(touchedIds(msg.name, msg.input, result)).catch(() => undefined);
       } catch (err) {
-        post({ type: "tool_done", callId: msg.callId, ok: false, error: err instanceof Error ? err.message : String(err) });
+        post({
+          type: "tool_done",
+          callId: msg.callId,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
       } finally {
         // Node change events arrive asynchronously after the edits; keep them attributed to the tool.
         setTimeout(() => toolsRunning--, 300);
       }
       break;
   }
-};
+}

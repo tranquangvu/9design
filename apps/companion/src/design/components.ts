@@ -1,6 +1,6 @@
 import type { CreatedComponent, DesignSystem } from "@9design/shared";
 import type { InstanceInfo } from "../html/convert";
-import { mobileComponentsHtml, resolveMobile } from "./mobileKit";
+import { mobileComponentsHtml, resolveMobile } from "./mobile-kit";
 import { iconName } from "./system";
 
 /**
@@ -35,10 +35,13 @@ export interface ButtonSlots {
 
 /** HTML of the component library (rendered once per apply, on the Design System page). */
 export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSlots): string {
-  const icon = (name: string, c = "size-4") => `<iconify-icon icon="${iconName(ds, name)}" class="${c}"></iconify-icon>`;
+  const icon = (name: string, c = "size-4") =>
+    `<iconify-icon icon="${iconName(ds, name)}" class="${c}"></iconify-icon>`;
   // An icon slot: a nested icon instance others can be swapped in for, shown by a boolean (hidden by default).
   const slot = (componentId: string | undefined, swap: string, toggle?: string) =>
-    componentId ? `<figma-instance component="${componentId}" class="size-4 shrink-0" data-name="${swap} icon" data-swap="${swap}"${toggle ? ` data-toggle="${toggle}" data-hidden` : ""}></figma-instance>` : "";
+    componentId
+      ? `<figma-instance component="${componentId}" class="size-4 shrink-0" data-name="${swap} icon" data-swap="${swap}"${toggle ? ` data-toggle="${toggle}" data-hidden` : ""}></figma-instance>`
+      : "";
   const section = (title: string, body: string) => `
   <section class="flex flex-col gap-4" data-name="${title}">
     <h2 class="text-lg font-semibold">${title}</h2>
@@ -47,7 +50,9 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
   // Alerts and toasts: the variant's icon in a swappable slot (or drawn when there are no icon components).
   const slotOr = (name: string) => {
     const id = slots?.icon?.(name);
-    return id ? `<figma-instance component="${id}" class="mt-0.5 size-4 shrink-0" data-name="Icon" data-swap="Icon"></figma-instance>` : icon(name, "size-4 mt-0.5");
+    return id
+      ? `<figma-instance component="${id}" class="mt-0.5 size-4 shrink-0" data-name="Icon" data-swap="Icon"></figma-instance>`
+      : icon(name, "size-4 mt-0.5");
   };
   const buttons = BUTTON_VARIANTS.flatMap((v) =>
     BUTTON_SIZES.map(
@@ -69,7 +74,8 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
       ).join("")
     : "";
   const badges = BADGE_VARIANTS.map(
-    (v) => `<span class="ds-badge ${cls("ds-badge", v)}" data-component="Badge" data-variant="Variant=${v}"><span data-prop="Label">Badge</span></span>`,
+    (v) =>
+      `<span class="ds-badge ${cls("ds-badge", v)}" data-component="Badge" data-variant="Variant=${v}"><span data-prop="Label">Badge</span></span>`,
   ).join("");
   const inputs = `
     <input class="ds-input w-64" placeholder="Placeholder" data-component="Input" data-variant="State=Placeholder">
@@ -95,19 +101,44 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
     </div>`,
   ).join("");
   const pair = (name: string, prop: string, a: string, b: string, make: (on: boolean) => string) =>
-    [false, true].map((on) => make(on).replace("<COMPONENT>", `data-component="${name}" data-variant="${prop}=${on ? b : a}"`)).join("");
-  const radios = pair("Radio", "Checked", "False", "True", (on) => `<span class="ds-radio ${on ? "ds-radio-checked" : ""}" <COMPONENT>>${on ? `<span class="ds-radio-dot"></span>` : ""}</span>`);
+    [false, true]
+      .map((on) => make(on).replace("<COMPONENT>", `data-component="${name}" data-variant="${prop}=${on ? b : a}"`))
+      .join("");
+  const radios = pair(
+    "Radio",
+    "Checked",
+    "False",
+    "True",
+    (on) =>
+      `<span class="ds-radio ${on ? "ds-radio-checked" : ""}" <COMPONENT>>${on ? `<span class="ds-radio-dot"></span>` : ""}</span>`,
+  );
   const states = (name: string, base: string, list: string[], body: string, extra = (_st: string) => "") =>
-    list.map((st) => `<${base.startsWith("button") ? "button" : "div"} class="${base.replace(/^button /, "")} ${extra(st)}" data-component="${name}" data-variant="State=${st}">${body}</${base.startsWith("button") ? "button" : "div"}>`).join("");
-  const chips = ["Default", "Hover", "Selected"].map(
-    (st) => `<span class="ds-chip ${st === "Selected" ? "ds-chip-selected" : st === "Hover" ? "bg-accent" : ""}" data-component="Chip" data-variant="State=${st}"><span data-prop="Label">Label</span></span>`,
-  ).join("");
-  const tabs = `<div class="ds-tabs">${["Default", "Hover", "Active"].map(
-    (st) => `<span class="ds-tab ${st === "Active" ? "ds-tab-active" : st === "Hover" ? "text-foreground" : ""}" data-component="Tab" data-variant="State=${st}"><span data-prop="Label">Tab</span></span>`,
-  ).join("")}</div>`;
+    list
+      .map(
+        (st) =>
+          `<${base.startsWith("button") ? "button" : "div"} class="${base.replace(/^button /, "")} ${extra(st)}" data-component="${name}" data-variant="State=${st}">${body}</${base.startsWith("button") ? "button" : "div"}>`,
+      )
+      .join("");
+  const chips = ["Default", "Hover", "Selected"]
+    .map(
+      (st) =>
+        `<span class="ds-chip ${st === "Selected" ? "ds-chip-selected" : st === "Hover" ? "bg-accent" : ""}" data-component="Chip" data-variant="State=${st}"><span data-prop="Label">Label</span></span>`,
+    )
+    .join("");
+  const tabs = `<div class="ds-tabs">${["Default", "Hover", "Active"]
+    .map(
+      (st) =>
+        `<span class="ds-tab ${st === "Active" ? "ds-tab-active" : st === "Hover" ? "text-foreground" : ""}" data-component="Tab" data-variant="State=${st}"><span data-prop="Label">Tab</span></span>`,
+    )
+    .join("")}</div>`;
   // Nav and menu items: their icon is a swappable slot too (a nav item shows one by default, a menu item does not).
   const itemIcon = (fallback: string, toggleHidden: boolean) =>
-    slots ? slot(slots.leading, "Icon").replace("<figma-instance ", `<figma-instance data-toggle="Show icon"${toggleHidden ? " data-hidden" : ""} `) : icon(fallback);
+    slots
+      ? slot(slots.leading, "Icon").replace(
+          "<figma-instance ",
+          `<figma-instance data-toggle="Show icon"${toggleHidden ? " data-hidden" : ""} `,
+        )
+      : icon(fallback);
   const navItems = `<div class="flex w-60 flex-col gap-1">${states(
     "Nav item",
     "ds-nav-item",
@@ -122,9 +153,12 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
     `${itemIcon("user", true)}<span data-prop="Label">Menu item</span>`,
     (st) => (st === "Hover" ? "ds-menu-item-hover" : st === "Disabled" ? "ds-menu-item-disabled" : ""),
   )}</div>`;
-  const pagination = ["Default", "Hover", "Active"].map(
-    (st) => `<a class="ds-pagination-item ${st === "Active" ? "ds-pagination-item-active" : st === "Hover" ? "bg-accent" : ""}" data-component="Pagination item" data-variant="State=${st}"><span data-prop="Label">1</span></a>`,
-  ).join("");
+  const pagination = ["Default", "Hover", "Active"]
+    .map(
+      (st) =>
+        `<a class="ds-pagination-item ${st === "Active" ? "ds-pagination-item-active" : st === "Hover" ? "bg-accent" : ""}" data-component="Pagination item" data-variant="State=${st}"><span data-prop="Label">1</span></a>`,
+    )
+    .join("");
   const feedback = `
     <div class="ds-tooltip" data-component="Tooltip"><span data-prop="Label">Tooltip</span></div>
     <div class="ds-progress w-48" data-component="Progress"><div class="ds-progress-bar w-[60%]"></div></div>
@@ -180,9 +214,17 @@ function buttonLook(look: NonNullable<InstanceInfo["look"]>): string[] | null {
   // Outside the kit's sizes (inline icon buttons, oversized hero CTAs) the component would change the layout.
   if (look.height < 28 || look.height > 52) return null;
   const variant =
-    look.fill === "$primary" ? "" : look.fill === "$secondary" ? "ds-btn-secondary" : look.fill === "$destructive" ? "ds-btn-destructive"
-    : !look.fill && (look.stroke === "$border" || look.stroke === "$input") ? "ds-btn-outline"
-    : !look.fill && !look.stroke && tag === "button" ? "ds-btn-ghost" : null;
+    look.fill === "$primary"
+      ? ""
+      : look.fill === "$secondary"
+        ? "ds-btn-secondary"
+        : look.fill === "$destructive"
+          ? "ds-btn-destructive"
+          : !look.fill && (look.stroke === "$border" || look.stroke === "$input")
+            ? "ds-btn-outline"
+            : !look.fill && !look.stroke && tag === "button"
+              ? "ds-btn-ghost"
+              : null;
   if (variant === null) return null;
   const size = look.height <= 34 ? "ds-btn-sm" : look.height >= 42 ? "ds-btn-lg" : "";
   return ["ds-btn", ...(variant ? [variant] : []), ...(size ? [size] : [])];
@@ -196,20 +238,42 @@ export const ICON_COMPONENT_SIZE = 16;
 const variantOf = (classes: string[], prefix: string, values: readonly string[]) =>
   values.find((v) => v !== "Default" && classes.includes(`${prefix}-${v.toLowerCase()}`)) ?? "Default";
 const textKey = (c: CreatedComponent, name: string) => Object.keys(c.properties).find((k) => k.split("#")[0] === name);
-const hasOption = (c: CreatedComponent, prop: string, value: string) => c.properties[prop]?.options?.includes(value) ?? false;
+const hasOption = (c: CreatedComponent, prop: string, value: string) =>
+  c.properties[prop]?.options?.includes(value) ?? false;
 
 /** Kit markup → instance of the project's components (null keeps it as drawn layers). */
 export function instanceResolver(components: CreatedComponent[]) {
   const byName = new Map(components.map((c) => [c.name, c]));
-  return ({ classes, text, field, icons, look, texts, iconIds }: InstanceInfo): { componentId: string; properties: Record<string, string | boolean>; fixedHeight?: boolean; name?: string } | null => {
+  return ({
+    classes,
+    text,
+    field,
+    icons,
+    look,
+    texts,
+    iconIds,
+  }: InstanceInfo): {
+    componentId: string;
+    properties: Record<string, string | boolean>;
+    fixedHeight?: boolean;
+    name?: string;
+  } | null => {
     // A button drawn without kit classes but in the kit's colors is the kit's Button (a designer would use the component).
-    const asKit = !classes.some((c) => c.startsWith("ds-") || c.startsWith("ios-") || c.startsWith("md-")) && look ? buttonLook(look) : null;
+    const asKit =
+      !classes.some((c) => c.startsWith("ds-") || c.startsWith("ios-") || c.startsWith("md-")) && look
+        ? buttonLook(look)
+        : null;
     if (asKit) classes = [...classes, ...asKit];
     const has = (c: string) => classes.includes(c);
     const mobile = resolveMobile(byName, has, text);
     if (mobile !== undefined) return mobile;
     /** `optional` props are set only when the component has them (sets made before they existed). */
-    const make = (name: string, props: Record<string, string>, texts: Record<string, string> = {}, optional: Record<string, string> = {}) => {
+    const make = (
+      name: string,
+      props: Record<string, string>,
+      texts: Record<string, string> = {},
+      optional: Record<string, string> = {},
+    ) => {
       const c = byName.get(name);
       if (!c) return null;
       for (const [k, v] of Object.entries(props)) if (!hasOption(c, k, v)) return null;
@@ -223,7 +287,15 @@ export function instanceResolver(components: CreatedComponent[]) {
       return { componentId: c.id, properties, name };
     };
     if (has("ds-btn")) {
-      const state = has("ds-state-hover") ? "Hover" : has("ds-state-pressed") ? "Pressed" : has("ds-state-focus") ? "Focus" : has("ds-state-disabled") ? "Disabled" : "Default";
+      const state = has("ds-state-hover")
+        ? "Hover"
+        : has("ds-state-pressed")
+          ? "Pressed"
+          : has("ds-state-focus")
+            ? "Focus"
+            : has("ds-state-disabled")
+              ? "Disabled"
+              : "Default";
       const variant = variantOf(classes, "ds-btn", BUTTON_VARIANTS);
       // Icons go into the Button's icon slots (instance swaps of icon components, resolved after conversion).
       const swap = (inst: ReturnType<typeof make>, slots: Record<string, string | undefined>) => {
@@ -242,7 +314,8 @@ export function instanceResolver(components: CreatedComponent[]) {
         }
         return inst;
       };
-      if (icons?.only) return swap(make("Button", { Variant: variant, Size: "Icon" }, {}, { State: state }), { Icon: icons.only });
+      if (icons?.only)
+        return swap(make("Button", { Variant: variant, Size: "Icon" }, {}, { State: state }), { Icon: icons.only });
       if (has("ds-btn-icon")) return null;
       const label = text ?? icons?.text;
       if (!label) return null;
@@ -255,8 +328,14 @@ export function instanceResolver(components: CreatedComponent[]) {
       const label = text ?? icons?.text;
       if (!label || icons?.trailing || icons?.only) return null;
       const st = nav
-        ? has("ds-nav-item-active") ? "Active" : "Default"
-        : has("ds-menu-item-disabled") ? "Disabled" : has("ds-menu-item-hover") ? "Hover" : "Default";
+        ? has("ds-nav-item-active")
+          ? "Active"
+          : "Default"
+        : has("ds-menu-item-disabled")
+          ? "Disabled"
+          : has("ds-menu-item-hover")
+            ? "Hover"
+            : "Default";
       const inst = make(nav ? "Nav item" : "Menu item", { State: st }, { Label: label });
       if (!inst) return null;
       const c = byName.get(nav ? "Nav item" : "Menu item")!;
@@ -272,7 +351,15 @@ export function instanceResolver(components: CreatedComponent[]) {
       // Title and description only (the variant's own icon); anything richer stays drawn.
       if (!texts || texts.length !== 2) return null;
       const alert = has("ds-alert");
-      const variant = alert ? (has("ds-alert-destructive") ? "Destructive" : "Default") : has("ds-toast-success") ? "Success" : has("ds-toast-destructive") ? "Destructive" : "Default";
+      const variant = alert
+        ? has("ds-alert-destructive")
+          ? "Destructive"
+          : "Default"
+        : has("ds-toast-success")
+          ? "Success"
+          : has("ds-toast-destructive")
+            ? "Destructive"
+            : "Default";
       const inst = make(alert ? "Alert" : "Toast", { Variant: variant }, { Title: texts[0]!, Description: texts[1]! });
       // Its own icon goes into the Icon slot (a set made before slots keeps the variant's icon).
       const iconKey = inst && iconIds?.[0] ? textKey(byName.get(alert ? "Alert" : "Toast")!, "Icon") : undefined;
@@ -284,9 +371,22 @@ export function instanceResolver(components: CreatedComponent[]) {
       const inst = make("Skeleton", { Shape: shape });
       return inst ? { ...inst, fixedHeight: true } : null;
     }
-    if (has("ds-badge")) return text ? make("Badge", { Variant: variantOf(classes, "ds-badge", BADGE_VARIANTS) }, { Label: text }) : null;
-    if (has("ds-input") && field && (field.type === "text" || field.type === "input" || field.type === "email" || field.type === "password" || field.type === "search")) {
-      return make("Input", { State: field.placeholder || !field.text ? "Placeholder" : "Filled" }, field.text ? { Text: field.text } : {});
+    if (has("ds-badge"))
+      return text ? make("Badge", { Variant: variantOf(classes, "ds-badge", BADGE_VARIANTS) }, { Label: text }) : null;
+    if (
+      has("ds-input") &&
+      field &&
+      (field.type === "text" ||
+        field.type === "input" ||
+        field.type === "email" ||
+        field.type === "password" ||
+        field.type === "search")
+    ) {
+      return make(
+        "Input",
+        { State: field.placeholder || !field.text ? "Placeholder" : "Filled" },
+        field.text ? { Text: field.text } : {},
+      );
     }
     if (has("ds-checkbox")) return make("Checkbox", { Checked: has("ds-checkbox-checked") ? "True" : "False" });
     if (has("ds-switch")) return make("Switch", { Checked: has("ds-switch-on") ? "True" : "False" });
@@ -294,9 +394,14 @@ export function instanceResolver(components: CreatedComponent[]) {
     if (has("ds-kbd")) return text ? make("Kbd", {}, { Keys: text }) : null;
     if (has("ds-separator")) return text === "" ? make("Separator", {}) : null;
     if (has("ds-radio")) return make("Radio", { Checked: has("ds-radio-checked") ? "True" : "False" });
-    if (has("ds-chip")) return text ? make("Chip", { State: has("ds-chip-selected") ? "Selected" : "Default" }, { Label: text }) : null;
-    if (has("ds-tab")) return text ? make("Tab", { State: has("ds-tab-active") ? "Active" : "Default" }, { Label: text }) : null;
-    if (has("ds-pagination-item")) return text ? make("Pagination item", { State: has("ds-pagination-item-active") ? "Active" : "Default" }, { Label: text }) : null;
+    if (has("ds-chip"))
+      return text ? make("Chip", { State: has("ds-chip-selected") ? "Selected" : "Default" }, { Label: text }) : null;
+    if (has("ds-tab"))
+      return text ? make("Tab", { State: has("ds-tab-active") ? "Active" : "Default" }, { Label: text }) : null;
+    if (has("ds-pagination-item"))
+      return text
+        ? make("Pagination item", { State: has("ds-pagination-item-active") ? "Active" : "Default" }, { Label: text })
+        : null;
     if (has("ds-tooltip")) return text ? make("Tooltip", {}, { Label: text }) : null;
     return null;
   };

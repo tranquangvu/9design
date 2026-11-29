@@ -1,5 +1,5 @@
 import type { CanvasToolName } from "@9design/shared";
-import { LOCAL_TOOLS, type LocalToolContext } from "./localTools";
+import { LOCAL_TOOLS, type LocalToolContext } from "./local-tools";
 
 /**
  * /selftest: run every canvas tool in the real Figma runtime on a scratch page
@@ -18,14 +18,23 @@ export interface CheckResult {
 }
 
 type Call = (name: CanvasToolName, input: unknown) => Promise<unknown>;
+/** Tool results as the self-test reads them: loosely, every field it relies on is checked with `expect`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- plugin results are checked field by field
 type Any = Record<string, any>;
 
-export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPage: string, hasDesignSystem: boolean): Promise<CheckResult[]> {
+export async function runSelfTest(
+  call: Call,
+  ctx: LocalToolContext,
+  returnToPage: string,
+  hasDesignSystem: boolean,
+): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   const check = async (name: string, fn: () => Promise<string | { skip: string }>) => {
     try {
       const r = await fn();
-      results.push(typeof r === "string" ? { name, status: "pass", detail: r } : { name, status: "skip", detail: r.skip });
+      results.push(
+        typeof r === "string" ? { name, status: "pass", detail: r } : { name, status: "skip", detail: r.skip },
+      );
     } catch (err) {
       results.push({ name, status: "fail", detail: err instanceof Error ? err.message : String(err) });
     }
@@ -39,14 +48,54 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   const at = () => (page ? { page } : {});
   const created: string[] = [];
   const made = <T extends string>(id: T): T => (id && created.push(id), id);
-  let a = "", b = "", broken = "", setId = "";
+  let a = "",
+    b = "",
+    broken = "",
+    setId = "";
 
   await check("render (DSL): auto layout, text, icon, page", async () => {
     const nodes = [
-      { id: "a", type: "frame", name: "Selftest A", width: 390, height: 300, layout: "vertical", padding: 24, gap: 12, fill: "#FFFFFF" },
-      { id: "t", parent: "a", type: "text", name: "Title", text: "Self-test", fontSize: 24, fontWeight: 700, color: "#111111" },
-      { id: "i", parent: "a", type: "icon", name: "Icon", icon: "lucide:check", width: 24, height: 24, color: "#16A34A" },
-      { id: "btn", parent: "a", type: "frame", name: "Button", layout: "horizontal", padding: [10, 16, 10, 16], fill: "#111111", radius: 8 },
+      {
+        id: "a",
+        type: "frame",
+        name: "Selftest A",
+        width: 390,
+        height: 300,
+        layout: "vertical",
+        padding: 24,
+        gap: 12,
+        fill: "#FFFFFF",
+      },
+      {
+        id: "t",
+        parent: "a",
+        type: "text",
+        name: "Title",
+        text: "Self-test",
+        fontSize: 24,
+        fontWeight: 700,
+        color: "#111111",
+      },
+      {
+        id: "i",
+        parent: "a",
+        type: "icon",
+        name: "Icon",
+        icon: "lucide:check",
+        width: 24,
+        height: 24,
+        color: "#16A34A",
+      },
+      {
+        id: "btn",
+        parent: "a",
+        type: "frame",
+        name: "Button",
+        layout: "horizontal",
+        padding: [10, 16, 10, 16],
+        fill: "#111111",
+        radius: 8,
+      },
       { id: "bt", parent: "btn", type: "text", text: "Continue", fontSize: 14, color: "#FFFFFF" },
     ];
     let r: Any;
@@ -84,7 +133,12 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
     const sel = (await call("get_selection", { ids: [a] })) as Any;
     const title = sel.nodes.find((n: Any) => n.type === "text");
     expect(title, "no text read back");
-    await call("update", { changes: [{ id: title.id, set: { text: "Self-test ✓" } }, { id: a, set: { fill: "#F8FAFC" } }] });
+    await call("update", {
+      changes: [
+        { id: title.id, set: { text: "Self-test ✓" } },
+        { id: a, set: { fill: "#F8FAFC" } },
+      ],
+    });
     const again = (await call("get_selection", { ids: [a] })) as Any;
     expect(again.nodes.find((n: Any) => n.id === title.id)?.text === "Self-test ✓", "text did not change");
     return "text and fill changed, read back via get_selection";
@@ -101,9 +155,39 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
       ...at(),
       beside: { id: a || b, side: "below" },
       nodes: [
-        { id: "x", type: "frame", name: "Selftest broken", width: 300, height: 120, layout: "none", fill: "#FFFFFF", clip: true },
-        { id: "lc", parent: "x", type: "text", name: "Low contrast", text: "Hard to read", fontSize: 14, color: "#DDDDDD", x: 16, y: 16 },
-        { id: "of", parent: "x", type: "text", name: "Overflow", text: "This line is far too long for its clipped frame and runs out", fontSize: 14, color: "#111111", x: 16, y: 60, width: 600 },
+        {
+          id: "x",
+          type: "frame",
+          name: "Selftest broken",
+          width: 300,
+          height: 120,
+          layout: "none",
+          fill: "#FFFFFF",
+          clip: true,
+        },
+        {
+          id: "lc",
+          parent: "x",
+          type: "text",
+          name: "Low contrast",
+          text: "Hard to read",
+          fontSize: 14,
+          color: "#DDDDDD",
+          x: 16,
+          y: 16,
+        },
+        {
+          id: "of",
+          parent: "x",
+          type: "text",
+          name: "Overflow",
+          text: "This line is far too long for its clipped frame and runs out",
+          fontSize: 14,
+          color: "#111111",
+          x: 16,
+          y: 60,
+          width: 600,
+        },
       ],
     })) as Any;
     broken = made(r.rootId);
@@ -115,7 +199,12 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   });
 
   await check("duplicate (+ Dark mode when there is a design system)", async () => {
-    const d = (await call("duplicate", { nodeId: a, name: "Selftest A copy", ...(hasDesignSystem ? { mode: "Dark" } : {}), side: "right" })) as Any;
+    const d = (await call("duplicate", {
+      nodeId: a,
+      name: "Selftest A copy",
+      ...(hasDesignSystem ? { mode: "Dark" } : {}),
+      side: "right",
+    })) as Any;
     expect(d.id && d.id !== a, "no copy");
     made(d.id);
     return `copy ${d.id}${hasDesignSystem ? " in Dark" : ""}${d.warnings?.length ? ` (${d.warnings.join("; ")})` : ""}`;
@@ -124,11 +213,17 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
   await check("get_texts", async () => {
     const t = (await call("get_texts", { nodeId: a })) as Any;
     expect(t.count >= 2, `only ${t.count} texts`);
-    return `${t.count} texts in reading order: ${t.texts.map((x: Any) => x.text).slice(0, 3).join(" / ")}`;
+    return `${t.count} texts in reading order: ${t.texts
+      .map((x: Any) => x.text)
+      .slice(0, 3)
+      .join(" / ")}`;
   });
 
   await check("annotate (Dev Mode)", async () => {
-    const r = (await call("annotate", { notes: [{ nodeId: a, text: "**Self-test** note", category: "Spec", properties: ["width", "padding"] }], replace: true })) as Any;
+    const r = (await call("annotate", {
+      notes: [{ nodeId: a, text: "**Self-test** note", category: "Spec", properties: ["width", "padding"] }],
+      replace: true,
+    })) as Any;
     const info = (await call("inspect_node", { id: a })) as Any;
     expect(r.applied === 1 && info.annotations === 1, `applied ${r.applied}, stored ${info.annotations}`);
     return "1 annotation stored";
@@ -138,8 +233,21 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
     expect(a && b, "needs frames A and B");
     const r = (await call("prototype", {
       interactions: [
-        { nodeId: a, trigger: "click", action: "navigate", targetId: b, animation: { type: "smart-animate", durationMs: 300, easing: "ease-out" } },
-        { nodeId: b, trigger: "after-delay", delayMs: 1500, action: "navigate", targetId: a, animation: { type: "slide-in", direction: "right", durationMs: 400, easing: "gentle" } },
+        {
+          nodeId: a,
+          trigger: "click",
+          action: "navigate",
+          targetId: b,
+          animation: { type: "smart-animate", durationMs: 300, easing: "ease-out" },
+        },
+        {
+          nodeId: b,
+          trigger: "after-delay",
+          delayMs: 1500,
+          action: "navigate",
+          targetId: a,
+          animation: { type: "slide-in", direction: "right", durationMs: 400, easing: "gentle" },
+        },
       ],
       replace: true,
       startFrames: [{ frameId: a, name: "Self-test" }],
@@ -158,10 +266,40 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
       ...at(),
       beside: { id: b || a, side: "right" },
       nodes: [
-        { id: "s", type: "frame", name: "Selftest components", layout: "horizontal", gap: 16, padding: 24, fill: "#FFFFFF" },
-        { id: "d", parent: "s", type: "frame", name: "Chip", component: "Selftest Chip", variant: "State=Default", layout: "horizontal", padding: [6, 12, 6, 12], radius: 999, fill: "#F4F4F5" },
+        {
+          id: "s",
+          type: "frame",
+          name: "Selftest components",
+          layout: "horizontal",
+          gap: 16,
+          padding: 24,
+          fill: "#FFFFFF",
+        },
+        {
+          id: "d",
+          parent: "s",
+          type: "frame",
+          name: "Chip",
+          component: "Selftest Chip",
+          variant: "State=Default",
+          layout: "horizontal",
+          padding: [6, 12, 6, 12],
+          radius: 999,
+          fill: "#F4F4F5",
+        },
         { id: "dt", parent: "d", type: "text", text: "Chip", fontSize: 13, color: "#111111" },
-        { id: "h", parent: "s", type: "frame", name: "Chip", component: "Selftest Chip", variant: "State=Hover", layout: "horizontal", padding: [6, 12, 6, 12], radius: 999, fill: "#E4E4E7" },
+        {
+          id: "h",
+          parent: "s",
+          type: "frame",
+          name: "Chip",
+          component: "Selftest Chip",
+          variant: "State=Hover",
+          layout: "horizontal",
+          padding: [6, 12, 6, 12],
+          radius: 999,
+          fill: "#E4E4E7",
+        },
         { id: "ht", parent: "h", type: "text", text: "Chip", fontSize: 13, color: "#111111" },
       ],
     })) as Any;
@@ -180,7 +318,16 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
       ...at(),
       beside: { id: setId, side: "below" },
       nodes: [
-        { id: "w", type: "frame", name: "Selftest instances", width: 390, layout: "vertical", padding: 24, gap: 12, fill: "#FFFFFF" },
+        {
+          id: "w",
+          type: "frame",
+          name: "Selftest instances",
+          width: 390,
+          layout: "vertical",
+          padding: 24,
+          gap: 12,
+          fill: "#FFFFFF",
+        },
         { id: "ci", parent: "w", type: "instance", componentId: setId },
       ],
     })) as Any;
@@ -192,7 +339,19 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
 
   await check("motion (Figma Motion, Beta)", async () => {
     try {
-      const r = (await call("motion", { tracks: [{ nodeId: a, property: "opacity", keyframes: [{ at: 0, value: 0 }, { at: 0.4, value: 1, easing: "ease-out" }] }], styles: [] })) as Any;
+      const r = (await call("motion", {
+        tracks: [
+          {
+            nodeId: a,
+            property: "opacity",
+            keyframes: [
+              { at: 0, value: 0 },
+              { at: 0.4, value: 1, easing: "ease-out" },
+            ],
+          },
+        ],
+        styles: [],
+      })) as Any;
       expect(r.tracks === 1, r.warnings?.join("; ") || "no track");
       const info = (await call("inspect_node", { id: a })) as Any;
       return `opacity track applied (tracks on node: ${JSON.stringify(info.motionTracks)}). Play the frame's timeline to see the fade.`;
@@ -219,8 +378,20 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
     })) as Any;
     made(r.rootId);
     const img = (await call("get_selection", { ids: [r.rootId] })) as Any;
-    expect(img.nodes.some((n: Any) => n.type === "image" || (Array.isArray(n.fill) && n.fill.some((f: Any) => f.type === "image"))), "no image fill");
-    const l = (await call("link_flow", { name: "Self-test flow", pages: [{ id: "a", frameId: a }, { id: "b", frameId: b }], startFrameId: a })) as Any;
+    expect(
+      img.nodes.some(
+        (n: Any) => n.type === "image" || (Array.isArray(n.fill) && n.fill.some((f: Any) => f.type === "image")),
+      ),
+      "no image fill",
+    );
+    const l = (await call("link_flow", {
+      name: "Self-test flow",
+      pages: [
+        { id: "a", frameId: a },
+        { id: "b", frameId: b },
+      ],
+      startFrameId: a,
+    })) as Any;
     return `image of A rendered; link_flow made ${l.links} links (none expected without data-link)`;
   });
 
@@ -231,7 +402,11 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
     return `${r.pages.length} pages, order unchanged`;
   });
 
-  results.push({ name: "save_version", status: "skip", detail: "not run: it would add an entry to the file's version history (try /snapshot)" });
+  results.push({
+    name: "save_version",
+    status: "skip",
+    detail: "not run: it would add an entry to the file's version history (try /snapshot)",
+  });
 
   const failed = results.some((r) => r.status === "fail");
   if (!failed) {
@@ -240,8 +415,15 @@ export async function runSelfTest(call: Call, ctx: LocalToolContext, returnToPag
       return page ? "scratch page removed" : `${created.length} self-test frames removed from this page`;
     });
   } else {
-    if (page) await call("selftest_cleanup", { pageName: "9design · Self-test (keep)", returnToPage }).catch(() => undefined);
-    results.push({ name: "cleanup", status: "skip", detail: page ? `kept the "${page}" page to inspect the failures` : "kept the Selftest frames on this page to inspect the failures" });
+    if (page)
+      await call("selftest_cleanup", { pageName: "9design · Self-test (keep)", returnToPage }).catch(() => undefined);
+    results.push({
+      name: "cleanup",
+      status: "skip",
+      detail: page
+        ? `kept the "${page}" page to inspect the failures`
+        : "kept the Selftest frames on this page to inspect the failures",
+    });
   }
   return results;
 }
@@ -250,5 +432,8 @@ export function selftestReport(results: CheckResult[]): string {
   const icon = { pass: "✓", fail: "✗", skip: "–" };
   const counts = { pass: 0, fail: 0, skip: 0 };
   for (const r of results) counts[r.status]++;
-  return [`Self-test: ${counts.pass} passed, ${counts.fail} failed, ${counts.skip} skipped`, ...results.map((r) => `${icon[r.status]} ${r.name}: ${r.detail}`)].join("\n");
+  return [
+    `Self-test: ${counts.pass} passed, ${counts.fail} failed, ${counts.skip} skipped`,
+    ...results.map((r) => `${icon[r.status]} ${r.name}: ${r.detail}`),
+  ].join("\n");
 }

@@ -1,0 +1,340 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ClientMessage, Flow, ProviderInfo, ServerMessage, Workspace } from "@9design/shared";
+import type { UiToMain } from "../src/messages";
+import { createAppController } from "../src/ui/store/app-controller";
+import { createAppStore, type AppState, type AppStore } from "../src/ui/store/app-store";
+import { TEXT_FLUSH_MS } from "../src/ui/store/chat-feed";
+import { selectNeedsDesignSystem, selectWorking } from "../src/ui/store/selectors";
+
+const PROVIDERS = [
+  {
+    id: "anthropic",
+    kind: "api",
+    label: "Anthropic",
+    ready: true,
+    status: "Ready",
+    models: [{ id: "claude-test", label: "Claude Test" }],
+  },
+  { id: "openai", kind: "api", label: "OpenAI", ready: false, status: "No key", models: [] },
+] as unknown as ProviderInfo[];
+
+const MODEL = { provider: "anthropic", model: "claude-test" } as const;
+
+function setup(init: Partial<AppState> = {}) {
+  const store: AppStore = createAppStore({ providers: PROVIDERS, model: MODEL, ...init });
+  const sent: ClientMessage[] = [];
+  const toMain: UiToMain[] = [];
+  const stick = vi.fn();
+  let clock = 1_000_000;
+  const app = createAppController({ store, toMain: (m) => toMain.push(m), now: () => clock });
+  app.attach({ send: (m) => sent.push(m) });
+  app.bindScroll(stick);
+  const server = (msg: ServerMessage) => app.onServerMessage(msg);
+  const advance = (ms: number) => (clock += ms);
+  return { store, app, sent, toMain, stick, server, advance, state: () => store.getState() };
+}
+
+const workspace = (over: Partial<Workspace> = {}) =>
+  ({ skills: [], brief: "", designSystem: null, autoReview: true, ...over }) as unknown as Workspace;
+
+const flow = (statuses: Flow["pages"][number]["status"][], kind?: Flow["kind"]) =>
+  ({
+    id: "f",
+    name: "Checkout",
+    kind,
+    status: "building",
+    pages: statuses.map((status, i) => ({ id: `p${i}`, name: `Page ${i + 1}`, status, links: [], purpose: "" })),
+  }) as unknown as Flow;
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe("streamed text", () => {
+  it("batches deltas into one assistant row named after the model", () => {
+    const { server, state } = setup();
+    server({ type: "text_delta", text: "Hel" });
+    server({ type: "text_delta", text: "lo" });
+    expect(state().items).toEqual([]);
+
+    vi.advanceTimersByTime(TEXT_FLUSH_MS);
+    expect(state().items).toEqual([{ kind: "assistant", text: "Hello", model: "Claude Test" }]);
+
+    server({ type: "text_delta", text: "!" });
+    vi.advanceTimersByTime(TEXT_FLUSH_MS);
+    expect(state().items).toEqual([{ kind: "assistant", text: "Hello!", model: "Claude Test" }]);
+  });
+
+  it("lands text before whatever message follows it", () => {
+    const { server, state } = setup();
+    server({ type: "text_delta", text: "Done." });
+    server({ type: "notice", text: "Line 1\nLine 2" });
+    expect(state().items.map((i) => i.kind)).toEqual(["assistant", "info"]);
+  });
+
+  it("drops unshown text when a new chat starts", () => {
+    const { app, server, state } = setup();
+    server({ type: "text_delta", text: "stale" });
+    app.newSession();
+    vi.advanceTimersByTime(TEXT_FLUSH_MS);
+    expect(state().items).toEqual([]);
+  });
+});
+
+describe("tool calls", () => {
+  it("runs a valid call on the canvas and reports its result", () => {
+    const { app, server, sent, toMain, state } = setup();
+    server({ type: "tool_call", callId: "c1", name: "get_selection", input: {}, source: "agent" });
+    expect(toMain).toContainEqual({ type: "run_tool", callId: "c1", name: "get_selection", input: {}, assets: {} });
+    expect(state().items).toMatchObject([{ kind: "tool", callId: "c1", state: "running" }]);
+
+    app.onMainMessage({ type: "tool_done", callId: "c1", ok: true, result: { nodes: [] } });
+    expect(state().items).toMatchObject([{ kind: "tool", callId: "c1", state: "ok" }]);
+    expect(sent).toContainEqual({ type: "tool_result", callId: "c1", ok: true, result: { nodes: [] } });
+  });
+
+  it("refuses invalid input and unknown tools without reaching the canvas", () => {
+    const { server, sent, toMain, state } = setup();
+    server({ type: "tool_call", callId: "c1", name: "get_selection", input: { ids: "x" }, source: "agent" });
+    server({ type: "tool_call", callId: "c2", name: "no_such_tool", input: {}, source: "agent" });
+
+    expect(toMain.filter((m) => m.type === "run_tool")).toEqual([]);
+    expect(state().items).toMatchObject([{ state: "error" }, { state: "error" }]);
+    expect(sent).toContainEqual({ type: "tool_result", callId: "c2", ok: false, error: "Unknown tool no_such_tool" });
+    expect(sent.find((m) => m.type === "tool_result" && m.callId === "c1")).toMatchObject({ ok: false });
+  });
+
+  it("keeps bookkeeping tools out of the chat", () => {
+    const { server, state } = setup();
+    server({ type: "tool_call", callId: "c1", name: "nodes_exist", input: { ids: [] }, source: "agent" });
+    expect(state().items).toEqual([]);
+  });
+
+  it("announces Claude Code once per burst of activity", () => {
+    const { server, advance, state } = setup();
+    const call = (callId: string) =>
+      server({ type: "tool_call", callId, name: "get_selection", input: {}, source: "mcp" });
+    call("a");
+    advance(30_000);
+    call("b");
+    advance(61_000);
+    call("c");
+    expect(state().items.filter((i) => i.kind === "info")).toHaveLength(2);
+  });
+
+  it("counts /selftest calls on one progress line", () => {
+    const { app, server, state } = setup();
+    app.sendPrompt("/selftest");
+    server({ type: "tool_call", callId: "c1", name: "get_selection", input: {}, source: "agent" });
+    server({ type: "tool_call", callId: "c2", name: "get_selection", input: {}, source: "agent" });
+
+    expect(state().quiet).toEqual({ done: 2, label: "Reading the selection" });
+    expect(state().items.map((i) => i.kind)).toEqual(["user"]);
+
+    server({ type: "turn_end", stopReason: "end", usage: { inputTokens: 0, outputTokens: 0 } as never });
+    expect(state().quiet).toBeNull();
+  });
+});
+
+describe("prompts", () => {
+  it("sends the prompt with the session, context and model", () => {
+    const { app, sent, toMain, stick, state } = setup();
+    app.sendPrompt("A login screen", [{ mediaType: "image/png", data: "x" }], []);
+
+    expect(toMain).toContainEqual({ type: "turn_boundary", end: false });
+    expect(state().items).toEqual([{ kind: "user", text: "A login screen\n📎 1 image" }]);
+    expect(stick).toHaveBeenCalled();
+    expect(state().busy).toBe(true);
+    expect(sent.at(-1)).toMatchObject({
+      type: "prompt",
+      sessionId: null,
+      text: "A login screen",
+      model: MODEL,
+      attachments: [{ mediaType: "image/png", data: "x" }],
+    });
+    expect(sent.at(-1)).not.toHaveProperty("files");
+  });
+
+  it("ignores prompts while a turn runs", () => {
+    const { app, sent } = setup({ busy: true });
+    app.sendPrompt("Again");
+    expect(sent).toEqual([]);
+  });
+
+  it("handles /clear and /help in the plugin", () => {
+    const { app, sent, state } = setup({ items: [{ kind: "user", text: "old" }] });
+    app.sendPrompt("/clear");
+    expect(state().items).toEqual([]);
+
+    app.sendPrompt("/help");
+    expect(state().items).toMatchObject([{ kind: "info" }]);
+    expect(sent).toEqual([]);
+  });
+
+  it("marks the review card stale when a new turn starts", () => {
+    const { app, state } = setup({ review: { status: "done" } as never });
+    app.sendPrompt("Next");
+    expect(state().reviewStale).toBe(true);
+  });
+});
+
+describe("server messages", () => {
+  it("asks for sessions and the workspace once paired", () => {
+    const { server, sent, state } = setup();
+    server({ type: "hello_ok", protocol: 1, mcpUrl: "http://x/mcp", providers: PROVIDERS, defaultModel: null });
+    expect(sent.map((m) => m.type)).toEqual(["focus", "list_sessions", "get_workspace"]);
+    expect(state()).toMatchObject({ mcpUrl: "http://x/mcp", update: "", model: null });
+  });
+
+  it("keeps the chosen model while its provider is ready", () => {
+    const { server, state } = setup({ notice: "old" });
+    const fallback = { provider: "openai", model: "gpt" } as const;
+    server({ type: "providers", providers: PROVIDERS, defaultModel: fallback });
+    expect(state().model).toEqual(MODEL);
+    expect(state().notice).toBe("");
+
+    server({ type: "providers", providers: PROVIDERS.map((p) => ({ ...p, ready: false })), defaultModel: fallback });
+    expect(state().model).toEqual(fallback);
+  });
+
+  it("shows a past session and scrolls to its end", () => {
+    const { server, stick, state } = setup({ undoAvailable: true });
+    server({
+      type: "history",
+      sessionId: "s",
+      items: [
+        { role: "user", text: "Hi" },
+        { role: "tool", name: "render" },
+        { role: "tool", name: "kit_read" },
+        { role: "assistant", text: "Drawn", model: "Claude Test" },
+      ],
+    });
+    expect(state().items).toEqual([
+      { kind: "user", text: "Hi" },
+      { kind: "tool", callId: "", name: "render", label: "Drawing", state: "ok" },
+      { kind: "assistant", text: "Drawn", model: "Claude Test" },
+    ]);
+    expect(state().undoAvailable).toBe(false);
+    expect(stick).toHaveBeenCalled();
+  });
+
+  it("puts the newest session first", () => {
+    const { server, state } = setup();
+    const a = { id: "a", title: "A" } as never;
+    const b = { id: "b", title: "B" } as never;
+    server({ type: "sessions", items: [a, b] });
+    server({ type: "session", session: b });
+    expect(state().sessions.map((s) => s.id)).toEqual(["b", "a"]);
+    expect(state().session).toBe(b);
+  });
+
+  it("announces each flow page as its build starts", () => {
+    const { server, state } = setup();
+    server({ type: "flow", flow: flow(["building", "pending"]) });
+    server({ type: "flow", flow: flow(["building", "pending"]) });
+    server({ type: "flow", flow: flow(["done", "building"], "states") });
+
+    expect(state().items).toEqual([
+      { kind: "info", text: "Page 1/2 · Page 1" },
+      { kind: "info", text: "State 2/2 · Page 2" },
+    ]);
+    expect(selectWorking(state())).toBe(true);
+  });
+
+  it("points at /audit when a design system lands in a file that had designs", () => {
+    const { server, state } = setup({ hasDesigns: true });
+    const applied = (appliedAt: string | null) =>
+      workspace({ designSystem: appliedAt ? ({ appliedAt } as never) : null });
+
+    // The first workspace only loads what is there.
+    server({ type: "workspace", workspace: applied("2026-01-01") });
+    expect(state().items).toEqual([]);
+
+    server({ type: "workspace", workspace: applied("2026-01-01") });
+    server({ type: "workspace", workspace: applied("2026-02-01") });
+    expect(state().items).toMatchObject([{ kind: "info" }]);
+  });
+
+  it("shows errors in the open panel, else in the chat", () => {
+    const { server, state } = setup({ panel: "models" });
+    server({ type: "error", message: "Bad key" });
+    expect(state().notice).toBe("Bad key");
+    expect(state().items).toEqual([]);
+
+    const chat = setup();
+    chat.server({ type: "error", message: "Failed" });
+    expect(chat.state().items).toEqual([{ kind: "error", text: "Failed" }]);
+  });
+
+  it("ends the turn and keeps the token count", () => {
+    const { server, toMain, state } = setup({ busy: true, draft: { image: "x", width: 1, height: 1 } });
+    server({
+      type: "turn_end",
+      stopReason: "end",
+      usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      costUsd: 0.01,
+    });
+    expect(state()).toMatchObject({ busy: false, draft: null, usage: { inputTokens: 10, costUsd: 0.01 } });
+    expect(toMain).toContainEqual({ type: "turn_boundary", end: true });
+  });
+
+  it("closes the full-window draft when the draft goes away", () => {
+    const { server, state } = setup({ draftOpen: true });
+    server({ type: "draft_preview", image: "abc", width: 10 });
+    expect(state().draft).toEqual({ image: "abc", width: 10, height: 1 });
+    expect(state().draftOpen).toBe(true);
+
+    server({ type: "draft_preview", image: null });
+    expect(state()).toMatchObject({ draft: null, draftOpen: false });
+  });
+});
+
+describe("connection", () => {
+  it("stops a running turn when the companion goes away", () => {
+    const { app, toMain, state } = setup({
+      status: "authed",
+      busy: true,
+      flow: flow(["building"]),
+      items: [{ kind: "tool", callId: "c", name: "render", label: "Drawing", state: "running" }],
+    });
+    app.onStatus("offline");
+
+    expect(state()).toMatchObject({ busy: false, status: "offline", flow: { status: "paused" } });
+    expect(state().items).toMatchObject([{ state: "error" }, { kind: "info" }]);
+    expect(toMain).toContainEqual({ type: "turn_boundary", end: true });
+
+    // Reconnect attempts flip between connecting and offline; the turn is ended once.
+    app.onStatus("connecting");
+    app.onStatus("offline");
+    expect(state().items).toHaveLength(2);
+  });
+
+  it("drops messages while no connection is attached", () => {
+    const store = createAppStore();
+    const app = createAppController({ store, toMain: () => {} });
+    const sent: ClientMessage[] = [];
+    const detach = app.attach({ send: (m) => sent.push(m) });
+    detach();
+    app.abort();
+    expect(sent).toEqual([]);
+  });
+
+  it("reconnects with a new pairing token", () => {
+    const { app, toMain, state } = setup({ notice: "Pairing failed" });
+    app.savePairToken("  ");
+    expect(state().connectKey).toBe(0);
+
+    app.savePairToken(" tok ");
+    expect(state()).toMatchObject({ token: "tok", connectKey: 1, notice: "" });
+    expect(toMain).toContainEqual({ type: "save_token", token: "tok" });
+  });
+});
+
+describe("first run", () => {
+  it("asks for a design system in a fresh Figma file until skipped", () => {
+    const { app, state } = setup({ projectId: "p", workspace: workspace() });
+    expect(selectNeedsDesignSystem(state())).toBe(true);
+
+    app.skipDesignSystem();
+    expect(selectNeedsDesignSystem(state())).toBe(false);
+  });
+});

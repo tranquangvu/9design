@@ -11,7 +11,9 @@ const SHELF = "Shared components";
  * by order) and its sizing.
  */
 export async function componentize({ ids, name, componentId, page }: ComponentizeInput) {
-  const nodes = (await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter((n): n is FrameNode => !!n && n.type === "FRAME");
+  const nodes = (await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter(
+    (n): n is FrameNode => !!n && n.type === "FRAME",
+  );
   if (!nodes.length) throw new Error("No frames to turn into a component.");
   const warnings: string[] = [];
   let component: ComponentNode;
@@ -45,7 +47,8 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
         instance.layoutSizingHorizontal = frame.layoutSizingHorizontal === "FILL" ? "FILL" : "FIXED";
         instance.layoutSizingVertical = frame.layoutSizingVertical === "FILL" ? "FILL" : "FIXED";
       }
-      if (instance.layoutSizingHorizontal === "FIXED" || instance.layoutSizingVertical === "FIXED") instance.resize(frame.width, frame.height);
+      if (instance.layoutSizingHorizontal === "FIXED" || instance.layoutSizingVertical === "FIXED")
+        instance.resize(frame.width, frame.height);
       // Keep this copy's texts and images.
       const from = frame.findAllWithCriteria({ types: ["TEXT"] });
       const to = instance.findAllWithCriteria({ types: ["TEXT"] });
@@ -54,9 +57,16 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
         await loadNodeFonts(to[i]!);
         to[i]!.characters = from[i]!.characters;
       }
-      if (from.length !== to.length) warnings.push(`${frame.name}: ${from.length} texts vs ${to.length} in the component; extra texts were not carried over.`);
+      if (from.length !== to.length)
+        warnings.push(
+          `${frame.name}: ${from.length} texts vs ${to.length} in the component; extra texts were not carried over.`,
+        );
       const pictures = (root: SceneNode) =>
-        ("findAll" in root ? (root as FrameNode).findAll((n) => "fills" in n && Array.isArray(n.fills) && n.fills.some((p) => p.type === "IMAGE")) : []) as (SceneNode & MinimalFillsMixin)[];
+        ("findAll" in root
+          ? (root as FrameNode).findAll(
+              (n) => "fills" in n && Array.isArray(n.fills) && n.fills.some((p) => p.type === "IMAGE"),
+            )
+          : []) as (SceneNode & MinimalFillsMixin)[];
       const fromPics = pictures(frame);
       const toPics = pictures(instance);
       for (let i = 0; i < Math.min(fromPics.length, toPics.length); i++) toPics[i]!.fills = fromPics[i]!.fills;
@@ -101,6 +111,9 @@ async function shelve(frame: FrameNode, name: string, pageName: string): Promise
   copy.y = bottom + 80;
   const component = figma.createComponentFromNode(copy);
   component.name = name;
-  shelf.resizeWithoutConstraints(Math.max(shelf.width, component.x + component.width + 80), component.y + component.height + 80);
+  shelf.resizeWithoutConstraints(
+    Math.max(shelf.width, component.x + component.width + 80),
+    component.y + component.height + 80,
+  );
   return component;
 }

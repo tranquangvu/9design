@@ -40,9 +40,17 @@ export async function groupOf(projectId: string, frameId: string | undefined): P
   return (await loadGroups(projectId)).find((g) => Object.values(g.frames).includes(frameId));
 }
 
-export async function saveGroup(projectId: string, group: Omit<ResponsiveGroup, "id" | "updatedAt"> & { id?: string }): Promise<ResponsiveGroup> {
+export async function saveGroup(
+  projectId: string,
+  group: Omit<ResponsiveGroup, "id" | "updatedAt"> & { id?: string },
+): Promise<ResponsiveGroup> {
   const groups = await loadGroups(projectId);
-  const saved: ResponsiveGroup = { ...group, id: group.id ?? randomUUID(), html: group.html.slice(0, MAX_HTML), updatedAt: new Date().toISOString() };
+  const saved: ResponsiveGroup = {
+    ...group,
+    id: group.id ?? randomUUID(),
+    html: group.html.slice(0, MAX_HTML),
+    updatedAt: new Date().toISOString(),
+  };
   const frameIds = new Set(Object.values(saved.frames));
   // A frame belongs to one group: the newest drawing wins.
   const rest = groups.filter((g) => g.id !== saved.id && !Object.values(g.frames).some((f) => frameIds.has(f)));

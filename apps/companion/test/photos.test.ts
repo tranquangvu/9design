@@ -24,7 +24,12 @@ describe("photos: content-aware search", () => {
     const requests: { url: string; auth: string }[] = [];
     vi.stubGlobal("fetch", async (url: string, init: { headers: Record<string, string> }) => {
       requests.push({ url, auth: init.headers.Authorization! });
-      return new Response(JSON.stringify({ results: [unsplash("tall", 800, 1200), unsplash("wide", 1600, 900), unsplash("pano", 2000, 800)] }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          results: [unsplash("tall", 800, 1200), unsplash("wide", 1600, 900), unsplash("pano", 2000, 800)],
+        }),
+        { status: 200 },
+      );
     });
     const { photos, warnings } = await findPhotos(
       [
@@ -43,22 +48,47 @@ describe("photos: content-aware search", () => {
     expect(photos[0]!.url).toContain("photo-wide");
     expect(photos[1]!.url).not.toContain("photo-wide");
     const sized = new URL(photos[0]!.url);
-    expect([sized.searchParams.get("w"), sized.searchParams.get("h"), sized.searchParams.get("fit")]).toEqual(["2400", "1350", "crop"]);
-    expect(photos[0]!.credit).toMatch(/^Photo by Author wide on Unsplash \(https:\/\/unsplash\.com\/@awide\?utm_source=9design/);
+    expect([sized.searchParams.get("w"), sized.searchParams.get("h"), sized.searchParams.get("fit")]).toEqual([
+      "2400",
+      "1350",
+      "crop",
+    ]);
+    expect(photos[0]!.credit).toMatch(
+      /^Photo by Author wide on Unsplash \(https:\/\/unsplash\.com\/@awide\?utm_source=9design/,
+    );
   });
 
   it("falls back to Pexels when Unsplash finds nothing, and to placeholders without keys", async () => {
     vi.stubGlobal("fetch", async (url: string) =>
       url.includes("unsplash")
         ? new Response(JSON.stringify({ results: [] }))
-        : new Response(JSON.stringify({ photos: [{ id: 7, width: 1000, height: 1000, url: "https://www.pexels.com/photo/7", photographer: "Pat", src: { original: "https://images.pexels.com/photos/7/a.jpeg" } }] })),
+        : new Response(
+            JSON.stringify({
+              photos: [
+                {
+                  id: 7,
+                  width: 1000,
+                  height: 1000,
+                  url: "https://www.pexels.com/photo/7",
+                  photographer: "Pat",
+                  src: { original: "https://images.pexels.com/photos/7/a.jpeg" },
+                },
+              ],
+            }),
+          ),
     );
     const both = await findPhotos([{ query: "plant", width: 300, height: 300 }], { unsplash: "U", pexels: "P" });
-    expect(both.photos[0]).toMatchObject({ source: "pexels", credit: "Photo by Pat on Pexels (https://www.pexels.com/photo/7)" });
+    expect(both.photos[0]).toMatchObject({
+      source: "pexels",
+      credit: "Photo by Pat on Pexels (https://www.pexels.com/photo/7)",
+    });
     expect(new URL(both.photos[0]!.url).searchParams.get("w")).toBe("600");
 
     const none = await findPhotos([{ query: "Plant on a desk", width: 300, height: 200 }], {});
-    expect(none.photos[0]).toMatchObject({ source: "placeholder", url: "https://picsum.photos/seed/plant-on-a-desk/600/400" });
+    expect(none.photos[0]).toMatchObject({
+      source: "placeholder",
+      url: "https://picsum.photos/seed/plant-on-a-desk/600/400",
+    });
     expect(none.warnings[0]).toMatch(/add an Unsplash or Pexels key/);
   });
 

@@ -45,16 +45,45 @@ describe("html: shadows, gradients, fonts", () => {
 
   it("parses gradients (keywords, angles, interpolation spaces, transparent stops) and image layers", () => {
     const box = { w: 200, h: 100 };
-    expect(parseBackgroundImage("linear-gradient(to right in oklab, oklch(0.585 0.233 277.117) 0%, rgba(0, 0, 0, 0) 100%)", box)).toEqual([
-      { type: "linear", angle: 90, stops: [{ color: "#615FFF", position: 0 }, { color: "#00000000", position: 1 }] },
+    expect(
+      parseBackgroundImage(
+        "linear-gradient(to right in oklab, oklch(0.585 0.233 277.117) 0%, rgba(0, 0, 0, 0) 100%)",
+        box,
+      ),
+    ).toEqual([
+      {
+        type: "linear",
+        angle: 90,
+        stops: [
+          { color: "#615FFF", position: 0 },
+          { color: "#00000000", position: 1 },
+        ],
+      },
     ]);
     const [g] = parseBackgroundImage("linear-gradient(135deg, rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255))", box);
-    expect(g).toMatchObject({ type: "linear", angle: 135, stops: [{ position: 0 }, { position: 0.5 }, { position: 1 }] });
-    expect(parseBackgroundImage('url("https://example.com/a.jpg"), radial-gradient(circle, rgb(0, 0, 0) 0%, rgb(255, 255, 255) 100%)', box)).toEqual([
+    expect(g).toMatchObject({
+      type: "linear",
+      angle: 135,
+      stops: [{ position: 0 }, { position: 0.5 }, { position: 1 }],
+    });
+    expect(
+      parseBackgroundImage(
+        'url("https://example.com/a.jpg"), radial-gradient(circle, rgb(0, 0, 0) 0%, rgb(255, 255, 255) 100%)',
+        box,
+      ),
+    ).toEqual([
       { type: "image", url: "https://example.com/a.jpg" },
-      { type: "radial", stops: [{ color: "#000000", position: 0 }, { color: "#FFFFFF", position: 1 }] },
+      {
+        type: "radial",
+        stops: [
+          { color: "#000000", position: 0 },
+          { color: "#FFFFFF", position: 1 },
+        ],
+      },
     ]);
-    expect(parseBackgroundImage("conic-gradient(red, blue)", box)).toEqual([{ type: "unsupported", what: "conic-gradient" }]);
+    expect(parseBackgroundImage("conic-gradient(red, blue)", box)).toEqual([
+      { type: "unsupported", what: "conic-gradient" },
+    ]);
   });
 
   it("picks the first family Figma can use", () => {
@@ -96,9 +125,23 @@ describe("html: rich text", () => {
 
   it("gives gradient text (background-clip: text) a gradient color", () => {
     const { style: s } = buildText([
-      { text: "Glow", s: style({ color: "rgba(0, 0, 0, 0)", "background-clip": "text", "background-image": "linear-gradient(to right, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)" }) },
+      {
+        text: "Glow",
+        s: style({
+          color: "rgba(0, 0, 0, 0)",
+          "background-clip": "text",
+          "background-image": "linear-gradient(to right, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)",
+        }),
+      },
     ]);
-    expect(s.color).toEqual({ type: "linear", angle: 90, stops: [{ color: "#FF0000", position: 0 }, { color: "#0000FF", position: 1 }] });
+    expect(s.color).toEqual({
+      type: "linear",
+      angle: 90,
+      stops: [
+        { color: "#FF0000", position: 0 },
+        { color: "#0000FF", position: 1 },
+      ],
+    });
   });
 });
 
@@ -122,7 +165,15 @@ const S = (over: Record<string, string> = {}): Record<string, string> => ({
   "white-space": "normal",
   ...over,
 });
-const el = (x: number, y: number, w: number, h: number, s: Record<string, string>, kids: RawNode[] = [], extra: Partial<RawEl> = {}): RawEl => ({
+const el = (
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  s: Record<string, string>,
+  kids: RawNode[] = [],
+  extra: Partial<RawEl> = {},
+): RawEl => ({
   t: "el",
   tag: "div",
   x,
@@ -149,30 +200,93 @@ const byName = (nodes: any[], name: string) => nodes.find((n) => n.name === name
 
 describe("html: box tree → DSL", () => {
   it("maps a flex row: alignment, gaps, hugging children, collapsed text holders", () => {
-    const nav = el(0, 0, 800, 64, S({ display: "flex", "justify-content": "space-between", "align-items": "center", "padding-left": "32px", "padding-right": "32px" }), [
-      el(32, 20, 60, 24, S(), [text(32, 22, 60, 20, "Logo")], { a: { "data-name": "Logo" } }),
-      el(700, 12, 68, 40, S({ "background-color": "rgb(0, 0, 0)", "padding-left": "12px", "padding-right": "12px", "padding-top": "8px", "padding-bottom": "8px", "border-top-left-radius": "8px", "border-top-right-radius": "8px", "border-bottom-right-radius": "8px", "border-bottom-left-radius": "8px" }), [
-        text(712, 22, 44, 20, "Sign up"),
-      ], { tag: "button" }),
-    ], { tag: "nav", autoW: false, autoH: false });
+    const nav = el(
+      0,
+      0,
+      800,
+      64,
+      S({
+        display: "flex",
+        "justify-content": "space-between",
+        "align-items": "center",
+        "padding-left": "32px",
+        "padding-right": "32px",
+      }),
+      [
+        el(32, 20, 60, 24, S(), [text(32, 22, 60, 20, "Logo")], { a: { "data-name": "Logo" } }),
+        el(
+          700,
+          12,
+          68,
+          40,
+          S({
+            "background-color": "rgb(0, 0, 0)",
+            "padding-left": "12px",
+            "padding-right": "12px",
+            "padding-top": "8px",
+            "padding-bottom": "8px",
+            "border-top-left-radius": "8px",
+            "border-top-right-radius": "8px",
+            "border-bottom-right-radius": "8px",
+            "border-bottom-left-radius": "8px",
+          }),
+          [text(712, 22, 44, 20, "Sign up")],
+          { tag: "button" },
+        ),
+      ],
+      { tag: "nav", autoW: false, autoH: false },
+    );
     const body = el(0, 0, 800, 64, S(), [nav]);
     const { nodes } = convert(body, { width: 800 });
     expect(RenderInput.safeParse({ nodes }).success).toBe(true);
 
-    expect(nodes[0]).toMatchObject({ type: "frame", layout: "horizontal", width: 800, height: 64, mainAlign: "space-between", crossAlign: "center", padding: [0, 32, 0, 32], fill: "#FFFFFF" });
+    expect(nodes[0]).toMatchObject({
+      type: "frame",
+      layout: "horizontal",
+      width: 800,
+      height: 64,
+      mainAlign: "space-between",
+      crossAlign: "center",
+      padding: [0, 32, 0, 32],
+      fill: "#FFFFFF",
+    });
     // The logo div held only text: it is that text node, named by data-name.
     expect(byName(nodes, "Logo")).toMatchObject({ type: "text", text: "Logo", width: "hug", lineHeight: 24 });
-    expect(byName(nodes, "Button")).toMatchObject({ type: "frame", fill: "#000000", radius: 8, padding: [8, 12, 8, 12], width: "hug", height: "hug" });
+    expect(byName(nodes, "Button")).toMatchObject({
+      type: "frame",
+      fill: "#000000",
+      radius: 8,
+      padding: [8, 12, 8, 12],
+      width: "hug",
+      height: "hug",
+    });
     expect(byName(nodes, "Sign up")).toMatchObject({ type: "text", parent: byName(nodes, "Button").id });
   });
 
   it("keeps the measured gap when a hugging frame uses justify-between (a stretched card)", () => {
     // The card stretches to its row's height; in Figma it hugs, so space-between would collapse it.
-    const big = el(0, 0, 300, 400, S({ display: "flex", "flex-direction": "column", "justify-content": "space-between", "background-color": "rgb(0, 0, 0)" }), [
-      el(0, 0, 300, 24, S(), [text(0, 2, 60, 20, "Uptime")]),
-      el(0, 376, 300, 24, S(), [text(0, 378, 60, 20, "99.98%")]),
-    ], { a: { "data-name": "Big" } });
-    const side = el(316, 0, 300, 400, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false, a: { "data-name": "Side" } });
+    const big = el(
+      0,
+      0,
+      300,
+      400,
+      S({
+        display: "flex",
+        "flex-direction": "column",
+        "justify-content": "space-between",
+        "background-color": "rgb(0, 0, 0)",
+      }),
+      [
+        el(0, 0, 300, 24, S(), [text(0, 2, 60, 20, "Uptime")]),
+        el(0, 376, 300, 24, S(), [text(0, 378, 60, 20, "99.98%")]),
+      ],
+      { a: { "data-name": "Big" } },
+    );
+    const side = el(316, 0, 300, 400, S({ "background-color": "rgb(240, 240, 240)" }), [], {
+      autoW: false,
+      autoH: false,
+      a: { "data-name": "Side" },
+    });
     const row = el(0, 0, 616, 400, S({ display: "flex" }), [big, side], { autoW: false });
     const { nodes } = convert(el(0, 0, 616, 400, S(), [row]), { width: 616 });
     expect(RenderInput.safeParse({ nodes }).success).toBe(true);
@@ -182,16 +296,27 @@ describe("html: box tree → DSL", () => {
   });
 
   it("does not stretch equal items that justify-between spreads across a row", () => {
-    const logo = (x: number) => el(x, 0, 100, 40, S({ "background-color": "rgb(0, 0, 0)" }), [], { autoW: false, autoH: false });
-    const row = el(0, 0, 800, 40, S({ display: "flex", "justify-content": "space-between" }), [logo(0), logo(350), logo(700)], { autoW: false, autoH: false });
+    const logo = (x: number) =>
+      el(x, 0, 100, 40, S({ "background-color": "rgb(0, 0, 0)" }), [], { autoW: false, autoH: false });
+    const row = el(
+      0,
+      0,
+      800,
+      40,
+      S({ display: "flex", "justify-content": "space-between" }),
+      [logo(0), logo(350), logo(700)],
+      { autoW: false, autoH: false },
+    );
     const { nodes } = convert(el(0, 0, 800, 40, S(), [row]), { width: 800 });
     expect(nodes[0]).toMatchObject({ layout: "horizontal", mainAlign: "space-between", width: 800 });
     expect(nodes.filter((n: any) => n.parent === nodes[0].id).map((n: any) => n.width)).toEqual([100, 100, 100]);
   });
 
   it("warns about transforms, including Tailwind v4's individual rotate / scale / translate", () => {
-    const box = (over: Record<string, string>) => el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)", ...over }), [], { autoW: false, autoH: false });
-    const warned = (over: Record<string, string>) => convert(el(0, 0, 100, 100, S(), [box(over)]), { width: 100 }).warnings.some((w) => w.includes("transforms"));
+    const box = (over: Record<string, string>) =>
+      el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)", ...over }), [], { autoW: false, autoH: false });
+    const warned = (over: Record<string, string>) =>
+      convert(el(0, 0, 100, 100, S(), [box(over)]), { width: 100 }).warnings.some((w) => w.includes("transforms"));
     expect(warned({ transform: "matrix(1, 0, 0, 1, 10, 0)" })).toBe(true);
     expect(warned({ rotate: "3deg" })).toBe(true);
     expect(warned({ translate: "-50% 0px" })).toBe(true);
@@ -208,19 +333,30 @@ describe("html: box tree → DSL", () => {
     const root = nodes[0] as any;
     expect(root).toMatchObject({ layout: "vertical", gap: 8 });
     const kids = nodes.filter((n: any) => n.parent === root.id) as any[];
-    expect(kids.map((k) => k.name)).toEqual(["Title", "A paragraph that wraps onto a second l", "Spacer", "Frame"].map((n, i) => (i === 1 ? expect.stringContaining("A paragraph") : n)));
+    expect(kids.map((k) => k.name)).toEqual(
+      ["Title", "A paragraph that wraps onto a second l", "Spacer", "Frame"].map((n, i) =>
+        i === 1 ? expect.stringContaining("A paragraph") : n,
+      ),
+    );
     expect(kids[1]).toMatchObject({ type: "text", width: "fill" });
     expect(kids[2]).toMatchObject({ name: "Spacer", height: 16 });
     expect(kids[3]).toMatchObject({ fill: "#F0F0F0", width: "fill", height: 40 });
   });
 
   it("maps grid columns to equal fill children and absolute children to absolute positioning", () => {
-    const card = (x: number) => el(x, 0, 120, 80, S({ "background-color": "rgb(255, 255, 255)" }), [text(x + 8, 8, 40, 20, "Card")], { autoW: true });
+    const card = (x: number) =>
+      el(x, 0, 120, 80, S({ "background-color": "rgb(255, 255, 255)" }), [text(x + 8, 8, 40, 20, "Card")], {
+        autoW: true,
+      });
     const grid = el(0, 0, 400, 80, S({ display: "grid", "column-gap": "20px", position: "relative" }), [
       card(0),
       card(140),
       card(280),
-      el(380, -8, 24, 24, S({ position: "absolute", "background-color": "rgb(255, 0, 0)" }), [], { autoW: false, autoH: false, a: { "data-name": "Badge" } }),
+      el(380, -8, 24, 24, S({ position: "absolute", "background-color": "rgb(255, 0, 0)" }), [], {
+        autoW: false,
+        autoH: false,
+        a: { "data-name": "Badge" },
+      }),
     ]);
     const { nodes } = convert(el(0, 0, 400, 80, S(), [grid]), { width: 400 });
     const root = nodes[0] as any;
@@ -232,7 +368,11 @@ describe("html: box tree → DSL", () => {
   });
 
   it("maps HTML ids and design-system attributes", () => {
-    const box = el(0, 0, 200, 100, S({ "background-color": "rgb(1, 2, 3)" }), [text(0, 0, 50, 20, "Hi")], { a: { id: "hero", "data-fill": "$color/brand" }, autoW: false, autoH: false });
+    const box = el(0, 0, 200, 100, S({ "background-color": "rgb(1, 2, 3)" }), [text(0, 0, 50, 20, "Hi")], {
+      a: { id: "hero", "data-fill": "$color/brand" },
+      autoW: false,
+      autoH: false,
+    });
     const { nodes, ids } = convert(el(0, 0, 200, 100, S(), [box, el(0, 100, 200, 0, S())]), { width: 200 });
     expect(ids).toEqual({ hero: "hero" });
     expect(nodes.find((n) => n.id === "hero")).toMatchObject({ fill: "$color/brand" });
@@ -241,10 +381,21 @@ describe("html: box tree → DSL", () => {
 
 describe("html: line checks", () => {
   it("flags a paragraph straggler and an unbalanced heading with the layer's DSL id", () => {
-    const para = { ...(text(0, 0, 400, 72, "A paragraph long enough to wrap over three lines with a lonely last word", 3) as any), last: 0.12 };
-    const heading = { ...(text(0, 80, 400, 80, "Ship faster with one design system", 2) as any), last: 0.3, runs: [{ text: "Ship faster with one design system", s: S({ "font-size": "36px" }) }] };
+    const para = {
+      ...(text(0, 0, 400, 72, "A paragraph long enough to wrap over three lines with a lonely last word", 3) as any),
+      last: 0.12,
+    };
+    const heading = {
+      ...(text(0, 80, 400, 80, "Ship faster with one design system", 2) as any),
+      last: 0.3,
+      runs: [{ text: "Ship faster with one design system", s: S({ "font-size": "36px" }) }],
+    };
     const even = { ...(text(0, 170, 400, 48, "Two even lines of body copy here", 2) as any), last: 0.9 };
-    const body = el(0, 0, 400, 220, S(), [el(0, 0, 400, 72, S(), [para]), el(0, 80, 400, 80, S({ "font-size": "36px" }), [heading]), el(0, 170, 400, 48, S(), [even])]);
+    const body = el(0, 0, 400, 220, S(), [
+      el(0, 0, 400, 72, S(), [para]),
+      el(0, 80, 400, 80, S({ "font-size": "36px" }), [heading]),
+      el(0, 170, 400, 48, S(), [even]),
+    ]);
     const { checks, nodes } = convert(body, { width: 400 });
     expect(checks.map((c) => c.rule)).toEqual(["straggler", "unbalanced-heading"]);
     for (const c of checks) expect(nodes.find((n) => n.id === c.id)?.type).toBe("text");
@@ -253,7 +404,11 @@ describe("html: line checks", () => {
 
 describe("html: described photos", () => {
   it("gives <img data-photo> a marker URL and asks for a photo of its laid-out size", () => {
-    const img = el(0, 0, 400, 300, S({ "object-fit": "cover" }), [], { tag: "img", src: "", a: { "data-photo": "sunlit reading nook", alt: "Reading nook" } } as any);
+    const img = el(0, 0, 400, 300, S({ "object-fit": "cover" }), [], {
+      tag: "img",
+      src: "",
+      a: { "data-photo": "sunlit reading nook", alt: "Reading nook" },
+    } as any);
     const { nodes, photos } = convert(el(0, 0, 400, 300, S(), [img]), { width: 400 });
     expect(photos).toEqual([{ id: expect.any(String), query: "sunlit reading nook", width: 400, height: 300 }]);
     const node = nodes.find((n) => n.id === photos[0]!.id) as any;
@@ -264,7 +419,12 @@ describe("html: described photos", () => {
 
 describe("html: document and Tailwind", () => {
   it("compiles only the classes used, with Figma-friendly font defaults", async () => {
-    expect(candidates(`<div class="p-4  bg-indigo-500" class='x'><p class="text-sm">`)).toEqual(["p-4", "bg-indigo-500", "x", "text-sm"]);
+    expect(candidates(`<div class="p-4  bg-indigo-500" class='x'><p class="text-sm">`)).toEqual([
+      "p-4",
+      "bg-indigo-500",
+      "x",
+      "text-sm",
+    ]);
     const css = await tailwindCss(`<div class="p-4 bg-indigo-500"></div>`, []);
     expect(css).toContain(".p-4");
     expect(css).toContain(".bg-indigo-500");
@@ -275,11 +435,17 @@ describe("html: document and Tailwind", () => {
   });
 
   it("pulls out tailwind style blocks and wraps fragments in a document", () => {
-    const { html, blocks } = splitTailwindBlocks(`<style type="text/tailwindcss">@theme { --color-x: red; }</style><div>hi</div>`);
+    const { html, blocks } = splitTailwindBlocks(
+      `<style type="text/tailwindcss">@theme { --color-x: red; }</style><div>hi</div>`,
+    );
     expect(blocks).toEqual(["@theme { --color-x: red; }"]);
     expect(html).toBe("<div>hi</div>");
-    expect(buildDocument("<div>hi</div>", "a{}")).toMatch(/^<!doctype html><html><head><meta charset="utf-8"><style>\*\{scrollbar-width:none\}a\{\}<\/style><\/head><body><div>hi<\/div>/);
-    expect(buildDocument("<html><head><title>x</title></head><body></body></html>", "a{}")).toContain('<head><meta charset="utf-8"><style>*{scrollbar-width:none}a{}</style><title>');
+    expect(buildDocument("<div>hi</div>", "a{}")).toMatch(
+      /^<!doctype html><html><head><meta charset="utf-8"><style>\*\{scrollbar-width:none\}a\{\}<\/style><\/head><body><div>hi<\/div>/,
+    );
+    expect(buildDocument("<html><head><title>x</title></head><body></body></html>", "a{}")).toContain(
+      '<head><meta charset="utf-8"><style>*{scrollbar-width:none}a{}</style><title>',
+    );
   });
 });
 
@@ -305,7 +471,10 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
   });
 
   it("draws a device screen: system bars and the tab bar fixed, the overflow scrolling", async () => {
-    const items = Array.from({ length: 14 }, (_, i) => `<li class="h-16 px-4 flex items-center border-b">Row ${i + 1}</li>`).join("");
+    const items = Array.from(
+      { length: 14 },
+      (_, i) => `<li class="h-16 px-4 flex items-center border-b">Row ${i + 1}</li>`,
+    ).join("");
     const html = `<div data-name="Inbox" class="flex flex-col min-h-(--screen-height) bg-white pt-(--safe-top)">
       <h1 class="px-4 text-3xl font-bold">Inbox</h1>
       <div data-name="Stories" class="flex gap-3 overflow-x-auto px-4 py-3">${'<div class="w-40 h-24 shrink-0 rounded-xl bg-slate-200"></div>'.repeat(4)}</div>
@@ -317,7 +486,8 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     const root = nodes[0] as any;
     expect(root).toMatchObject({ name: "Inbox", width: 393, height: 852, clip: true, scroll: "vertical" });
     expect(root.padding?.[0] ?? root.padding).toBeGreaterThanOrEqual(56);
-    for (const name of ["Status bar", "Home indicator", "Tab bar"]) expect(byName(nodes, name)).toMatchObject({ parent: root.id, position: "absolute", fixed: true });
+    for (const name of ["Status bar", "Home indicator", "Tab bar"])
+      expect(byName(nodes, name)).toMatchObject({ parent: root.id, position: "absolute", fixed: true });
     expect(byName(nodes, "Tab bar").y).toBe(852 - 83);
     expect(byName(nodes, "Home indicator")).toMatchObject({ width: 134, height: 5, fill: "#000000" });
     // The screen scrolls, so the status bar takes the white behind it instead of letting rows run under the clock.
@@ -380,9 +550,22 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     const { nodes, ids, warnings } = await htmlToDsl({ html, width: 1440 });
     expect(warnings).toEqual([]);
     const root = nodes[0] as any;
-    expect(root).toMatchObject({ type: "frame", name: "Landing", width: 1440, height: "hug", layout: "vertical", fill: "#020618" });
+    expect(root).toMatchObject({
+      type: "frame",
+      name: "Landing",
+      width: 1440,
+      height: "hug",
+      layout: "vertical",
+      fill: "#020618",
+    });
     const nav = byName(nodes, "Navigation");
-    expect(nav).toMatchObject({ layout: "horizontal", mainAlign: "space-between", crossAlign: "center", height: 64, stroke: { width: [0, 0, 1, 0] } });
+    expect(nav).toMatchObject({
+      layout: "horizontal",
+      mainAlign: "space-between",
+      crossAlign: "center",
+      height: 64,
+      stroke: { width: [0, 0, 1, 0] },
+    });
     expect(ids).toEqual({ cta: "cta" });
     expect(nodes.find((n) => n.id === "cta")).toMatchObject({ fill: "#615FFF", radius: 8, shadow: expect.any(Array) });
     const h1 = nodes.find((n: any) => n.type === "text" && n.text === "Ship beautiful products") as any;
@@ -410,9 +593,16 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
 
 describe("html: scrolling and fixed layers", () => {
   it("lifts position: fixed to the screen and scrolls a fixed-height screen with more content", () => {
-    const tab = el(0, 772, 393, 80, S({ position: "fixed", "background-color": "rgb(255, 255, 255)" }), [], { a: { "data-name": "Tab bar" }, autoW: false, autoH: false });
+    const tab = el(0, 772, 393, 80, S({ position: "fixed", "background-color": "rgb(255, 255, 255)" }), [], {
+      a: { "data-name": "Tab bar" },
+      autoW: false,
+      autoH: false,
+    });
     const screen = el(0, 0, 393, 1400, S({ display: "flex", "flex-direction": "column" }), [
-      el(0, 0, 393, 1400, S(), [el(0, 0, 393, 1400, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false }), tab]),
+      el(0, 0, 393, 1400, S(), [
+        el(0, 0, 393, 1400, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false }),
+        tab,
+      ]),
     ]);
     const { nodes } = convert(el(0, 0, 393, 1400, S(), [screen]), { width: 393, height: 852 });
     const root = nodes[0] as any;
@@ -421,11 +611,21 @@ describe("html: scrolling and fixed layers", () => {
   });
 
   it("scrolls only the axis whose content overflows", () => {
-    const row = el(0, 0, 400, 100, S({ display: "flex", "overflow-x": "auto", "overflow-y": "auto" }), [
-      el(0, 0, 300, 100, S({ "background-color": "rgb(255, 0, 0)" }), [], { autoW: false, autoH: false }),
-      el(300, 0, 300, 100, S({ "background-color": "rgb(0, 0, 255)" }), [], { autoW: false, autoH: false }),
-    ], { a: { "data-name": "Carousel" }, autoW: false, autoH: false });
-    const { nodes } = convert(el(0, 0, 400, 100, S(), [el(0, 0, 400, 100, S({ "padding-top": "0px" }), [row])]), { width: 400 });
+    const row = el(
+      0,
+      0,
+      400,
+      100,
+      S({ display: "flex", "overflow-x": "auto", "overflow-y": "auto" }),
+      [
+        el(0, 0, 300, 100, S({ "background-color": "rgb(255, 0, 0)" }), [], { autoW: false, autoH: false }),
+        el(300, 0, 300, 100, S({ "background-color": "rgb(0, 0, 255)" }), [], { autoW: false, autoH: false }),
+      ],
+      { a: { "data-name": "Carousel" }, autoW: false, autoH: false },
+    );
+    const { nodes } = convert(el(0, 0, 400, 100, S(), [el(0, 0, 400, 100, S({ "padding-top": "0px" }), [row])]), {
+      width: 400,
+    });
     expect(byName(nodes, "Carousel")).toMatchObject({ clip: true, scroll: "horizontal" });
   });
 });

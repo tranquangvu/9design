@@ -16,7 +16,10 @@ describe("team kit", () => {
     await saveDesignSystem(a, { system: { ...DEFAULT_DESIGN_SYSTEM, style: "maia", accent: "rose" } });
     await writeFile(join(projectDir(a), "PROJECT.md"), "# Quill\nNotes for writers.\n");
     await addMemory("project", a, "Cards use p-6");
-    await writeFile(join(projectDir(a), "skills", "brand-voice", "SKILL.md"), "---\nname: brand-voice\ndescription: How Quill sounds.\n---\nWarm, short sentences.\n");
+    await writeFile(
+      join(projectDir(a), "skills", "brand-voice", "SKILL.md"),
+      "---\nname: brand-voice\ndescription: How Quill sounds.\n---\nWarm, short sentences.\n",
+    );
 
     const { kit } = await buildKit(a);
     expect(kit.designSystem?.system.style).toBe("maia");

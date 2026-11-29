@@ -14,27 +14,50 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const PlanFlowInput = z.object({
   name: z.string().min(1).max(80).describe("Name of the app, feature or flow, e.g. 'Quill onboarding'"),
   platform: z.enum(["mobile", "tablet", "desktop"]),
-  width: z.number().int().min(320).max(2560).optional().describe("Frame width; default 390 mobile, 768 tablet, 1440 desktop"),
-  device: z.enum(DEVICE_IDS).optional().describe("Native or mobile-web app screens on a device (status bar, home indicator, safe areas): iphone, iphone-pro-max, iphone-se, android, android-compact, ipad. Sets the size"),
+  width: z
+    .number()
+    .int()
+    .min(320)
+    .max(2560)
+    .optional()
+    .describe("Frame width; default 390 mobile, 768 tablet, 1440 desktop"),
+  device: z
+    .enum(DEVICE_IDS)
+    .optional()
+    .describe(
+      "Native or mobile-web app screens on a device (status bar, home indicator, safe areas): iphone, iphone-pro-max, iphone-se, android, android-compact, ipad. Sets the size",
+    ),
   breakpoints: z
     .array(z.number().int().min(320).max(2560))
     .min(2)
     .max(4)
     .optional()
-    .describe("Responsive website: every page is drawn at each width, e.g. [1440, 768, 390]; the first width is the clickable prototype"),
-  summary: z.string().min(1).max(1200).describe("The user flow in a few sentences: who, what they do, the main path and branches"),
+    .describe(
+      "Responsive website: every page is drawn at each width, e.g. [1440, 768, 390]; the first width is the clickable prototype",
+    ),
+  summary: z
+    .string()
+    .min(1)
+    .max(1200)
+    .describe("The user flow in a few sentences: who, what they do, the main path and branches"),
   pages: z
     .array(
       z.object({
         id: z.string().regex(SLUG).describe("Slug used for links, e.g. 'sign-in'"),
         name: z.string().min(1).max(60).describe("Screen name, e.g. 'Sign in'"),
         purpose: z.string().min(1).max(300),
-        content: z.array(z.string().min(1).max(200)).min(1).max(14).describe("Key content and components, top to bottom"),
+        content: z
+          .array(z.string().min(1).max(200))
+          .min(1)
+          .max(14)
+          .describe("Key content and components, top to bottom"),
         links: z.array(z.string().regex(SLUG)).max(10).default([]).describe("Ids of pages this page leads to"),
         presentation: z
           .enum(["screen", "sheet", "modal"])
           .optional()
-          .describe("screen (default); sheet: a bottom sheet over the page that opens it (pickers, filters, share); modal: a centered dialog (confirmations)"),
+          .describe(
+            "screen (default); sheet: a bottom sheet over the page that opens it (pickers, filters, share); modal: a centered dialog (confirmations)",
+          ),
       }),
     )
     .min(2)
@@ -49,7 +72,8 @@ const WIDTH = { mobile: 390, tablet: 768, desktop: 1440 } as const;
 export function createFlow(plan: PlanFlowInput): Flow {
   const ids = new Set<string>();
   for (const p of plan.pages) {
-    if (p.id === "back") throw new Error('"back" is reserved for back buttons (data-link="back"); name the page differently.');
+    if (p.id === "back")
+      throw new Error('"back" is reserved for back buttons (data-link="back"); name the page differently.');
     if (ids.has(p.id)) throw new Error(`Duplicate page id "${p.id}".`);
     ids.add(p.id);
   }
@@ -79,7 +103,12 @@ export const nextPage = (flow: Flow) => flow.pages.find((p) => p.status === "pen
 
 export const VIEWPORTS = { mobile: 390, tablet: 768, desktop: 1440 } as const;
 export type Viewport = keyof typeof VIEWPORTS;
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "frame";
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 30) || "frame";
 
 /** Responsive versions of existing frames: one job per frame and target viewport (other than its own width). */
 export function responsiveJob(sources: { id: string; name: string; width: number }[], viewports: Viewport[]): Flow {
@@ -100,7 +129,17 @@ export function responsiveJob(sources: { id: string; name: string; width: number
         brief: RESPONSIVE_BRIEF[v],
       });
     }
-  return { id: randomUUID(), name: sources.length === 1 ? `${sources[0]!.name} · responsive` : "Responsive versions", kind: "responsive", platform: "desktop", width: 1440, section: "", summary: "", pages, status: "building" };
+  return {
+    id: randomUUID(),
+    name: sources.length === 1 ? `${sources[0]!.name} · responsive` : "Responsive versions",
+    kind: "responsive",
+    platform: "desktop",
+    width: 1440,
+    section: "",
+    summary: "",
+    pages,
+    status: "building",
+  };
 }
 
 const RESPONSIVE_BRIEF: Record<Viewport, string> = {
@@ -113,15 +152,29 @@ const RESPONSIVE_BRIEF: Record<Viewport, string> = {
 };
 
 export const PlanVariantsInput = z.object({
-  kind: z.enum(["states", "directions"]).describe("states: versions of an existing screen in other states; directions: distinct design alternatives for the same request"),
+  kind: z
+    .enum(["states", "directions"])
+    .describe(
+      "states: versions of an existing screen in other states; directions: distinct design alternatives for the same request",
+    ),
   name: z.string().min(1).max(80).describe("What these are for, e.g. 'Inbox states' or 'Pricing page directions'"),
   sourceId: z.string().optional().describe("states: the Figma id of the screen the states derive from"),
   items: z
     .array(
       z.object({
         id: z.string().regex(SLUG),
-        name: z.string().min(1).max(60).describe("e.g. 'Empty', 'Loading', 'Error', or a direction's name like 'Editorial'"),
-        brief: z.string().min(1).max(800).describe("What this state shows, or the direction's concept: layout, type, color, imagery, mood, what makes it different"),
+        name: z
+          .string()
+          .min(1)
+          .max(60)
+          .describe("e.g. 'Empty', 'Loading', 'Error', or a direction's name like 'Editorial'"),
+        brief: z
+          .string()
+          .min(1)
+          .max(800)
+          .describe(
+            "What this state shows, or the direction's concept: layout, type, color, imagery, mood, what makes it different",
+          ),
       }),
     )
     .min(2)
@@ -129,7 +182,10 @@ export const PlanVariantsInput = z.object({
 });
 export type PlanVariantsInput = z.infer<typeof PlanVariantsInput>;
 
-export function variantsJob(plan: PlanVariantsInput, source: { id: string; name: string; width: number; height?: number } | null): Flow {
+export function variantsJob(
+  plan: PlanVariantsInput,
+  source: { id: string; name: string; width: number; height?: number } | null,
+): Flow {
   if (plan.kind === "states" && !source) throw new Error("states need sourceId: the screen they derive from.");
   return {
     id: randomUUID(),
@@ -158,8 +214,10 @@ export function variantsJob(plan: PlanVariantsInput, source: { id: string; name:
 export function jobPrompt(flow: Flow, page: FlowPage, sourceHtml: string | undefined): string {
   const index = flow.pages.indexOf(page) + 1;
   const n = flow.pages.length;
-  const source = sourceHtml ? `\nThe source frame as HTML + Tailwind (Figma ids in data-figma-id):\n<source>\n${sourceHtml}\n</source>\n` : "";
-  const call = `Call render_html once with flowPage: "${page.id}" (width ${page.width ?? flow.width}px${page.height ?? flow.height ? `, height ${page.height ?? flow.height}px` : ""}; it is named and placed for you).`;
+  const source = sourceHtml
+    ? `\nThe source frame as HTML + Tailwind (Figma ids in data-figma-id):\n<source>\n${sourceHtml}\n</source>\n`
+    : "";
+  const call = `Call render_html once with flowPage: "${page.id}" (width ${page.width ?? flow.width}px${(page.height ?? flow.height) ? `, height ${page.height ?? flow.height}px` : ""}; it is named and placed for you).`;
   switch (flow.kind) {
     case "responsive":
       return `Responsive version ${index}/${n}: adapt "${page.purpose.replace(/^.* version of /, "")}" to ${page.width}px.
@@ -204,8 +262,11 @@ Check the result with one screenshot, fix real problems, then reply with one sho
 function presentationNote(flow: Flow, page: FlowPage): string {
   if (page.presentation === "sheet")
     return "This page is a bottom sheet: draw it as a full-size frame with a transparent-black scrim (bg-black/40) and the sheet at the bottom (rounded-t-3xl, a grabber pill, its content and actions, padded above the safe area). In the prototype it slides up over the page that opens it.\n";
-  if (page.presentation === "modal") return "This page is a modal dialog: draw it as a full-size frame with a scrim (bg-black/40) and the dialog centered. In the prototype it fades in over the page that opens it.\n";
-  return flow.device ? "Tab bar items link to their tab's page (they switch without animation); other links push the next screen.\n" : "";
+  if (page.presentation === "modal")
+    return "This page is a modal dialog: draw it as a full-size frame with a scrim (bg-black/40) and the dialog centered. In the prototype it fades in over the page that opens it.\n";
+  return flow.device
+    ? "Tab bar items link to their tab's page (they switch without animation); other links push the next screen.\n"
+    : "";
 }
 
 function sizeNote(flow: Flow): string {

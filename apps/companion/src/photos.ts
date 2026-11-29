@@ -49,7 +49,10 @@ const cache = new Map<string, Candidate[]>();
 
 async function searchUnsplash(query: string, w: number, h: number, key: string): Promise<Candidate[]> {
   const url = `https://api.unsplash.com/search/photos?${new URLSearchParams({ query, orientation: orientation(w, h), per_page: String(PER_PAGE), content_filter: "high" })}`;
-  const res = await fetch(url, { headers: { Authorization: `Client-ID ${key}`, "Accept-Version": "v1" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await fetch(url, {
+    headers: { Authorization: `Client-ID ${key}`, "Accept-Version": "v1" },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
   if (res.status === 401 || res.status === 403) throw new Error("Unsplash rejected the access key");
   if (!res.ok) throw new Error(`Unsplash search failed (${res.status})`);
   const body = (await res.json()) as { results?: UnsplashPhoto[] };
@@ -100,12 +103,22 @@ interface PexelsPhoto {
 /** A crop of the photo at 2× the box (capped), from the service's own image CDN. */
 function sized(c: Candidate, w: number, h: number): string {
   const scale = Math.min(2, MAX_PX / Math.max(w, h));
-  const W = Math.round(w * scale), H = Math.round(h * scale);
+  const W = Math.round(w * scale),
+    H = Math.round(h * scale);
   const url = new URL(c.base);
   if (c.id.startsWith("unsplash:")) {
-    for (const [k, v] of Object.entries({ w: String(W), h: String(H), fit: "crop", crop: "entropy", q: "80", fm: "jpg" })) url.searchParams.set(k, v);
+    for (const [k, v] of Object.entries({
+      w: String(W),
+      h: String(H),
+      fit: "crop",
+      crop: "entropy",
+      q: "80",
+      fm: "jpg",
+    }))
+      url.searchParams.set(k, v);
   } else {
-    for (const [k, v] of Object.entries({ auto: "compress", cs: "tinysrgb", w: String(W), h: String(H), fit: "crop" })) url.searchParams.set(k, v);
+    for (const [k, v] of Object.entries({ auto: "compress", cs: "tinysrgb", w: String(W), h: String(H), fit: "crop" }))
+      url.searchParams.set(k, v);
   }
   return url.toString();
 }
@@ -115,18 +128,27 @@ function sized(c: Candidate, w: number, h: number): string {
  * not repeat a photo, and the best fit is the candidate whose aspect ratio is
  * closest to the box (less cropping) among the most relevant ones.
  */
-export async function findPhotos(requests: { query: string; width: number; height: number }[], keys: PhotoKeys): Promise<{ photos: Photo[]; warnings: string[] }> {
+export async function findPhotos(
+  requests: { query: string; width: number; height: number }[],
+  keys: PhotoKeys,
+): Promise<{ photos: Photo[]; warnings: string[] }> {
   const used = new Set<string>();
   const warnings = new Set<string>();
   const photos: Photo[] = [];
   for (const r of requests) {
-    const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+    const w = Math.max(1, Math.round(r.width)),
+      h = Math.max(1, Math.round(r.height));
     let candidates: Candidate[] = [];
-    for (const [provider, key] of [["unsplash", keys.unsplash], ["pexels", keys.pexels]] as const) {
+    for (const [provider, key] of [
+      ["unsplash", keys.unsplash],
+      ["pexels", keys.pexels],
+    ] as const) {
       if (!key || candidates.length) continue;
       const cacheKey = `${provider}:${orientation(w, h)}:${r.query.toLowerCase()}`;
       try {
-        candidates = cache.get(cacheKey) ?? (provider === "unsplash" ? await searchUnsplash(r.query, w, h, key) : await searchPexels(r.query, w, h, key));
+        candidates =
+          cache.get(cacheKey) ??
+          (provider === "unsplash" ? await searchUnsplash(r.query, w, h, key) : await searchPexels(r.query, w, h, key));
         cache.set(cacheKey, candidates);
       } catch (err) {
         warnings.add(err instanceof Error ? err.message : String(err));
@@ -135,19 +157,38 @@ export async function findPhotos(requests: { query: string; width: number; heigh
     const fresh = candidates.filter((c) => !used.has(c.id));
     const pool = (fresh.length ? fresh : candidates).slice(0, 6);
     const target = w / h;
-    const best = pool.sort((a, b) => Math.abs(Math.log(a.width / a.height / target)) - Math.abs(Math.log(b.width / b.height / target)))[0];
+    const best = pool.sort(
+      (a, b) => Math.abs(Math.log(a.width / a.height / target)) - Math.abs(Math.log(b.width / b.height / target)),
+    )[0];
     if (best) {
       used.add(best.id);
-      photos.push({ url: sized(best, w, h), credit: best.credit, source: best.id.startsWith("unsplash:") ? "unsplash" : "pexels", ...(best.downloadLocation ? { downloadLocation: best.downloadLocation } : {}) });
+      photos.push({
+        url: sized(best, w, h),
+        credit: best.credit,
+        source: best.id.startsWith("unsplash:") ? "unsplash" : "pexels",
+        ...(best.downloadLocation ? { downloadLocation: best.downloadLocation } : {}),
+      });
     } else {
-      if (keys.unsplash || keys.pexels) warnings.add(`No photo found for "${r.query}"; used a placeholder. Try a simpler description.`);
-      let seed = r.query.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40) || "photo";
+      if (keys.unsplash || keys.pexels)
+        warnings.add(`No photo found for "${r.query}"; used a placeholder. Try a simpler description.`);
+      let seed =
+        r.query
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .slice(0, 40) || "photo";
       for (let k = 2; used.has(`seed:${seed}`); k++) seed = `${seed.replace(/-\d+$/, "")}-${k}`;
       used.add(`seed:${seed}`);
-      photos.push({ url: `https://picsum.photos/seed/${seed}/${Math.min(MAX_PX, w * 2)}/${Math.min(MAX_PX, h * 2)}`, credit: "Placeholder photo (Lorem Picsum)", source: "placeholder" });
+      photos.push({
+        url: `https://picsum.photos/seed/${seed}/${Math.min(MAX_PX, w * 2)}/${Math.min(MAX_PX, h * 2)}`,
+        credit: "Placeholder photo (Lorem Picsum)",
+        source: "placeholder",
+      });
     }
   }
-  if (!keys.unsplash && !keys.pexels && requests.length) warnings.add("Photos are placeholders: add an Unsplash or Pexels key in the plugin (Models → Photos) for real, matching photos.");
+  if (!keys.unsplash && !keys.pexels && requests.length)
+    warnings.add(
+      "Photos are placeholders: add an Unsplash or Pexels key in the plugin (Models → Photos) for real, matching photos.",
+    );
   return { photos, warnings: [...warnings] };
 }
 
@@ -157,7 +198,10 @@ export function reportUse(photos: Photo[], keys: PhotoKeys): void {
   for (const p of photos) {
     // The key only ever goes to Unsplash's own API host.
     if (!p.downloadLocation || !/^https:\/\/api\.unsplash\.com\//.test(p.downloadLocation)) continue;
-    void fetch(p.downloadLocation, { headers: { Authorization: `Client-ID ${keys.unsplash}` }, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {});
+    void fetch(p.downloadLocation, {
+      headers: { Authorization: `Client-ID ${keys.unsplash}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    }).catch(() => {});
   }
 }
 

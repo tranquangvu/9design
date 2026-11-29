@@ -9,7 +9,10 @@ describe("eval summary", () => {
       { ...base, id: "b", score: 16, maxScore: 32, disposition: "fix", openIssues: ["P1 y", "P2 z"] },
       { ...base, id: "c", error: "nothing was drawn" },
     ];
-    const before = [{ ...base, id: "a", score: 16, maxScore: 32 }, { ...base, id: "b", score: 16, maxScore: 32 }];
+    const before = [
+      { ...base, id: "a", score: 16, maxScore: 32 },
+      { ...base, id: "b", score: 16, maxScore: 32 },
+    ];
     const md = summary(now, before, { provider: "anthropic", model: "claude-opus-5-5" });
     expect(md).toContain("Average score: 63% (previous run 50%, +13)");
     expect(md).toContain("| a | 75% (+25) | ship | 0 |");

@@ -11,6 +11,8 @@ import { ACCENT_COLORS, BASE_COLORS, THEME_TOKENS, type ThemeColors, type ThemeT
 
 /** Radius keys resolve against the project's radius scale (see radiusPx). */
 export type RadiusKey = "none" | "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "full";
+
+/** Metrics of a style preset for the plugin panel's live preview (the companion's kit builds the real components). */
 export interface StylePreview {
   /** Default control height (px). */
   control: number;
@@ -26,20 +28,112 @@ export interface StylePreview {
 }
 
 export const STYLE_PRESETS = [
-  { id: "vega", title: "Vega", description: "Clean, neutral and familiar.", preview: { control: 36, controlRadius: "md", inputRadius: "md", cardRadius: "xl", cardPadding: 24, fontSize: 14, shadow: "xs" } },
-  { id: "nova", title: "Nova", description: "Reduced padding and margins.", preview: { control: 32, controlRadius: "lg", inputRadius: "lg", cardRadius: "xl", cardPadding: 16, fontSize: 14 } },
-  { id: "maia", title: "Maia", description: "Rounded, with generous spacing.", preview: { control: 36, controlRadius: "4xl", inputRadius: "4xl", cardRadius: "2xl", cardPadding: 24, fontSize: 14, filledInputs: true } },
-  { id: "lyra", title: "Lyra", description: "Boxy and sharp. Made for mono fonts.", preview: { control: 32, controlRadius: "none", inputRadius: "none", cardRadius: "none", cardPadding: 16, fontSize: 12 } },
-  { id: "mira", title: "Mira", description: "Made for compact interfaces.", preview: { control: 28, controlRadius: "md", inputRadius: "md", cardRadius: "lg", cardPadding: 16, fontSize: 12 } },
-  { id: "luma", title: "Luma", description: "Fluid, luminous and soft.", preview: { control: 36, controlRadius: "4xl", inputRadius: "3xl", cardRadius: "4xl", cardPadding: 24, fontSize: 14, filledInputs: true, shadow: "md" } },
-  { id: "sera", title: "Sera", description: "Editorial and typographic.", preview: { control: 40, controlRadius: "none", inputRadius: "none", cardRadius: "none", cardPadding: 32, fontSize: 12, upper: true, underlineInputs: true, shadow: "sm" } },
-  { id: "rhea", title: "Rhea", description: "Like Luma, but compact.", preview: { control: 32, controlRadius: "2xl", inputRadius: "2xl", cardRadius: "2xl", cardPadding: 20, fontSize: 14, filledInputs: true, shadow: "sm" } },
+  {
+    id: "vega",
+    title: "Vega",
+    description: "Clean, neutral and familiar.",
+    preview: {
+      control: 36,
+      controlRadius: "md",
+      inputRadius: "md",
+      cardRadius: "xl",
+      cardPadding: 24,
+      fontSize: 14,
+      shadow: "xs",
+    },
+  },
+  {
+    id: "nova",
+    title: "Nova",
+    description: "Reduced padding and margins.",
+    preview: { control: 32, controlRadius: "lg", inputRadius: "lg", cardRadius: "xl", cardPadding: 16, fontSize: 14 },
+  },
+  {
+    id: "maia",
+    title: "Maia",
+    description: "Rounded, with generous spacing.",
+    preview: {
+      control: 36,
+      controlRadius: "4xl",
+      inputRadius: "4xl",
+      cardRadius: "2xl",
+      cardPadding: 24,
+      fontSize: 14,
+      filledInputs: true,
+    },
+  },
+  {
+    id: "lyra",
+    title: "Lyra",
+    description: "Boxy and sharp. Made for mono fonts.",
+    preview: {
+      control: 32,
+      controlRadius: "none",
+      inputRadius: "none",
+      cardRadius: "none",
+      cardPadding: 16,
+      fontSize: 12,
+    },
+  },
+  {
+    id: "mira",
+    title: "Mira",
+    description: "Made for compact interfaces.",
+    preview: { control: 28, controlRadius: "md", inputRadius: "md", cardRadius: "lg", cardPadding: 16, fontSize: 12 },
+  },
+  {
+    id: "luma",
+    title: "Luma",
+    description: "Fluid, luminous and soft.",
+    preview: {
+      control: 36,
+      controlRadius: "4xl",
+      inputRadius: "3xl",
+      cardRadius: "4xl",
+      cardPadding: 24,
+      fontSize: 14,
+      filledInputs: true,
+      shadow: "md",
+    },
+  },
+  {
+    id: "sera",
+    title: "Sera",
+    description: "Editorial and typographic.",
+    preview: {
+      control: 40,
+      controlRadius: "none",
+      inputRadius: "none",
+      cardRadius: "none",
+      cardPadding: 32,
+      fontSize: 12,
+      upper: true,
+      underlineInputs: true,
+      shadow: "sm",
+    },
+  },
+  {
+    id: "rhea",
+    title: "Rhea",
+    description: "Like Luma, but compact.",
+    preview: {
+      control: 32,
+      controlRadius: "2xl",
+      inputRadius: "2xl",
+      cardRadius: "2xl",
+      cardPadding: 20,
+      fontSize: 14,
+      filledInputs: true,
+      shadow: "sm",
+    },
+  },
 ] as const satisfies readonly { id: string; title: string; description: string; preview: StylePreview }[];
 
 /** Pixel radius of a key for a base radius in rem (shadcn's scale: md = r − 2px, lg = r, xl = r + 4px, …). */
 export function radiusPx(key: RadiusKey, radiusRem: number, height = 0): number {
   if (key === "none") return 0;
   if (key === "full") return height / 2 || 9999;
+
   const delta = { sm: -4, md: -2, lg: 0, xl: 4, "2xl": 8, "3xl": 12, "4xl": 16 }[key];
   const r = Math.max(0, radiusRem * 16 + delta);
   return height ? Math.min(r, height / 2) : r;
@@ -57,6 +151,7 @@ export { FONTS, type FontInfo, type FontKind } from "./fonts";
 /** Base radius in rem (shadcn's `--radius`); the scale is derived from it. */
 export const RADII = [0, 0.3, 0.5, 0.625, 0.75, 1] as const;
 
+/** Icon libraries a project can use: `prefix` is the Iconify set, `example` an icon id to show the format. */
 export const ICON_LIBRARIES = [
   { id: "lucide", title: "Lucide", prefix: "lucide", example: "lucide:arrow-right" },
   { id: "tabler", title: "Tabler", prefix: "tabler", example: "tabler:arrow-right" },
@@ -64,10 +159,12 @@ export const ICON_LIBRARIES = [
   { id: "phosphor", title: "Phosphor", prefix: "ph", example: "ph:arrow-right" },
   { id: "remix", title: "Remix", prefix: "ri", example: "ri:arrow-right-line" },
 ] as const;
+
 export type IconLibraryId = (typeof ICON_LIBRARIES)[number]["id"];
 
 /** App platforms whose native components the design system adds (besides the web kit). */
 export type MobilePlatform = "ios" | "android";
+
 export const MOBILE_PLATFORMS: { id: MobilePlatform; title: string }[] = [
   { id: "ios", title: "iOS" },
   { id: "android", title: "Android (Material 3)" },
@@ -97,7 +194,11 @@ export interface DesignSystem {
 export interface DesignSystemState {
   system: DesignSystem;
   /** Component sets created in the file (Button, Badge, …), with their variant options and text property keys. */
-  components?: { name: string; id: string; properties: Record<string, { type: string; options?: string[]; default?: string | boolean }> }[];
+  components?: {
+    name: string;
+    id: string;
+    properties: Record<string, { type: string; options?: string[]; default?: string | boolean }>;
+  }[];
   /** The component library frame on the Design System page. */
   componentsId?: string;
   /** When variables, text styles and the style guide were last written to the file. */
@@ -129,16 +230,32 @@ export const DEFAULT_DESIGN_SYSTEM: DesignSystem = {
  * Theme colors for both appearances: the base color's tokens, then the brand
  * color's (or accent theme's) tokens, then the user's hand-picked overrides.
  */
-export function resolveColors(
-  ds: Pick<DesignSystem, "baseColor" | "accent" | "brandColor" | "overrides">,
-): { light: ThemeColors; dark: ThemeColors } {
+export function resolveColors(ds: Pick<DesignSystem, "baseColor" | "accent" | "brandColor" | "overrides">): {
+  light: ThemeColors;
+  dark: ThemeColors;
+} {
   const base = BASE_COLORS[ds.baseColor] ?? BASE_COLORS.neutral;
   const accent = ds.brandColor ? brandColors(ds.brandColor, base) : ds.accent ? ACCENT_COLORS[ds.accent] : undefined;
+
   return {
     light: { ...base.light, ...(accent?.light ?? {}), ...(ds.overrides?.light ?? {}) },
     dark: { ...base.dark, ...(accent?.dark ?? {}), ...(ds.overrides?.dark ?? {}) },
   };
 }
+
+/** Chart shades of a brand color: OKLCH lightness and the share of the brand's chroma, chart-1 first. */
+const CHART_SHADES: [lightness: number, chroma: number][] = [
+  [0.81, 0.55],
+  [0.7, 0.85],
+  [0.62, 1],
+  [0.54, 0.95],
+  [0.46, 0.85],
+];
+
+/** Dark-mode primary: the minimum contrast with the dark background, the lightening step and its ceiling. */
+const DARK_PRIMARY_CONTRAST = 3;
+const DARK_PRIMARY_STEP = 0.02;
+const DARK_PRIMARY_MAX_L = 0.95;
 
 /**
  * Accent tokens from one brand color, the way shadcn's accent themes are built:
@@ -147,9 +264,13 @@ export function resolveColors(
  * contrasts more), charts are five shades of the same hue, ring and sidebar
  * follow the primary.
  */
-export function brandColors(hex: string, base: { light: ThemeColors; dark: ThemeColors }): { light: Partial<ThemeColors>; dark: Partial<ThemeColors> } {
+export function brandColors(
+  hex: string,
+  base: { light: ThemeColors; dark: ThemeColors },
+): { light: Partial<ThemeColors>; dark: Partial<ThemeColors> } {
   const o = hexToOklch(hex);
   if (!o) return { light: {}, dark: {} };
+
   const tint = Math.min(o.c * 0.08, 0.02);
   const white = oklchToHex({ l: 0.985, c: tint, h: o.h });
   const black = oklchToHex({ l: 0.21, c: Math.min(o.c * 0.15, 0.04), h: o.h });
@@ -157,29 +278,38 @@ export function brandColors(hex: string, base: { light: ThemeColors; dark: Theme
 
   const light = hex.toUpperCase();
   const darkColor: Oklch = { ...o };
-  while (contrast(oklchToHex(darkColor), base.dark.background) < 3 && darkColor.l < 0.95) darkColor.l += 0.02;
+  while (
+    contrast(oklchToHex(darkColor), base.dark.background) < DARK_PRIMARY_CONTRAST &&
+    darkColor.l < DARK_PRIMARY_MAX_L
+  ) {
+    darkColor.l += DARK_PRIMARY_STEP;
+  }
   const dark = oklchToHex(darkColor);
 
-  const shades = [0.81, 0.7, 0.62, 0.54, 0.46].map((l, i) => oklchToHex({ l, c: o.c * [0.55, 0.85, 1, 0.95, 0.85][i]!, h: o.h }));
-  const charts = Object.fromEntries(shades.map((c, i) => [`chart-${i + 1}`, c])) as Partial<ThemeColors>;
+  const charts = Object.fromEntries(
+    CHART_SHADES.map(([l, c], i) => [`chart-${i + 1}`, oklchToHex({ l, c: o.c * c, h: o.h })]),
+  ) as Partial<ThemeColors>;
+  const lightRing = oklchToHex({ l: Math.min(0.85, o.l + 0.15), c: o.c * 0.6, h: o.h });
+  const darkRing = oklchToHex({ l: Math.max(0.4, darkColor.l - 0.15), c: o.c * 0.6, h: o.h });
+
   return {
     light: {
       primary: light,
       "primary-foreground": on(light),
-      ring: oklchToHex({ l: Math.min(0.85, o.l + 0.15), c: o.c * 0.6, h: o.h }),
+      ring: lightRing,
       ...charts,
       "sidebar-primary": light,
       "sidebar-primary-foreground": on(light),
-      "sidebar-ring": oklchToHex({ l: Math.min(0.85, o.l + 0.15), c: o.c * 0.6, h: o.h }),
+      "sidebar-ring": lightRing,
     },
     dark: {
       primary: dark,
       "primary-foreground": on(dark),
-      ring: oklchToHex({ l: Math.max(0.4, darkColor.l - 0.15), c: o.c * 0.6, h: o.h }),
+      ring: darkRing,
       ...charts,
       "sidebar-primary": dark,
       "sidebar-primary-foreground": on(dark),
-      "sidebar-ring": oklchToHex({ l: Math.max(0.4, darkColor.l - 0.15), c: o.c * 0.6, h: o.h }),
+      "sidebar-ring": darkRing,
     },
   };
 }
@@ -198,49 +328,74 @@ const CONTRAST_PAIRS: [ThemeToken, ThemeToken, number][] = [
 /** Low-contrast pairs in a set of theme colors, e.g. "primary-foreground on primary: 2.1:1 (needs 4.5)". */
 export function contrastIssues(colors: ThemeColors): string[] {
   return CONTRAST_PAIRS.flatMap(([fg, bg, min]) => {
+    // Alpha is dropped: the check is about the solid color. The epsilon keeps a ratio printed as the minimum from failing.
     const ratio = contrast(colors[fg].slice(0, 7), colors[bg].slice(0, 7));
     return ratio + 1e-9 < min ? [`${fg} on ${bg}: ${ratio.toFixed(2)}:1 (needs ${min})`] : [];
   });
 }
 
-export const iconPrefix = (ds: Pick<DesignSystem, "icons">) => ICON_LIBRARIES.find((i) => i.id === ds.icons)?.prefix ?? "lucide";
+/** The Iconify prefix of the project's icon library. */
+export const iconPrefix = (ds: Pick<DesignSystem, "icons">) =>
+  ICON_LIBRARIES.find((i) => i.id === ds.icons)?.prefix ?? "lucide";
 
-/** Validate untrusted input (a plugin message or a file on disk). Returns null when invalid. */
-export function parseDesignSystem(value: unknown): DesignSystem | null {
-  if (!value || typeof value !== "object") return null;
-  const v = value as Record<string, unknown>;
-  const fonts = new Set(FONTS.map((f) => f.family));
-  const ok =
+const FONT_FAMILIES = new Set(FONTS.map((f) => f.family));
+const THEME_TOKEN_SET = new Set<string>(THEME_TOKENS);
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
+
+/** The required fields of a design system, each a known choice. */
+function hasValidChoices(v: Record<string, unknown>): boolean {
+  return (
     STYLE_PRESETS.some((s) => s.id === v.style) &&
     BASE_COLOR_IDS.includes(v.baseColor as BaseColorId) &&
     (v.accent === null || ACCENT_IDS.includes(v.accent as AccentId)) &&
     typeof v.font === "string" &&
-    fonts.has(v.font) &&
-    (v.headingFont === null || (typeof v.headingFont === "string" && fonts.has(v.headingFont))) &&
+    FONT_FAMILIES.has(v.font) &&
+    (v.headingFont === null || (typeof v.headingFont === "string" && FONT_FAMILIES.has(v.headingFont))) &&
     typeof v.radius === "number" &&
     v.radius >= 0 &&
     v.radius <= 2 &&
     ICON_LIBRARIES.some((i) => i.id === v.icons) &&
-    (v.mode === "light" || v.mode === "dark");
-  if (!ok) return null;
-  if (v.brandColor !== undefined && v.brandColor !== null && !isHex6(v.brandColor)) return null;
-  const overrides: { light?: Partial<ThemeColors>; dark?: Partial<ThemeColors> } = {};
-  if (v.overrides !== undefined) {
-    if (!v.overrides || typeof v.overrides !== "object") return null;
-    for (const mode of ["light", "dark"] as const) {
-      const entries = (v.overrides as Record<string, unknown>)[mode];
-      if (entries === undefined) continue;
-      if (!entries || typeof entries !== "object") return null;
-      for (const [token, value] of Object.entries(entries)) {
-        if (!(THEME_TOKENS as readonly string[]).includes(token) || !isHex(value)) return null;
-      }
-      if (Object.keys(entries).length) overrides[mode] = entries as Partial<ThemeColors>;
+    (v.mode === "light" || v.mode === "dark")
+  );
+}
+
+/** Token overrides per appearance (known tokens, hex values); empty appearances are dropped. Null when invalid. */
+function parseOverrides(value: unknown): DesignSystem["overrides"] | null {
+  const overrides: NonNullable<DesignSystem["overrides"]> = {};
+  if (value === undefined) return overrides;
+  if (!isObject(value)) return null;
+
+  for (const mode of ["light", "dark"] as const) {
+    const entries = value[mode];
+    if (entries === undefined) continue;
+    if (!isObject(entries)) return null;
+
+    for (const [token, color] of Object.entries(entries)) {
+      if (!THEME_TOKEN_SET.has(token) || !isHex(color)) return null;
     }
+    if (Object.keys(entries).length) overrides[mode] = entries as Partial<ThemeColors>;
   }
+
+  return overrides;
+}
+
+/** Validate untrusted input (a plugin message or a file on disk). Returns null when invalid. */
+export function parseDesignSystem(value: unknown): DesignSystem | null {
+  if (!isObject(value)) return null;
+
+  const v = value;
+  if (!hasValidChoices(v)) return null;
+  if (v.brandColor !== undefined && v.brandColor !== null && !isHex6(v.brandColor)) return null;
+
+  const overrides = parseOverrides(v.overrides);
+  if (!overrides) return null;
+
   return {
     version: 1,
     style: v.style as StyleId,
     baseColor: v.baseColor as BaseColorId,
+    // A brand color replaces the accent theme (see DesignSystem.accent).
     accent: v.brandColor ? null : (v.accent as AccentId | null),
     brandColor: (v.brandColor as string | null | undefined)?.toUpperCase() ?? null,
     overrides,
@@ -249,7 +404,10 @@ export function parseDesignSystem(value: unknown): DesignSystem | null {
     radius: v.radius as number,
     icons: v.icons as IconLibraryId,
     mode: v.mode as "light" | "dark",
-    ...(Array.isArray(v.platforms) ? { platforms: MOBILE_PLATFORMS.map((p) => p.id).filter((id) => (v.platforms as unknown[]).includes(id)) } : {}),
+    // Unknown platforms are dropped and the order is normalized.
+    ...(Array.isArray(v.platforms)
+      ? { platforms: MOBILE_PLATFORMS.map((p) => p.id).filter((id) => (v.platforms as unknown[]).includes(id)) }
+      : {}),
   };
 }
 

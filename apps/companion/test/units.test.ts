@@ -8,18 +8,39 @@ import { runSelfTest, selftestReport } from "../src/selftest";
 import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { chartHtml, niceScale } from "../src/chart";
 import { diagramHtml, diagramLayout, layers } from "../src/diagram";
-import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/exportCode";
+import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/export-code";
 import { normalizeBaseUrl } from "../src/providers";
 import { cleanSummary, compactLimit, FALLBACK_COMPACT_AT, isContextOverflow, summaryBlock } from "../src/compaction";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
 import { formatUserMessage } from "../src/prompt";
-import { createSession, listSessions, loadSession, migrate, saveSession, threadFor, threadRecap, toHistory } from "../src/sessions";
+import {
+  createSession,
+  listSessions,
+  loadSession,
+  migrate,
+  saveSession,
+  threadFor,
+  threadRecap,
+  toHistory,
+} from "../src/sessions";
 import { loadSkills, parseSkill, readSkillFile, skillFiles, skillsIndex } from "../src/skills";
 
 describe("assets: SSRF guard", () => {
   it("flags private, loopback and link-local addresses", () => {
-    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"]) {
+    for (const ip of [
+      "127.0.0.1",
+      "10.1.2.3",
+      "172.20.0.1",
+      "192.168.1.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "::1",
+      "fd00::1",
+      "fe80::1",
+      "::ffff:10.0.0.1",
+    ]) {
       expect(isPrivateAddress(ip), ip).toBe(true);
     }
     for (const ip of ["8.8.8.8", "151.101.1.69", "2606:4700::1111"]) {
@@ -28,9 +49,18 @@ describe("assets: SSRF guard", () => {
   });
 
   it("refuses non-https and local image URLs without fetching", async () => {
-    expect(await fetchImage("http://example.com/a.png")).toMatchObject({ kind: "error", message: expect.stringMatching(/https/) });
-    expect(await fetchImage("https://localhost/a.png")).toMatchObject({ kind: "error", message: expect.stringMatching(/local/) });
-    expect(await fetchImage("https://192.168.0.10/a.png")).toMatchObject({ kind: "error", message: expect.stringMatching(/private/) });
+    expect(await fetchImage("http://example.com/a.png")).toMatchObject({
+      kind: "error",
+      message: expect.stringMatching(/https/),
+    });
+    expect(await fetchImage("https://localhost/a.png")).toMatchObject({
+      kind: "error",
+      message: expect.stringMatching(/local/),
+    });
+    expect(await fetchImage("https://192.168.0.10/a.png")).toMatchObject({
+      kind: "error",
+      message: expect.stringMatching(/private/),
+    });
   });
 });
 
@@ -39,7 +69,9 @@ describe("assets: resolution", () => {
 
   it("downloads icons for render calls and reports unknown ones", async () => {
     const fetchMock = vi.fn(async (url: string | URL) =>
-      String(url).includes("/lucide/check.svg") ? new Response('<svg viewBox="0 0 24 24"></svg>') : new Response("404", { status: 404 }),
+      String(url).includes("/lucide/check.svg")
+        ? new Response('<svg viewBox="0 0 24 24"></svg>')
+        : new Response("404", { status: 404 }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const assets = await resolveAssets("render", {
@@ -68,7 +100,16 @@ describe("skills", () => {
 
   it("loads the built-in skills", async () => {
     const names = (await loadSkills("proj-skills")).map((s) => s.name);
-    expect(names).toEqual(expect.arrayContaining(["dashboard", "design-references", "forms", "landing-page", "mobile-app", "visual-design"]));
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "dashboard",
+        "design-references",
+        "forms",
+        "landing-page",
+        "mobile-app",
+        "visual-design",
+      ]),
+    );
   });
 
   it("ships every reference file a built-in skill points to, and descriptions that fit the index", async () => {
@@ -77,14 +118,17 @@ describe("skills", () => {
       // parseSkill cuts descriptions at 700 characters: a cut one would end mid-sentence in the prompt.
       expect(skill.description.length, skill.name).toBeLessThan(700);
       const listed = (await skillFiles(skill)).map((f) => f.path);
-      for (const [path] of skill.body.matchAll(/references\/[a-z0-9/-]+\.md/g)) expect(listed, `${skill.name}: ${path}`).toContain(path);
-      for (const path of listed) expect((await readSkillFile(skill, path)).length, `${skill.name}: ${path}`).toBeGreaterThan(200);
+      for (const [path] of skill.body.matchAll(/references\/[a-z0-9/-]+\.md/g))
+        expect(listed, `${skill.name}: ${path}`).toContain(path);
+      for (const path of listed)
+        expect((await readSkillFile(skill, path)).length, `${skill.name}: ${path}`).toBeGreaterThan(200);
     }
     // visual-design names its direction files in prose: each one exists.
     const visual = skills.find((s) => s.name === "visual-design")!;
     const directions = /directions\/<name>\.md` \(([^)]+)\)/.exec(visual.body)![1]!.split(", ");
     expect(directions.length).toBeGreaterThan(8);
-    for (const d of directions) expect((await readSkillFile(visual, `references/directions/${d}.md`)).startsWith("# Direction")).toBe(true);
+    for (const d of directions)
+      expect((await readSkillFile(visual, `references/directions/${d}.md`)).startsWith("# Direction")).toBe(true);
   });
 
   it("tells the model to pair the look with the kind of screen while visual-design is on", async () => {
@@ -132,7 +176,19 @@ describe("sessions", () => {
     const messages = [
       { role: "user", content: "design a page" },
       { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "render_html", input: { html } }] },
-      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }, { type: "text", text: "Screenshot" }] }] },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: [
+              { type: "image", source: { type: "base64", media_type: "image/png", data: image } },
+              { type: "text", text: "Screenshot" },
+            ],
+          },
+        ],
+      },
       // The same screenshot again (a second look at the same frame): stored once.
       { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: image } }] },
     ];
@@ -193,7 +249,11 @@ describe("sessions", () => {
     expect(threadFor(s, { provider: "claude-code", model: "sonnet" })).toBe(cc); // a CLI switches models inside its session
     expect(cc.model).toBe("sonnet");
 
-    s.log.push({ role: "user", text: "Make a card" }, { role: "assistant", text: "Done.", model: "Opus" }, { role: "tool", name: "render" });
+    s.log.push(
+      { role: "user", text: "Make a card" },
+      { role: "assistant", text: "Done.", model: "Opus" },
+      { role: "tool", name: "render" },
+    );
     opus.logIndex = s.log.length;
     expect(threadRecap(s, opus)).toBe("");
     const recap = threadRecap(s, cc);
@@ -205,7 +265,10 @@ describe("sessions", () => {
 
   it("migrates v0.3 Anthropic sessions and v0.4 Claude Code sessions", () => {
     const messages = [
-      { role: "user" as const, content: formatUserMessage("Make a card", { fileName: "F", pageName: "P", selection: [] }) },
+      {
+        role: "user" as const,
+        content: formatUserMessage("Make a card", { fileName: "F", pageName: "P", selection: [] }),
+      },
       {
         role: "assistant" as const,
         content: [
@@ -225,7 +288,12 @@ describe("sessions", () => {
     expect(api.log).toHaveLength(3);
     expect(api.threads["anthropic:claude-opus-5-5"]).toMatchObject({ messages, logIndex: 3 });
 
-    const cc = migrate({ ...base, engine: "claude-code", history: [{ role: "user", text: "hi" }], claudeStarted: true } as never);
+    const cc = migrate({
+      ...base,
+      engine: "claude-code",
+      history: [{ role: "user", text: "hi" }],
+      claudeStarted: true,
+    } as never);
     expect(cc.threads["claude-code"]).toMatchObject({ cliSessionId: "s1", logIndex: 1 });
   });
 });
@@ -240,9 +308,23 @@ describe("providers", () => {
   });
 
   it("runs Codex without shell, web or user config, with only our pre-approved MCP server", () => {
-    const args = codexArgs({ systemPrompt: 'Say "hi"', mcp: { url: "http://127.0.0.1:1/mcp", token: "secret" }, model: "gpt-x", resumeId: "th-1" });
+    const args = codexArgs({
+      systemPrompt: 'Say "hi"',
+      mcp: { url: "http://127.0.0.1:1/mcp", token: "secret" },
+      model: "gpt-x",
+      resumeId: "th-1",
+    });
     expect(args.slice(0, 2)).toEqual(["exec", "--json"]);
-    expect(args).toEqual(expect.arrayContaining(["--ignore-user-config", "--sandbox", "read-only", 'approval_policy="never"', "features.shell_tool=false", 'web_search="disabled"']));
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "--ignore-user-config",
+        "--sandbox",
+        "read-only",
+        'approval_policy="never"',
+        "features.shell_tool=false",
+        'web_search="disabled"',
+      ]),
+    );
     expect(args).toContain('mcp_servers.ninedesign.default_tools_approval_mode="approve"');
     expect(args).toContain('developer_instructions="Say \\"hi\\""');
     expect(args.join(" ")).not.toContain("secret"); // the token travels in the environment
@@ -271,13 +353,27 @@ describe("compaction", () => {
   it("recognizes each provider's too-long refusal, and nothing else", () => {
     const refused = (message: string, extra: object = {}) => Object.assign(new Error(message), { status: 400 }, extra);
     expect(isContextOverflow(refused("prompt is too long: 210000 tokens > 200000 maximum"))).toBe(true);
-    expect(isContextOverflow(refused("input length and `max_tokens` exceed context limit: 150000 + 64000 > 200000"))).toBe(true);
-    expect(isContextOverflow(refused("This model's maximum context length is 128000 tokens. However, your messages resulted in 130112 tokens."))).toBe(true);
+    expect(
+      isContextOverflow(refused("input length and `max_tokens` exceed context limit: 150000 + 64000 > 200000")),
+    ).toBe(true);
+    expect(
+      isContextOverflow(
+        refused(
+          "This model's maximum context length is 128000 tokens. However, your messages resulted in 130112 tokens.",
+        ),
+      ),
+    ).toBe(true);
     expect(isContextOverflow(refused("Bad request", { code: "context_length_exceeded" }))).toBe(true);
-    expect(isContextOverflow(refused("The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."))).toBe(true);
+    expect(
+      isContextOverflow(
+        refused("The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."),
+      ),
+    ).toBe(true);
     expect(isContextOverflow(refused("messages.3: tool_use ids must be unique"))).toBe(false);
     expect(isContextOverflow(refused("Your credit balance is too low"))).toBe(false);
-    expect(isContextOverflow(Object.assign(new Error("Rate limit: too many tokens per minute"), { status: 429 }))).toBe(false);
+    expect(isContextOverflow(Object.assign(new Error("Rate limit: too many tokens per minute"), { status: 429 }))).toBe(
+      false,
+    );
     expect(isContextOverflow(new Error("fetch failed"))).toBe(false);
   });
 
@@ -286,7 +382,9 @@ describe("compaction", () => {
     expect(cleanSummary(text)).toMatch(/^The user is making/);
     expect(cleanSummary(text)).not.toContain("<summary>");
     expect(cleanSummary("ok")).toBe("");
-    expect(summaryBlock("Frame 1:2 is the hero.")).toMatch(/^<conversation_summary>[\s\S]*Frame 1:2 is the hero\.\n<\/conversation_summary>$/);
+    expect(summaryBlock("Frame 1:2 is the hero.")).toMatch(
+      /^<conversation_summary>[\s\S]*Frame 1:2 is the hero\.\n<\/conversation_summary>$/,
+    );
   });
 });
 
@@ -315,7 +413,9 @@ describe("flows: plans", () => {
 
   it("rejects duplicate pages and links to unknown pages", () => {
     expect(() => createFlow({ ...plan, pages: [plan.pages[0]!, plan.pages[0]!] })).toThrow(/Duplicate page id/);
-    expect(() => createFlow({ ...plan, pages: [{ ...plan.pages[0]!, links: ["checkout"] }, plan.pages[1]!] })).toThrow(/list → checkout/);
+    expect(() => createFlow({ ...plan, pages: [{ ...plan.pages[0]!, links: ["checkout"] }, plan.pages[1]!] })).toThrow(
+      /list → checkout/,
+    );
   });
 });
 
@@ -387,13 +487,41 @@ describe("diagrams and charts", () => {
   it("picks nice axis ticks and draws bars, lines and donuts", () => {
     expect(niceScale(0, 87)).toEqual({ min: 0, max: 100, step: 20 });
     expect(niceScale(0, 1234)).toEqual({ min: 0, max: 1250, step: 250 });
-    const bars = chartHtml({ type: "bar", labels: ["Jan", "Feb", "Mar"], series: [{ name: "A", values: [3, 5, 2] }, { name: "B", values: [1, 2, 4] }], width: 400, height: 200, legend: true }, { grid: "#FFFFFF1A" });
+    const bars = chartHtml(
+      {
+        type: "bar",
+        labels: ["Jan", "Feb", "Mar"],
+        series: [
+          { name: "A", values: [3, 5, 2] },
+          { name: "B", values: [1, 2, 4] },
+        ],
+        width: 400,
+        height: 200,
+        legend: true,
+      },
+      { grid: "#FFFFFF1A" },
+    );
     expect(bars.match(/<rect /g)?.length).toBe(6);
     expect(bars).toContain('stroke="#FFFFFF" stroke-opacity="0.1"');
     expect(bars).toContain('data-name="Legend"');
-    const donut = chartHtml({ type: "donut", labels: ["A", "B"], series: [{ name: "Share", values: [60, 40] }], width: 200, height: 200, legend: true });
+    const donut = chartHtml({
+      type: "donut",
+      labels: ["A", "B"],
+      series: [{ name: "Share", values: [60, 40] }],
+      width: 200,
+      height: 200,
+      legend: true,
+    });
     expect(donut.match(/<path /g)?.length).toBe(2);
-    const line = chartHtml({ type: "area", labels: ["1", "2", "3"], series: [{ name: "Users", values: [10, 30, 20] }], width: 300, height: 150, legend: false, valuePrefix: "$" });
+    const line = chartHtml({
+      type: "area",
+      labels: ["1", "2", "3"],
+      series: [{ name: "Users", values: [10, 30, 20] }],
+      width: 300,
+      height: 150,
+      legend: false,
+      valuePrefix: "$",
+    });
     expect(line).toContain('fill-opacity="0.15"');
     expect(line).toContain(">$30<");
   });
@@ -404,7 +532,10 @@ describe("spend", () => {
     const usage = { inputTokens: 100_000, outputTokens: 10_000, cacheReadTokens: 1_000_000, cacheWriteTokens: 20_000 };
     // Opus 5.5: $4 in, $20 out, $0.20 cache reads, $5 cache writes (per million).
     expect(turnCost({ provider: "anthropic", model: "claude-opus-5-5" }, usage)).toBeCloseTo(0.4 + 0.2 + 0.2 + 0.1, 6);
-    expect(turnCost({ provider: "anthropic", model: "claude-haiku-5-5" }, usage)).toBeCloseTo(0.01 + 0.005 + 0.01 + 0.0025, 6);
+    expect(turnCost({ provider: "anthropic", model: "claude-haiku-5-5" }, usage)).toBeCloseTo(
+      0.01 + 0.005 + 0.01 + 0.0025,
+      6,
+    );
     expect(turnCost({ provider: "claude-code", model: "claude-opus-5-5" }, usage)).toBeUndefined();
     expect(turnCost({ provider: "openai", model: "gpt-5.5" }, usage)).toBeUndefined();
   });
@@ -421,11 +552,34 @@ describe("selftest", () => {
       if (!parsed.success) throw new Error(`invalid ${name} input: ${parsed.error.message}`);
       switch (name) {
         case "render":
-          return { rootId: `1:${++n}`, created: {}, warnings: [], components: input.nodes.some((x: any) => x.component) ? [{ name: "Selftest Chip", id: "9:9", properties: {} }] : [] };
+          return {
+            rootId: `1:${++n}`,
+            created: {},
+            warnings: [],
+            components: input.nodes.some((x: any) => x.component)
+              ? [{ name: "Selftest Chip", id: "9:9", properties: {} }]
+              : [],
+          };
         case "inspect_node":
-          return { size: [390, 300], layoutMode: "VERTICAL", parent: { type: "PAGE", name: "9design · Self-test" }, annotations: 1, reactions: [{ trigger: { type: "AFTER_TIMEOUT", timeout: 1500 }, actions: [{ transition: { type: "SMART_ANIMATE", duration: 0.3, easing: { type: "EASE_OUT" } } }] }] };
+          return {
+            size: [390, 300],
+            layoutMode: "VERTICAL",
+            parent: { type: "PAGE", name: "9design · Self-test" },
+            annotations: 1,
+            reactions: [
+              {
+                trigger: { type: "AFTER_TIMEOUT", timeout: 1500 },
+                actions: [{ transition: { type: "SMART_ANIMATE", duration: 0.3, easing: { type: "EASE_OUT" } } }],
+              },
+            ],
+          };
         case "get_selection":
-          return { nodes: [{ id: "t1", type: "text", text: seen.filter((x) => x === "update").length ? "Self-test ✓" : "Self-test" }, { id: "im", type: "image" }] };
+          return {
+            nodes: [
+              { id: "t1", type: "text", text: seen.filter((x) => x === "update").length ? "Self-test ✓" : "Self-test" },
+              { id: "im", type: "image" },
+            ],
+          };
         case "screenshot":
           return { kind: "image", base64: "x".repeat(200), width: 10, height: 10 };
         case "check_design":
@@ -471,13 +625,34 @@ describe("selftest", () => {
     let n = 0;
     const call = async (name: string, input: any): Promise<any> => {
       if (name === "render") {
-        if (input.page) throw new Error("in createPage: The Starter plan only comes with 3 pages. Upgrade to Professional for unlimited pages");
+        if (input.page)
+          throw new Error(
+            "in createPage: The Starter plan only comes with 3 pages. Upgrade to Professional for unlimited pages",
+          );
         renders.push(input);
-        return { rootId: `1:${++n}`, created: {}, warnings: [], components: input.nodes.some((x: any) => x.component) ? [{ name: "Selftest Chip", id: "9:9" }] : [] };
+        return {
+          rootId: `1:${++n}`,
+          created: {},
+          warnings: [],
+          components: input.nodes.some((x: any) => x.component) ? [{ name: "Selftest Chip", id: "9:9" }] : [],
+        };
       }
       if (name === "selftest_cleanup") cleanup = input;
-      if (name === "inspect_node") return { size: [390, 300], layoutMode: "VERTICAL", parent: { type: "PAGE", name: "Page 1" }, annotations: 1, reactions: [] };
-      if (name === "get_selection") return { nodes: [{ id: "t1", type: "text", text: "Self-test ✓" }, { id: "im", type: "image" }] };
+      if (name === "inspect_node")
+        return {
+          size: [390, 300],
+          layoutMode: "VERTICAL",
+          parent: { type: "PAGE", name: "Page 1" },
+          annotations: 1,
+          reactions: [],
+        };
+      if (name === "get_selection")
+        return {
+          nodes: [
+            { id: "t1", type: "text", text: "Self-test ✓" },
+            { id: "im", type: "image" },
+          ],
+        };
       if (name === "check_design") return { findings: [{ rule: "low-contrast" }, { rule: "text-overflow" }] };
       if (name === "duplicate") return { id: "2:1" };
       return {};
@@ -502,7 +677,17 @@ describe("designer edits", () => {
       { id: "5", parent: "4", name: "Badge label", type: "text", text: "Beta" },
     ]);
     const after = trimSnapshot([
-      { id: "1", parent: null, name: "Hero", type: "frame", padding: 32, gap: 16, fill: "#FFFFFF", x: 200, width: 1200 },
+      {
+        id: "1",
+        parent: null,
+        name: "Hero",
+        type: "frame",
+        padding: 32,
+        gap: 16,
+        fill: "#FFFFFF",
+        x: 200,
+        width: 1200,
+      },
       { id: "3", parent: "1", name: "Title", type: "text", text: "Ship faster", fontSize: 56, color: "$primary" },
       { id: "9", parent: "1", name: "Note", type: "text", text: "No credit card" },
     ]);
@@ -523,12 +708,18 @@ describe("FigJam diagram layout", () => {
       title: "Flow",
       direction: "right",
       nodes: ["a", "b", "c", "d"].map((id) => ({ id, label: id.toUpperCase(), kind: "screen" as const })),
-      edges: [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }],
+      edges: [
+        { from: "a", to: "b" },
+        { from: "a", to: "c" },
+        { from: "b", to: "d" },
+      ],
     });
     const by = Object.fromEntries(boxes.map((b) => [b.id, b]));
     expect(by.b!.x).toBeGreaterThan(by.a!.x);
     expect(by.b!.x).toBe(by.c!.x);
     expect(by.d!.x).toBeGreaterThan(by.b!.x);
-    for (const p of boxes) for (const q of boxes) if (p !== q) expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
+    for (const p of boxes)
+      for (const q of boxes)
+        if (p !== q) expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
   });
 });

@@ -11,7 +11,33 @@ import { htmlDesign, iconName, loadDesignSystem, saveDesignSystem, STYLE_GUIDE_P
  */
 
 /** Icons made with the design system (lucide names, mapped to the project's icon library). */
-const DEFAULT_ICONS = ["info", "circle-check", "circle-alert", "plus", "arrow-right", "arrow-left", "chevron-down", "chevron-right", "check", "x", "search", "download", "external-link", "mail", "play", "settings", "user", "trash-2", "pencil", "copy", "menu", "ellipsis", "heart", "star", "share-2"];
+const DEFAULT_ICONS = [
+  "info",
+  "circle-check",
+  "circle-alert",
+  "plus",
+  "arrow-right",
+  "arrow-left",
+  "chevron-down",
+  "chevron-right",
+  "check",
+  "x",
+  "search",
+  "download",
+  "external-link",
+  "mail",
+  "play",
+  "settings",
+  "user",
+  "trash-2",
+  "pencil",
+  "copy",
+  "menu",
+  "ellipsis",
+  "heart",
+  "star",
+  "share-2",
+];
 
 /** What the Button component's icon slots show by default. */
 export const SLOT_ICONS = { leading: "plus", trailing: "arrow-right", only: "plus" } as const;
@@ -22,7 +48,10 @@ export const defaultIcons = (ds: DesignSystem) => DEFAULT_ICONS.map((n) => iconN
 
 export function iconsHtml(icons: string[]): string {
   return `<div class="flex w-[480px] flex-wrap gap-4 bg-background p-6 text-foreground" data-name="Icons">${icons
-    .map((i) => `<div class="flex size-4 items-center justify-center" data-component="${iconComponentName(i)}"><iconify-icon icon="${i}" class="size-4"></iconify-icon></div>`)
+    .map(
+      (i) =>
+        `<div class="flex size-4 items-center justify-center" data-component="${iconComponentName(i)}"><iconify-icon icon="${i}" class="size-4"></iconify-icon></div>`,
+    )
     .join("")}</div>`;
 }
 
@@ -32,13 +61,20 @@ type Call = (name: CanvasToolName, input: unknown) => Promise<unknown>;
  * Make sure these icons exist as components and return id → component id for them. Missing ones
  * are drawn below the last batch on the Design System page; the user stays on their page.
  */
-export async function ensureIcons(projectId: string, icons: string[], call: Call, state?: DesignSystemState | null): Promise<Record<string, string>> {
+export async function ensureIcons(
+  projectId: string,
+  icons: string[],
+  call: Call,
+  state?: DesignSystemState | null,
+): Promise<Record<string, string>> {
   const ds = state ?? (await loadDesignSystem(projectId));
   if (!ds || !icons.length) return {};
   const known = ds.icons ?? {};
   const wanted = [...new Set(icons)].filter((i) => /^[a-z0-9-]+:[a-z0-9-]+$/.test(i));
   const ids = wanted.flatMap((i) => (known[i] ? [known[i]!] : []));
-  const existing = ids.length ? new Set(((await call("nodes_exist", { ids })) as { existing: string[] }).existing) : new Set<string>();
+  const existing = ids.length
+    ? new Set(((await call("nodes_exist", { ids })) as { existing: string[] }).existing)
+    : new Set<string>();
   // Only icons that download become components: a placeholder component would stick in every button.
   const absent = wanted.filter((i) => !known[i] || !existing.has(known[i]!));
   const fetched = await Promise.all(absent.map(async (i) => [i, (await fetchIcon(i)).kind === "svg"] as const));
@@ -48,7 +84,9 @@ export async function ensureIcons(projectId: string, icons: string[], call: Call
     const back = ((await call("use_page", {}).catch(() => null)) as { previous?: string } | null)?.previous;
     let rendered: RenderResult;
     try {
-      const besideOk = ds.iconsId && ((await call("nodes_exist", { ids: [ds.iconsId] })) as { existing: string[] }).existing.length > 0;
+      const besideOk =
+        ds.iconsId &&
+        ((await call("nodes_exist", { ids: [ds.iconsId] })) as { existing: string[] }).existing.length > 0;
       rendered = (await call("render", {
         nodes: converted.nodes,
         page: STYLE_GUIDE_PAGE,
@@ -67,12 +105,18 @@ export async function ensureIcons(projectId: string, icons: string[], call: Call
 }
 
 /** Swap the icon references the converter left in instance properties for icon component ids. */
-export async function resolveIconRefs(projectId: string, nodes: Record<string, unknown>[], call: Call): Promise<string[]> {
+export async function resolveIconRefs(
+  projectId: string,
+  nodes: Record<string, unknown>[],
+  call: Call,
+): Promise<string[]> {
   const refs = new Set<string>();
   for (const n of nodes) {
     if (n.type !== "instance") continue;
-    if (typeof n.componentId === "string" && n.componentId.startsWith(ICON_REF)) refs.add(n.componentId.slice(ICON_REF.length));
-    for (const v of Object.values((n.properties ?? {}) as Record<string, unknown>)) if (typeof v === "string" && v.startsWith(ICON_REF)) refs.add(v.slice(ICON_REF.length));
+    if (typeof n.componentId === "string" && n.componentId.startsWith(ICON_REF))
+      refs.add(n.componentId.slice(ICON_REF.length));
+    for (const v of Object.values((n.properties ?? {}) as Record<string, unknown>))
+      if (typeof v === "string" && v.startsWith(ICON_REF)) refs.add(v.slice(ICON_REF.length));
   }
   if (!refs.size) return [];
   const ids = await ensureIcons(projectId, [...refs], call).catch(() => ({}) as Record<string, string>);

@@ -9,15 +9,17 @@ import {
   applyRadius,
   applyShape,
   applyText,
+  assetImage,
   attempt,
   isAutoLayout,
+  newCtx,
   type Ctx,
   type Props,
 } from "./props";
 import { applyMode, usePage } from "./design";
 import { nodeImage, placeBeside } from "./canvas";
 import { LINK_KEY, placeInSection } from "./flow";
-import { setPaints, Tokens } from "./tokens";
+import { setPaints } from "./tokens";
 
 /** Marks an image layer drawn as a gray placeholder because its image could not be downloaded. */
 export const PLACEHOLDER_KEY = "9design:placeholder";
@@ -28,8 +30,9 @@ export const setLastRenderedId = (id: string) => void (lastRenderedId = id);
 
 const FIT = { fill: "FILL", fit: "FIT", crop: "CROP" } as const;
 
+/** Draw a DSL tree as new nodes (or in place of `replaceId`); a failure before placement leaves nothing behind. */
 export async function render(input: RenderInput, assets: AssetMap = {}): Promise<RenderResult> {
-  const ctx: Ctx = { warnings: [], tokens: new Tokens(), assets };
+  const ctx = newCtx(assets);
   validateTree(input.nodes);
   if (input.page) await usePage(input.page);
 
@@ -43,9 +46,11 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
       if (spec.parent) (created.get(spec.parent) as FrameNode).appendChild(node);
       else root = node;
     }
+
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
     const replaced = await place(root!, input.replaceId, ctx, input.section, input.beside);
     if (input.mode) await applyMode(root!, input.mode, ctx.warnings);
+
     // 3. Sizing only works once nodes are attached to their auto-layout parents.
     for (const spec of input.nodes) {
       const node = created.get(spec.id)!;
@@ -55,6 +60,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
         height: auto ? "hug" : undefined,
       });
     }
+
     // A replacement keeps the way the old node sat in its auto-layout parent (fill, absolute position).
     if (replaced) inheritPlacement(root!, replaced, ctx);
     applyFixed(input.nodes, created, ctx);
@@ -80,20 +86,29 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
   };
 }
 
-async function makeComponents(nodes: DslNode[], created: Map<string, SceneNode>, ctx: Ctx): Promise<CreatedComponent[]> {
+/** Main components and variant sets for frames marked `component`, with their text, swap and toggle properties. */
+async function makeComponents(
+  nodes: DslNode[],
+  created: Map<string, SceneNode>,
+  ctx: Ctx,
+): Promise<CreatedComponent[]> {
   const specs = nodes.filter((n): n is Extract<DslNode, { type: "frame" }> => n.type === "frame" && !!n.component);
   if (!specs.length) return [];
+
   const groups = new Map<string, ComponentNode[]>();
   for (const spec of specs) {
     try {
       const comp = figma.createComponentFromNode(created.get(spec.id)!);
       comp.name = spec.variant?.trim() || spec.component!;
       created.set(spec.id, comp);
-      groups.set(spec.component!, [...(groups.get(spec.component!) ?? []), comp]);
+      const group = groups.get(spec.component!);
+      if (group) group.push(comp);
+      else groups.set(spec.component!, [comp]);
     } catch (err) {
       ctx.warnings.push(`"${spec.id}" could not become a component: ${err instanceof Error ? err.message : err}`);
     }
   }
+
   const textProps = nodes.filter((n): n is Extract<DslNode, { type: "text" }> => n.type === "text" && !!n.property);
   const out: CreatedComponent[] = [];
   for (const [name, comps] of groups) {
@@ -107,16 +122,23 @@ async function makeComponents(nodes: DslNode[], created: Map<string, SceneNode>,
         owner = set;
       } else owner.name = name;
 
+      // One component property per name and kind; every layer that uses the name refers to it.
       const keys = new Map<string, string>();
-      const inThese = (node: SceneNode | undefined): node is SceneNode => !!node && !node.removed && comps.some((c) => isInside(node, c));
+      const propertyKey = (id: string, name: string, type: ComponentPropertyType, value: string | boolean) => {
+        let key = keys.get(id);
+        if (!key) {
+          key = owner.addComponentProperty(name, type, value);
+          keys.set(id, key);
+        }
+        return key;
+      };
+      const inThese = (node: SceneNode | undefined): node is SceneNode =>
+        !!node && !node.removed && comps.some((c) => isInside(node, c));
+
       for (const t of textProps) {
         const node = created.get(t.id);
         if (!inThese(node) || node.type !== "TEXT") continue;
-        let key = keys.get(t.property!);
-        if (!key) {
-          key = owner.addComponentProperty(t.property!, "TEXT", node.characters);
-          keys.set(t.property!, key);
-        }
+        const key = propertyKey(t.property!, t.property!, "TEXT", node.characters);
         node.componentPropertyReferences = { ...node.componentPropertyReferences, characters: key };
       }
       // Slots: a nested instance others can be swapped in for (icons), and booleans that show or hide layers.
@@ -125,23 +147,13 @@ async function makeComponents(nodes: DslNode[], created: Map<string, SceneNode>,
         if (spec.type !== "instance" || !spec.swap || !inThese(node) || node.type !== "INSTANCE") continue;
         const main = await node.getMainComponentAsync();
         if (!main) continue;
-        const name = `swap:${spec.swap}`;
-        let key = keys.get(name);
-        if (!key) {
-          key = owner.addComponentProperty(spec.swap, "INSTANCE_SWAP", main.id);
-          keys.set(name, key);
-        }
+        const key = propertyKey(`swap:${spec.swap}`, spec.swap, "INSTANCE_SWAP", main.id);
         node.componentPropertyReferences = { ...node.componentPropertyReferences, mainComponent: key };
       }
       for (const spec of nodes) {
         const node = created.get(spec.id);
         if (!spec.toggle || !inThese(node)) continue;
-        const name = `toggle:${spec.toggle}`;
-        let key = keys.get(name);
-        if (!key) {
-          key = owner.addComponentProperty(spec.toggle, "BOOLEAN", node.visible);
-          keys.set(name, key);
-        }
+        const key = propertyKey(`toggle:${spec.toggle}`, spec.toggle, "BOOLEAN", node.visible);
         node.componentPropertyReferences = { ...node.componentPropertyReferences, visible: key };
       }
     } catch (err) {
@@ -153,7 +165,11 @@ async function makeComponents(nodes: DslNode[], created: Map<string, SceneNode>,
       properties: Object.fromEntries(
         Object.entries(owner.componentPropertyDefinitions).map(([key, d]) => [
           key,
-          { type: d.type, ...(d.variantOptions ? { options: d.variantOptions } : {}), default: d.defaultValue as string | boolean },
+          {
+            type: d.type,
+            ...(d.variantOptions ? { options: d.variantOptions } : {}),
+            default: d.defaultValue as string | boolean,
+          },
         ]),
       ),
     });
@@ -228,19 +244,19 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
     case "image": {
       const r = figma.createRectangle();
       r.resize(num(spec.width, 200), num(spec.height, 150));
-      const asset = ctx.assets[spec.url];
       const layerImage = await nodeImage(spec.url, ctx);
-      if (layerImage) {
-        r.fills = [{ type: "IMAGE", imageHash: layerImage.hash, scaleMode: FIT[spec.fit ?? "fit"] }];
-        r.setPluginData("9design:src", spec.url);
-      } else if (asset?.kind === "image") {
-        const image = figma.createImage(figma.base64Decode(asset.base64));
-        r.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[spec.fit ?? "fill"] }];
+      const image = layerImage ?? assetImage(spec.url, ctx);
+      if (image) {
+        // A layer export shows whole by default (a screen in a slide); a photo fills its frame.
+        r.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode: FIT[spec.fit ?? (layerImage ? "fit" : "fill")] }];
         r.setPluginData("9design:src", spec.url);
       } else {
+        const asset = ctx.assets[spec.url];
         r.fills = [solid("#E5E7EB")!];
         r.setPluginData(PLACEHOLDER_KEY, spec.url);
-        ctx.warnings.push(`Image for "${spec.id}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
+        ctx.warnings.push(
+          `Image for "${spec.id}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`,
+        );
       }
       applyRadius(r, spec.radius);
       node = r;
@@ -254,7 +270,9 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
       const asset = ctx.assets[iconAssetKey(spec.icon)];
       if (asset?.kind === "svg") node = await createSvg(asset.svg, size, size, spec.color, spec.id, ctx);
       else {
-        ctx.warnings.push(`Icon "${spec.icon}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`);
+        ctx.warnings.push(
+          `Icon "${spec.icon}" unavailable (${asset?.kind === "error" ? asset.message : "not downloaded"}); used a placeholder.`,
+        );
         const r = figma.createRectangle();
         r.resize(size, size);
         r.fills = [solid("#D1D5DB")!];
@@ -269,7 +287,7 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
   }
   node.name = spec.name ?? spec.id;
   if (spec.link) node.setPluginData(LINK_KEY, spec.link);
-  await applyCommon(node, { ...p, name: undefined }, ctx);
+  applyCommon(node, { ...p, name: undefined });
   return node;
 }
 
@@ -278,7 +296,8 @@ async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<
   let main: ComponentNode | null = null;
   if (comp?.type === "COMPONENT") main = comp;
   else if (comp?.type === "COMPONENT_SET") main = comp.defaultVariant;
-  if (!main) throw new Error(`"${p.id}": componentId ${componentId} is not a component. Use ids from get_design_context.`);
+  if (!main)
+    throw new Error(`"${p.id}": componentId ${componentId} is not a component. Use ids from get_design_context.`);
   const inst = main.createInstance();
   await applyInstanceProps(inst, p, ctx);
   if (typeof p.color === "string") await recolorVectors(inst, p.color, ctx);
@@ -292,13 +311,22 @@ async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<
 async function recolorVectors(node: SceneNode & ChildrenMixin, color: string, ctx: Ctx) {
   const resolved = await ctx.tokens.color(color, ctx.warnings, node.name);
   if (!("paints" in resolved) || !resolved.paints.length) return;
-  for (const v of node.findAll((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode & MinimalFillsMixin & MinimalStrokesMixin)[]) {
+  for (const v of node.findAll((n) => "fills" in n && n.type !== "INSTANCE" && n.type !== "FRAME") as (SceneNode &
+    MinimalFillsMixin &
+    MinimalStrokesMixin)[]) {
     if (Array.isArray(v.fills) && v.fills.length) setPaints(v, "fills", resolved.paints);
     if (v.strokes.length) setPaints(v, "strokes", resolved.paints);
   }
 }
 
-async function createSvg(markup: string, width: number | undefined, height: number | undefined, color: string | undefined, id: string, ctx: Ctx): Promise<SceneNode> {
+async function createSvg(
+  markup: string,
+  width: number | undefined,
+  height: number | undefined,
+  color: string | undefined,
+  id: string,
+  ctx: Ctx,
+): Promise<SceneNode> {
   let node: FrameNode;
   try {
     node = figma.createNodeFromSvg(markup);
@@ -314,7 +342,10 @@ async function createSvg(markup: string, width: number | undefined, height: numb
     const resolved = await ctx.tokens.color(color, ctx.warnings, id);
     const paints = "paints" in resolved ? resolved.paints : null;
     if (!paints || paints.length) {
-      for (const v of node.findAll((n) => "fills" in n) as (SceneNode & GeometryMixin & MinimalFillsMixin & MinimalStrokesMixin)[]) {
+      for (const v of node.findAll((n) => "fills" in n) as (SceneNode &
+        GeometryMixin &
+        MinimalFillsMixin &
+        MinimalStrokesMixin)[]) {
         if (Array.isArray(v.fills) && v.fills.length) {
           if (paints) setPaints(v, "fills", paints);
           else await v.setFillStyleIdAsync((resolved as { styleId: string }).styleId);
@@ -350,10 +381,14 @@ function applyFixed(nodes: DslNode[], created: Map<string, SceneNode>, ctx: Ctx)
     const parent = created.get(spec.parent) as FrameNode;
     // In auto layout, moving a flow child to the end would move it in the layout too.
     if (parent.layoutMode !== "NONE" && (node as FrameNode).layoutPositioning !== "ABSOLUTE") {
-      ctx.warnings.push(`${spec.id}: fixed needs position "absolute" in an auto-layout parent; it scrolls with the content.`);
+      ctx.warnings.push(
+        `${spec.id}: fixed needs position "absolute" in an auto-layout parent; it scrolls with the content.`,
+      );
       continue;
     }
-    byParent.set(spec.parent, [...(byParent.get(spec.parent) ?? []), node]);
+    const fixed = byParent.get(spec.parent);
+    if (fixed) fixed.push(node);
+    else byParent.set(spec.parent, [node]);
   }
   for (const [parentId, fixed] of byParent) {
     const parent = created.get(parentId) as FrameNode;
@@ -361,12 +396,20 @@ function applyFixed(nodes: DslNode[], created: Map<string, SceneNode>, ctx: Ctx)
       for (const node of fixed) parent.appendChild(node);
       parent.numberOfFixedChildren = fixed.length;
     } catch (err) {
-      ctx.warnings.push(`${parentId}: could not fix layers when scrolling: ${err instanceof Error ? err.message : err}`);
+      ctx.warnings.push(
+        `${parentId}: could not fix layers when scrolling: ${err instanceof Error ? err.message : err}`,
+      );
     }
   }
 }
 
-async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, section?: string, beside?: RenderInput["beside"]): Promise<Replaced | null> {
+async function place(
+  root: SceneNode,
+  replaceId: string | undefined,
+  ctx: Ctx,
+  section?: string,
+  beside?: RenderInput["beside"],
+): Promise<Replaced | null> {
   if (replaceId) {
     const old = await figma.getNodeByIdAsync(replaceId);
     if (old && old.type !== "DOCUMENT" && old.type !== "PAGE" && old.parent) {
@@ -374,7 +417,9 @@ async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, s
       const oldScene = old as SceneNode;
       const o = oldScene as FrameNode;
       const replaced: Replaced = {
-        ...("layoutSizingHorizontal" in o ? { horizontal: o.layoutSizingHorizontal, vertical: o.layoutSizingVertical } : {}),
+        ...("layoutSizingHorizontal" in o
+          ? { horizontal: o.layoutSizingHorizontal, vertical: o.layoutSizingVertical }
+          : {}),
         absolute: "layoutPositioning" in o && o.layoutPositioning === "ABSOLUTE",
         x: oldScene.x,
         y: oldScene.y,
@@ -390,7 +435,8 @@ async function place(root: SceneNode, replaceId: string | undefined, ctx: Ctx, s
     ctx.warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
   }
   const anchor = beside ? await figma.getNodeByIdAsync(beside.id) : null;
-  if (beside && (!anchor || !("x" in anchor))) ctx.warnings.push(`beside "${beside.id}" was not found; placed the design on its own.`);
+  if (beside && (!anchor || !("x" in anchor)))
+    ctx.warnings.push(`beside "${beside.id}" was not found; placed the design on its own.`);
   if (figma.editorType === "slides") {
     // Figma Slides: each new design is a new slide (designs are drawn 1920×1080).
     const slide = figma.createSlide();
@@ -432,4 +478,3 @@ function placeNew(root: SceneNode) {
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === "number" ? v : fallback);
-

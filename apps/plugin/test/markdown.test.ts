@@ -14,7 +14,9 @@ describe("chat markdown", () => {
   });
 
   it("parses fenced code and tables", () => {
-    const blocks = parseMarkdown("The error:\n\n```\nCannot call\n```\n\n| # | Rule |\n|---|---|\n| 1 | **safe-area** |\n| 2 | tiny-text |\nDone.");
+    const blocks = parseMarkdown(
+      "The error:\n\n```\nCannot call\n```\n\n| # | Rule |\n|---|---|\n| 1 | **safe-area** |\n| 2 | tiny-text |\nDone.",
+    );
     expect(blocks.map((b) => b.k)).toEqual(["para", "code", "table", "para"]);
     expect(blocks[1]).toEqual({ k: "code", v: "Cannot call" });
     const table = blocks[2] as Extract<(typeof blocks)[number], { k: "table" }>;
@@ -38,7 +40,11 @@ describe("chat markdown", () => {
       { t: "link", v: "docs", href: "https://x.dev" },
     ]);
     expect(parseInline("snake_case_name and 2*3*4")).toEqual([{ t: "text", v: "snake_case_name and 2*3*4" }]);
-    expect(parseInline("`a *b*` **c**")).toEqual([{ t: "code", v: "a *b*" }, { t: "text", v: " " }, { t: "bold", v: "c" }]);
+    expect(parseInline("`a *b*` **c**")).toEqual([
+      { t: "code", v: "a *b*" },
+      { t: "text", v: " " },
+      { t: "bold", v: "c" },
+    ]);
   });
 
   it("parses headings, rules, quotes and paragraphs split by blank lines", () => {
@@ -53,7 +59,9 @@ describe("chat markdown", () => {
   });
 
   it("parses nested and numbered lists", () => {
-    const blocks = parseMarkdown("Plans:\n- **Free**\n- Paid:\n  - Pro\n  - Studio\n    with teams\n- Footer\n\n1. Swap names\n2. Run sync\nAfter.");
+    const blocks = parseMarkdown(
+      "Plans:\n- **Free**\n- Paid:\n  - Pro\n  - Studio\n    with teams\n- Footer\n\n1. Swap names\n2. Run sync\nAfter.",
+    );
     expect(blocks.map((b) => b.k)).toEqual(["para", "list", "list"]);
     const ul = blocks[1] as Extract<(typeof blocks)[number], { k: "list" }>;
     expect(ul.ordered).toBe(false);

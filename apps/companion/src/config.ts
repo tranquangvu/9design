@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_PORT, PHOTO_PROVIDERS, type ApiProviderId, type ModelRef, type PhotoProvider } from "@9design/shared";
-import { CLAUDE_ALIASES } from "./providers/claudeModels";
+import { CLAUDE_ALIASES } from "./providers/claude-models";
 import { deleteKeychain, readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
@@ -152,7 +152,10 @@ export async function storeFigmaToken(config: Config, token: string | null): Pro
   await saveConfig(config);
 }
 
-const PHOTO_ENV: Record<PhotoProvider, string> = { unsplash: "NINEDESIGN_UNSPLASH_KEY", pexels: "NINEDESIGN_PEXELS_KEY" };
+const PHOTO_ENV: Record<PhotoProvider, string> = {
+  unsplash: "NINEDESIGN_UNSPLASH_KEY",
+  pexels: "NINEDESIGN_PEXELS_KEY",
+};
 const photoAccount = (p: PhotoProvider) => `${p}-photo-key`;
 
 /** Photo service keys: env var, then the keychain, then config.json. */

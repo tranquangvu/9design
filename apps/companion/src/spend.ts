@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { ModelRef, Usage } from "@9design/shared";
 import { HOME, readOptional, writePrivate } from "./config";
-import { CLAUDE_ALIASES } from "./providers/claudeModels";
+import { CLAUDE_ALIASES } from "./providers/claude-models";
 
 /**
  * What API turns cost: list prices per million tokens for Claude models (from
@@ -18,7 +18,12 @@ interface Price {
   cacheWrite: number;
 }
 
-const price = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: input * 1.25 });
+const price = (input: number, output: number, cacheRead: number): Price => ({
+  input,
+  output,
+  cacheRead,
+  cacheWrite: input * 1.25,
+});
 
 export const PRICES: Record<string, Price> = {
   "claude-opus-5-5": price(4, 20, 0.2),
@@ -33,7 +38,13 @@ export function turnCost(ref: ModelRef, usage: Usage): number | undefined {
   if (ref.provider !== "anthropic") return undefined;
   const p = PRICES[CLAUDE_ALIASES[ref.model] ?? ref.model];
   if (!p) return undefined;
-  return (usage.inputTokens * p.input + usage.outputTokens * p.output + usage.cacheReadTokens * p.cacheRead + usage.cacheWriteTokens * p.cacheWrite) / 1e6;
+  return (
+    (usage.inputTokens * p.input +
+      usage.outputTokens * p.output +
+      usage.cacheReadTokens * p.cacheRead +
+      usage.cacheWriteTokens * p.cacheWrite) /
+    1e6
+  );
 }
 
 const FILE = join(HOME, "spend.json");

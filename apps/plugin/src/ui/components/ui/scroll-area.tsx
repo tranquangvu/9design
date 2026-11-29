@@ -14,11 +14,18 @@ function ScrollArea({
   ...props
 }: ScrollAreaPrimitive.Root.Props & { viewportClassName?: string; viewportRef?: Ref<HTMLDivElement> }) {
   return (
-    <ScrollAreaPrimitive.Root data-slot="scroll-area" className={cn("relative min-h-0 overflow-hidden", className)} {...props}>
+    <ScrollAreaPrimitive.Root
+      data-slot="scroll-area"
+      className={cn("relative min-h-0 overflow-hidden", className)}
+      {...props}
+    >
       <ScrollAreaPrimitive.Viewport
         ref={viewportRef}
         data-slot="scroll-area-viewport"
-        className={cn("size-full overscroll-contain rounded-[inherit] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", viewportClassName)}
+        className={cn(
+          "size-full overscroll-contain rounded-[inherit] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          viewportClassName,
+        )}
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
@@ -40,7 +47,10 @@ function ScrollBar({ className, orientation = "vertical", ...props }: ScrollArea
       )}
       {...props}
     >
-      <ScrollAreaPrimitive.Thumb data-slot="scroll-area-thumb" className="flex-1 rounded-full bg-muted-foreground/35 hover:bg-muted-foreground/60" />
+      <ScrollAreaPrimitive.Thumb
+        data-slot="scroll-area-thumb"
+        className="flex-1 rounded-full bg-muted-foreground/35 hover:bg-muted-foreground/60"
+      />
     </ScrollAreaPrimitive.Scrollbar>
   );
 }

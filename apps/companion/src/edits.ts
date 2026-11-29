@@ -10,10 +10,38 @@ export type Snap = Record<string, unknown> & { id: string; parent?: string | nul
 const MAX_NODES = 400;
 const MAX_LINES = 25;
 /** Properties worth noticing (layout, type, color); positions and computed sizes are noise. */
-const PROPS = ["text", "fill", "color", "stroke", "fontSize", "fontWeight", "fontFamily", "lineHeight", "letterSpacing", "padding", "gap", "radius", "opacity", "visible", "align", "textStyle", "shadow", "effectStyle", "layout"];
+const PROPS = [
+  "text",
+  "fill",
+  "color",
+  "stroke",
+  "fontSize",
+  "fontWeight",
+  "fontFamily",
+  "lineHeight",
+  "letterSpacing",
+  "padding",
+  "gap",
+  "radius",
+  "opacity",
+  "visible",
+  "align",
+  "textStyle",
+  "shadow",
+  "effectStyle",
+  "layout",
+];
 
 export const trimSnapshot = (nodes: Snap[]): Snap[] =>
-  nodes.slice(0, MAX_NODES).map((n) => Object.fromEntries(Object.entries(n).filter(([k]) => k === "id" || k === "parent" || k === "name" || k === "type" || PROPS.includes(k)))) as Snap[];
+  nodes
+    .slice(0, MAX_NODES)
+    .map((n) =>
+      Object.fromEntries(
+        Object.entries(n).filter(
+          ([k]) => k === "id" || k === "parent" || k === "name" || k === "type" || PROPS.includes(k),
+        ),
+      ),
+    ) as Snap[];
 
 const show = (v: unknown): string => {
   if (v === undefined) return "none";
@@ -30,7 +58,8 @@ export function describeEdits(before: Snap[], after: Snap[]): string[] {
     const a = now.get(id);
     // A removed parent explains its children: report only the top of a deleted subtree.
     if (!a) {
-      if (!b.parent || now.has(String(b.parent)) || !was.has(String(b.parent))) lines.push(`Deleted ${label(b)}${b.type === "text" && b.text ? ` (text ${show(b.text)})` : ""}`);
+      if (!b.parent || now.has(String(b.parent)) || !was.has(String(b.parent)))
+        lines.push(`Deleted ${label(b)}${b.type === "text" && b.text ? ` (text ${show(b.text)})` : ""}`);
       continue;
     }
     for (const k of PROPS) {
@@ -42,9 +71,13 @@ export function describeEdits(before: Snap[], after: Snap[]): string[] {
     if (was.has(id)) continue;
     const parent = a.parent ? now.get(String(a.parent)) : undefined;
     if (parent && !was.has(parent.id)) continue; // inside an added subtree
-    lines.push(`Added ${a.type ?? "layer"} ${label(a)}${parent ? ` in ${label(parent)}` : ""}${a.type === "text" && a.text ? ` (text ${show(a.text)})` : ""}`);
+    lines.push(
+      `Added ${a.type ?? "layer"} ${label(a)}${parent ? ` in ${label(parent)}` : ""}${a.type === "text" && a.text ? ` (text ${show(a.text)})` : ""}`,
+    );
   }
-  return lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), `…and ${lines.length - MAX_LINES} more changes`] : lines;
+  return lines.length > MAX_LINES
+    ? [...lines.slice(0, MAX_LINES), `…and ${lines.length - MAX_LINES} more changes`]
+    : lines;
 }
 
 export const EDITS_NOTE =

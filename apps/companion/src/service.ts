@@ -16,7 +16,9 @@ const run = promisify(execFile);
 
 function plist(entry: string): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const args = [process.execPath, ...process.execArgv, entry, "start"].map((a) => `    <string>${esc(a)}</string>`).join("\n");
+  const args = [process.execPath, ...process.execArgv, entry, "start"]
+    .map((a) => `    <string>${esc(a)}</string>`)
+    .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -38,7 +40,9 @@ ${args}
 export async function service(action: string | undefined, dryRun: boolean): Promise<void> {
   const entry = resolve(process.argv[1]!);
   if (process.platform !== "darwin") {
-    console.log(`Automatic service install is only implemented for macOS.\nRun this at login instead:\n  ${process.execPath} ${entry} start`);
+    console.log(
+      `Automatic service install is only implemented for macOS.\nRun this at login instead:\n  ${process.execPath} ${entry} start`,
+    );
     return;
   }
   const uid = String(process.getuid?.() ?? "");

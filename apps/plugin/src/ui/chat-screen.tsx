@@ -1,0 +1,189 @@
+import { useEffect, useState } from "react";
+import { BoxIcon, BrainCircuitIcon, PaintbrushIcon, PuzzleIcon, SparklesIcon, Undo2Icon } from "lucide-react";
+import { ChatLog, useStickToBottom } from "./chat-log";
+import { DraftThumbnail, UsageLine, WorkingLine } from "./chat-status";
+import { COMMANDS } from "./commands";
+import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
+import { Button } from "./components/ui/button";
+import { ScrollArea } from "./components/ui/scroll-area";
+import { Composer } from "./composer";
+import { FlowCard } from "./flow";
+import { GettingStarted } from "./getting-started";
+import { IconButton } from "./icon-button";
+import { ModelPicker } from "./models";
+import { ReviewCard } from "./review";
+import { SessionsMenu } from "./sessions";
+import { app, useAppStore } from "./store/instance";
+import { selectModelReady, selectSkills, selectWorking } from "./store/selectors";
+
+/**
+ * The chat: header, transcript, the flow/review cards and the composer. Each part reads only the
+ * state it shows, so a streamed reply re-renders the transcript and leaves the rest alone.
+ */
+export function ChatScreen() {
+  return (
+    <div className="flex h-full flex-col">
+      <ChatHeader />
+      <ChatBody />
+      <FlowStatus />
+      <UndoBar />
+      <ReviewStatus />
+      <ChatComposer />
+    </div>
+  );
+}
+
+function ChatHeader() {
+  const sessions = useAppStore((s) => s.sessions);
+  const session = useAppStore((s) => s.session);
+  const working = useAppStore(selectWorking);
+  const title = session?.title ?? "New chat";
+
+  return (
+    <header className="flex h-11 shrink-0 items-center gap-0.5 border-b px-2">
+      <SessionsMenu
+        sessions={sessions}
+        current={session?.id ?? null}
+        disabled={working}
+        onNew={app.newSession}
+        onOpen={app.openSession}
+      />
+      <div className="flex min-w-0 flex-1 items-center px-1">
+        <span className="truncate text-[12.5px] font-medium" title={title}>
+          {title}
+        </span>
+      </div>
+      <IconButton label="Models: API keys and signed-in CLIs" onClick={() => app.openPanel("models")}>
+        <BrainCircuitIcon />
+      </IconButton>
+      <IconButton label="Design system: style, colors, fonts and tokens" onClick={() => app.openPanel("design")}>
+        <PaintbrushIcon />
+      </IconButton>
+      <IconButton
+        label="Skills: design guides the agent follows; add your own from GitHub"
+        onClick={() => app.openPanel("skills")}
+      >
+        <PuzzleIcon />
+      </IconButton>
+      <IconButton label="Project: brief, instructions and memory" onClick={() => app.openPanel("project")}>
+        <BoxIcon />
+      </IconButton>
+    </header>
+  );
+}
+
+/** The scrolling part: update notice, first steps, the transcript and what the turn is doing. */
+function ChatBody() {
+  const items = useAppStore((s) => s.items);
+  const working = useAppStore(selectWorking);
+  const draft = useAppStore((s) => s.draft);
+  const usage = useAppStore((s) => s.usage);
+
+  // State, not a ref: the viewport mounts with this screen, and the hooks below need to see it arrive.
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  // Follows new content while the user is at the bottom; stays put once they scroll up to read.
+  const stick = useStickToBottom(scrollEl);
+  useEffect(() => app.bindScroll(stick), [stick]);
+
+  return (
+    <ScrollArea className="flex-1" viewportRef={setScrollEl}>
+      <div className="relative flex flex-col gap-3 p-3">
+        <UpdateNotice />
+        {items.length === 0 && <FirstSteps />}
+        <ChatLog items={items} working={working} scrollElement={scrollEl} />
+        {working && <WorkingLine />}
+        {working && draft && <DraftThumbnail draft={draft} />}
+        {usage && <UsageLine usage={usage} />}
+      </div>
+    </ScrollArea>
+  );
+}
+
+function UpdateNotice() {
+  const update = useAppStore((s) => s.update);
+  if (!update) return null;
+
+  return (
+    <Alert>
+      <SparklesIcon />
+      <AlertTitle>9design {update} is available</AlertTitle>
+      <AlertDescription>
+        <p>
+          Update the companion with{" "}
+          <code className="rounded bg-muted px-1 font-mono text-xs">npm i -g @9design/companion</code>, then restart it.
+        </p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function FirstSteps() {
+  const modelReady = useAppStore(selectModelReady);
+  const hasDesignSystem = useAppStore((s) => !!s.workspace?.designSystem);
+  const hasBrief = useAppStore((s) => !!s.workspace?.brief.trim());
+
+  return (
+    <GettingStarted
+      modelReady={modelReady}
+      hasDesignSystem={hasDesignSystem}
+      hasBrief={hasBrief}
+      onModels={() => app.openPanel("models")}
+      onDesignSystem={() => app.openPanel("design")}
+      onSend={(text) => app.sendPrompt(text)}
+    />
+  );
+}
+
+function FlowStatus() {
+  const flow = useAppStore((s) => s.flow);
+  const working = useAppStore(selectWorking);
+  if (!flow) return null;
+
+  return <FlowCard flow={flow} working={working} onShow={app.showNode} onContinue={app.continueFlow} />;
+}
+
+function UndoBar() {
+  const shown = useAppStore((s) => s.undoAvailable && !selectWorking(s));
+  if (!shown) return null;
+
+  return (
+    <div className="mx-2.5 mb-1.5 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-dashed px-3 py-1.5 text-xs text-muted-foreground">
+      <span>Not what you wanted?</span>
+      <Button variant="outline" size="xs" onClick={app.undoTurn}>
+        <Undo2Icon /> Undo AI changes
+      </Button>
+    </div>
+  );
+}
+
+function ReviewStatus() {
+  const review = useAppStore((s) => s.review);
+  const stale = useAppStore((s) => s.reviewStale);
+  if (!review) return null;
+
+  return <ReviewCard review={review} stale={stale} onShow={app.showNode} onDismiss={app.dismissReview} />;
+}
+
+function ChatComposer() {
+  const skills = useAppStore(selectSkills);
+  const working = useAppStore(selectWorking);
+  const context = useAppStore((s) => s.context);
+  const autoReview = useAppStore((s) => s.workspace?.autoReview ?? true);
+  const providers = useAppStore((s) => s.providers);
+  const model = useAppStore((s) => s.model);
+
+  return (
+    <Composer
+      commands={COMMANDS}
+      skills={skills}
+      busy={working}
+      context={context}
+      onSend={app.sendPrompt}
+      onStop={app.abort}
+      autoReview={autoReview}
+      onAutoReview={app.setAutoReview}
+      onManageSkills={() => app.openPanel("skills")}
+      picker={<ModelPicker providers={providers} value={model} onChange={app.chooseModel} disabled={working} compact />}
+    />
+  );
+}

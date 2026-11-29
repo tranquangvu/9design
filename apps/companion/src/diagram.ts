@@ -20,7 +20,10 @@ export const DiagramInput = z.object({
     )
     .min(1)
     .max(60),
-  edges: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(40).optional() })).max(150).default([]),
+  edges: z
+    .array(z.object({ from: z.string(), to: z.string(), label: z.string().max(40).optional() }))
+    .max(150)
+    .default([]),
 });
 export type DiagramInput = z.infer<typeof DiagramInput>;
 
@@ -39,7 +42,9 @@ export function layers(input: DiagramInput): Map<string, number> {
   const order = new Map(ids.map((id, i) => [id, i]));
   const layer = new Map(ids.map((id) => [id, 0]));
   // Forward edges only (by input order) so cycles and back links cannot loop.
-  const forward = input.edges.filter((e) => order.has(e.from) && order.has(e.to) && order.get(e.from)! < order.get(e.to)!);
+  const forward = input.edges.filter(
+    (e) => order.has(e.from) && order.has(e.to) && order.get(e.from)! < order.get(e.to)!,
+  );
   for (let pass = 0; pass < ids.length; pass++) {
     let changed = false;
     for (const e of forward) {
@@ -54,29 +59,50 @@ export function layers(input: DiagramInput): Map<string, number> {
   return layer;
 }
 
+/** Node ids per layer, in input order. */
+function groupByLayer(input: DiagramInput, layer = layers(input)): Map<number, string[]> {
+  const byLayer = new Map<number, string[]>();
+  for (const n of input.nodes) {
+    const l = layer.get(n.id)!;
+    const list = byLayer.get(l);
+    if (list) list.push(n.id);
+    else byLayer.set(l, [n.id]);
+  }
+  return byLayer;
+}
+
 /** Node boxes for native FigJam diagrams (same layered layout, no HTML). */
 export function diagramLayout(input: DiagramInput) {
   const right = input.direction === "right";
-  const layer = layers(input);
-  const byLayer = new Map<number, string[]>();
-  for (const n of input.nodes) byLayer.set(layer.get(n.id)!, [...(byLayer.get(layer.get(n.id)!) ?? []), n.id]);
+  const byLayer = groupByLayer(input);
   const maxCount = Math.max(...[...byLayer.values()].map((l) => l.length));
-  const w = 240, h = 96, major = 140, minor = 60;
+  const w = 240,
+    h = 96,
+    major = 140,
+    minor = 60;
   const pos = new Map<string, { x: number; y: number }>();
   for (const [l, list] of byLayer)
     list.forEach((id, i) => {
       const offset = ((maxCount - list.length) * ((right ? h : w) + minor)) / 2;
-      const a = l * ((right ? w : h) + major), b = offset + i * ((right ? h : w) + minor);
+      const a = l * ((right ? w : h) + major),
+        b = offset + i * ((right ? h : w) + minor);
       pos.set(id, right ? { x: 80 + a, y: 80 + b } : { x: 80 + b, y: 80 + a });
     });
-  return input.nodes.map((n) => ({ id: n.id, label: n.label, ...(n.detail ? { detail: n.detail } : {}), kind: n.kind, ...pos.get(n.id)!, w, h }));
+  return input.nodes.map((n) => ({
+    id: n.id,
+    label: n.label,
+    ...(n.detail ? { detail: n.detail } : {}),
+    kind: n.kind,
+    ...pos.get(n.id)!,
+    w,
+    h,
+  }));
 }
 
 export function diagramHtml(input: DiagramInput, themed: boolean): string {
   const right = input.direction === "right";
   const layer = layers(input);
-  const byLayer = new Map<number, string[]>();
-  for (const n of input.nodes) byLayer.set(layer.get(n.id)!, [...(byLayer.get(layer.get(n.id)!) ?? []), n.id]);
+  const byLayer = groupByLayer(input, layer);
   const maxCount = Math.max(...[...byLayer.values()].map((l) => l.length));
   const layerCount = Math.max(...byLayer.keys()) + 1;
   const across = (W + GAP_MAJOR) * layerCount - GAP_MAJOR;
@@ -96,26 +122,51 @@ export function diagramHtml(input: DiagramInput, themed: boolean): string {
   }
 
   const c = themed
-    ? { bg: "bg-background", card: "bg-card text-card-foreground border-border", muted: "text-muted-foreground", primary: "bg-primary text-primary-foreground border-primary", accent: "bg-accent text-accent-foreground border-border", stroke: "currentColor", line: "text-muted-foreground" }
-    : { bg: "bg-white", card: "bg-white text-neutral-900 border-neutral-200", muted: "text-neutral-500", primary: "bg-neutral-900 text-white border-neutral-900", accent: "bg-amber-50 text-amber-900 border-amber-200", stroke: "currentColor", line: "text-neutral-400" };
+    ? {
+        bg: "bg-background",
+        card: "bg-card text-card-foreground border-border",
+        muted: "text-muted-foreground",
+        primary: "bg-primary text-primary-foreground border-primary",
+        accent: "bg-accent text-accent-foreground border-border",
+        stroke: "currentColor",
+        line: "text-muted-foreground",
+      }
+    : {
+        bg: "bg-white",
+        card: "bg-white text-neutral-900 border-neutral-200",
+        muted: "text-neutral-500",
+        primary: "bg-neutral-900 text-white border-neutral-900",
+        accent: "bg-amber-50 text-amber-900 border-amber-200",
+        stroke: "currentColor",
+        line: "text-neutral-400",
+      };
 
   const edges = input.edges
     .filter((e) => pos.has(e.from) && pos.has(e.to))
     .map((e) => {
-      const a = pos.get(e.from)!, b = pos.get(e.to)!;
+      const a = pos.get(e.from)!,
+        b = pos.get(e.to)!;
       const back = (right ? b.x <= a.x : b.y <= a.y) && e.from !== e.to;
       let d: string, mx: number, my: number, tip: [number, number], from: [number, number];
       if (right) {
-        const [x1, y1, x2, y2] = back ? [a.x + W / 2, a.y + H, b.x + W / 2, b.y + H] : [a.x + W, a.y + H / 2, b.x, b.y + H / 2];
+        const [x1, y1, x2, y2] = back
+          ? [a.x + W / 2, a.y + H, b.x + W / 2, b.y + H]
+          : [a.x + W, a.y + H / 2, b.x, b.y + H / 2];
         const bend = back ? Math.max(60, Math.abs(x2 - x1) / 3) : Math.max(40, (x2 - x1) / 2);
-        d = back ? `M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 + bend} ${x2},${y2 + 8}` : `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2 - 8},${y2}`;
+        d = back
+          ? `M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 + bend} ${x2},${y2 + 8}`
+          : `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2 - 8},${y2}`;
         [mx, my] = [(x1 + x2) / 2, back ? Math.max(y1, y2) + bend * 0.75 : (y1 + y2) / 2];
         tip = [x2, y2];
         from = back ? [x2, y2 + 8] : [x2 - 8, y2];
       } else {
-        const [x1, y1, x2, y2] = back ? [a.x + W, a.y + H / 2, b.x + W, b.y + H / 2] : [a.x + W / 2, a.y + H, b.x + W / 2, b.y];
+        const [x1, y1, x2, y2] = back
+          ? [a.x + W, a.y + H / 2, b.x + W, b.y + H / 2]
+          : [a.x + W / 2, a.y + H, b.x + W / 2, b.y];
         const bend = back ? Math.max(60, Math.abs(y2 - y1) / 3) : Math.max(40, (y2 - y1) / 2);
-        d = back ? `M${x1},${y1} C${x1 + bend},${y1} ${x2 + bend},${y2} ${x2 + 8},${y2}` : `M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 - bend} ${x2},${y2 - 8}`;
+        d = back
+          ? `M${x1},${y1} C${x1 + bend},${y1} ${x2 + bend},${y2} ${x2 + 8},${y2}`
+          : `M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 - bend} ${x2},${y2 - 8}`;
         [mx, my] = [back ? Math.max(x1, x2) + bend * 0.75 : (x1 + x2) / 2, (y1 + y2) / 2];
         tip = [x2, y2];
         from = back ? [x2 + 8, y2] : [x2, y2 - 8];
@@ -123,7 +174,10 @@ export function diagramHtml(input: DiagramInput, themed: boolean): string {
       const label = e.label
         ? `<div class="absolute rounded-sm px-1.5 py-0.5 text-xs ${c.bg} ${c.muted}" style="left:${Math.round(mx - 40)}px;top:${Math.round(my - 10)}px;width:80px;text-align:center" data-name="Edge label">${esc(e.label)}</div>`
         : "";
-      return { path: `<path d="${d}" fill="none" stroke="${c.stroke}" stroke-width="1.5"${back ? ' stroke-dasharray="5 4"' : ""}/>${arrowHead(from, tip)}`, label };
+      return {
+        path: `<path d="${d}" fill="none" stroke="${c.stroke}" stroke-width="1.5"${back ? ' stroke-dasharray="5 4"' : ""}/>${arrowHead(from, tip)}`,
+        label,
+      };
     });
 
   const box = (n: DiagramInput["nodes"][number]) => {
@@ -150,7 +204,10 @@ export function diagramHtml(input: DiagramInput, themed: boolean): string {
   </div>
   <svg class="absolute left-0 top-0 ${c.line}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-name="Connections">${edges.map((e) => e.path).join("")}</svg>
   ${input.nodes.map(box).join("\n  ")}
-  ${edges.map((e) => e.label).filter(Boolean).join("\n  ")}
+  ${edges
+    .map((e) => e.label)
+    .filter(Boolean)
+    .join("\n  ")}
 </div>`;
 }
 

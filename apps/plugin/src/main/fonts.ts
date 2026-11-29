@@ -20,13 +20,48 @@ export const WEIGHT_BY_STYLE: Record<string, number> = {
   heavy: 800,
 };
 
-let available: Font[] | null = null;
+/** Installed styles by lower-case family, listed once per plugin session (the full list has thousands of fonts). */
+let byFamily: Promise<Map<string, FontName[]>> | null = null;
 const resolved = new Map<string, FontName>();
+const loaded = new Map<string, Promise<void>>();
+
+function familyIndex(): Promise<Map<string, FontName[]>> {
+  if (byFamily) return byFamily;
+  const listing = figma.listAvailableFontsAsync().then((fonts) => {
+    const index = new Map<string, FontName[]>();
+    for (const { fontName } of fonts) {
+      const key = fontName.family.toLowerCase();
+      const styles = index.get(key);
+      if (styles) styles.push(fontName);
+      else index.set(key, [fontName]);
+    }
+    return index;
+  });
+  // A failed listing is retried on the next call instead of failing every later one.
+  listing.catch(() => {
+    if (byFamily === listing) byFamily = null;
+  });
+  byFamily = listing;
+  return listing;
+}
 
 async function stylesFor(family: string): Promise<FontName[]> {
-  available ??= await figma.listAvailableFontsAsync();
-  const f = family.toLowerCase();
-  return available.filter((x) => x.fontName.family.toLowerCase() === f).map((x) => x.fontName);
+  return (await familyIndex()).get(family.toLowerCase()) ?? [];
+}
+
+/**
+ * figma.loadFontAsync, once per font: a loaded font stays loaded for the plugin session, and a render
+ * asks for the same few fonts on every text node. A failed load is forgotten so it can be retried.
+ */
+export function loadFont(font: FontName): Promise<void> {
+  const key = `${font.family}\u0000${font.style}`;
+  let pending = loaded.get(key);
+  if (!pending) {
+    pending = figma.loadFontAsync(font);
+    pending.catch(() => loaded.delete(key));
+    loaded.set(key, pending);
+  }
+  return pending;
 }
 
 const ITALIC = /italic|oblique/i;
@@ -52,7 +87,12 @@ async function pickFont(family: string, weight: number, italic = false): Promise
 }
 
 /** Resolve family + weight (+ italic) to an installed font and load it. Falls back to Inter. */
-export async function resolveFont(family: string, weight: number, warnings: string[], italic = false): Promise<FontName> {
+export async function resolveFont(
+  family: string,
+  weight: number,
+  warnings: string[],
+  italic = false,
+): Promise<FontName> {
   const key = `${family.toLowerCase()}|${Math.round(weight / 100) * 100}|${italic ? "i" : ""}`;
   let font = resolved.get(key);
   if (!font) {
@@ -63,14 +103,14 @@ export async function resolveFont(family: string, weight: number, warnings: stri
     }
     resolved.set(key, font);
   }
-  await figma.loadFontAsync(font);
+  await loadFont(font);
   return font;
 }
 
 /** Load every font already used in a text node (required before editing it). */
 export async function loadNodeFonts(t: TextNode): Promise<void> {
   const fonts = t.characters.length ? t.getRangeAllFontNames(0, t.characters.length) : [t.fontName as FontName];
-  await Promise.all(fonts.map((f) => figma.loadFontAsync(f)));
+  await Promise.all(fonts.map(loadFont));
 }
 
 export function weightOf(font: FontName): number {

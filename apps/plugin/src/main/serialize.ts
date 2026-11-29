@@ -14,12 +14,47 @@ const MAX_TEXT = 2000;
 
 type Out = Record<string, unknown>;
 
+/**
+ * Style and variable names by id, looked up once per call: a selection binds the same few tokens on most
+ * of its layers, and each lookup is an async round trip.
+ */
+class Names {
+  private styles = new Map<string, Promise<string | undefined>>();
+  private variables = new Map<string, Promise<string | undefined>>();
+
+  style(id: string): Promise<string | undefined> {
+    let name = this.styles.get(id);
+    if (!name) {
+      name = figma.getStyleByIdAsync(id).then((s) => s?.name);
+      this.styles.set(id, name);
+    }
+    return name;
+  }
+
+  variable(id: string): Promise<string | undefined> {
+    let name = this.variables.get(id);
+    if (!name) {
+      name = figma.variables.getVariableByIdAsync(id).then((v) => v?.name);
+      this.variables.set(id, name);
+    }
+    return name;
+  }
+}
+
 export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]; truncated: boolean; note?: string }> {
   const selection = ids?.length
-    ? ((await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter((n) => n && n.type !== "PAGE" && n.type !== "DOCUMENT") as SceneNode[])
+    ? ((await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter(
+        (n) => n && n.type !== "PAGE" && n.type !== "DOCUMENT",
+      ) as SceneNode[])
     : figma.currentPage.selection;
-  if (!selection.length) return { nodes: [], truncated: false, note: ids?.length ? "None of these layers were found." : "Nothing is selected." };
+  if (!selection.length)
+    return {
+      nodes: [],
+      truncated: false,
+      note: ids?.length ? "None of these layers were found." : "Nothing is selected.",
+    };
   const nodes: Out[] = [];
+  const names = new Names();
   let truncated = false;
 
   const walk = async (node: SceneNode, parent: string | null) => {
@@ -27,7 +62,7 @@ export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]
       truncated = true;
       return;
     }
-    nodes.push(await toDsl(node, parent));
+    nodes.push(await toDsl(node, parent, names));
     if ("children" in node && node.type !== "INSTANCE") {
       for (const child of node.children) await walk(child, node.id);
     }
@@ -36,7 +71,7 @@ export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]
   return { nodes, truncated };
 }
 
-async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
+async function toDsl(node: SceneNode, parent: string | null, names: Names): Promise<Out> {
   const base: Out = { id: node.id, parent, name: node.name };
   if ("opacity" in node && node.opacity < 1) base.opacity = round(node.opacity, 2);
   if (!node.visible) base.visible = false;
@@ -84,33 +119,44 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
         if (f.itemSpacing) out.gap = f.itemSpacing;
         const pad = [f.paddingTop, f.paddingRight, f.paddingBottom, f.paddingLeft];
         if (pad.some(Boolean)) out.padding = pad.every((p) => p === pad[0]) ? pad[0] : pad;
-        out.mainAlign = ({ MIN: "start", CENTER: "center", MAX: "end" } as Record<string, string>)[f.primaryAxisAlignItems] ?? "space-between";
-        out.crossAlign = ({ MIN: "start", CENTER: "center", MAX: "end" } as Record<string, string>)[f.counterAxisAlignItems] ?? "start";
+        out.mainAlign =
+          ({ MIN: "start", CENTER: "center", MAX: "end" } as Record<string, string>)[f.primaryAxisAlignItems] ??
+          "space-between";
+        out.crossAlign =
+          ({ MIN: "start", CENTER: "center", MAX: "end" } as Record<string, string>)[f.counterAxisAlignItems] ??
+          "start";
         if (f.layoutWrap === "WRAP") out.wrap = true;
       }
       out.width = sizing(f, "width");
       out.height = sizing(f, "height");
-      await shapeStyle(f, out);
+      await shapeStyle(f, out, names);
       effectsOf(f, out);
       if (f.clipsContent) out.clip = true;
       if (f.overflowDirection && f.overflowDirection !== "NONE") out.scroll = f.overflowDirection.toLowerCase();
       if (f.layoutMode !== "NONE" && f.strokesIncludedInLayout) out.strokeInLayout = true;
       if (typeof f.effectStyleId === "string" && f.effectStyleId) {
-        const style = await figma.getStyleByIdAsync(f.effectStyleId);
-        if (style) out.effectStyle = style.name;
+        const style = await names.style(f.effectStyleId);
+        if (style) out.effectStyle = style;
       }
       return out;
     }
     case "GROUP":
-      return { ...base, type: "frame", figmaType: "GROUP", layout: "none", width: Math.round(node.width), height: Math.round(node.height) };
+      return {
+        ...base,
+        type: "frame",
+        figmaType: "GROUP",
+        layout: "none",
+        width: Math.round(node.width),
+        height: Math.round(node.height),
+      };
     case "TEXT": {
       const t = node;
       const out: Out = { ...base, type: "text", text: t.characters.slice(0, MAX_TEXT) };
       if (typeof t.textStyleId === "string" && t.textStyleId) {
-        const style = await figma.getStyleByIdAsync(t.textStyleId);
-        if (style) out.textStyle = style.name;
+        const style = await names.style(t.textStyleId);
+        if (style) out.textStyle = style;
       }
-      await textStyleOf(t, out);
+      await textStyleOf(t, out, names);
       if (t.textAlignHorizontal !== "LEFT" && t.textAlignHorizontal !== "JUSTIFIED") {
         out.align = t.textAlignHorizontal.toLowerCase();
       }
@@ -137,10 +183,11 @@ async function toDsl(node: SceneNode, parent: string | null): Promise<Out> {
         const fill = (node.fills as Paint[]).find((p): p is ImagePaint => p.type === "IMAGE");
         const img: Out = { ...base, type: "image", url: src, width: out.width, height: out.height };
         if (fill?.scaleMode === "FIT") img.fit = "fit";
-        if (node.type === "RECTANGLE" && node.cornerRadius !== figma.mixed && node.cornerRadius) img.radius = node.cornerRadius;
+        if (node.type === "RECTANGLE" && node.cornerRadius !== figma.mixed && node.cornerRadius)
+          img.radius = node.cornerRadius;
         return img;
       }
-      await shapeStyle(node, out);
+      await shapeStyle(node, out, names);
       if (hasImage) out.note = "Has an image fill. Keep it, or re-create it as an image node with a new url.";
       return out;
     }
@@ -161,19 +208,24 @@ type Fill = string | GradientSpec;
 const TEXT_CASE: Partial<Record<TextCase, string>> = { UPPER: "upper", LOWER: "lower", TITLE: "title" };
 
 /** "$style name" or "$variable name" when the paints are bound to a token. */
-async function tokenOf(node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin, field: "fills" | "strokes"): Promise<string | undefined> {
+async function tokenOf(
+  node: SceneNode & MinimalFillsMixin & MinimalStrokesMixin,
+  field: "fills" | "strokes",
+  names: Names,
+): Promise<string | undefined> {
   const styleId = field === "fills" ? (node as GeometryMixin).fillStyleId : node.strokeStyleId;
   if (typeof styleId === "string" && styleId) {
-    const style = await figma.getStyleByIdAsync(styleId);
-    if (style) return `$${style.name}`;
+    const style = await names.style(styleId);
+    if (style) return `$${style}`;
   }
   const bound = (node.boundVariables as Record<string, VariableAlias[] | undefined> | undefined)?.[field]?.[0];
   if (bound) {
-    const variable = await figma.variables.getVariableByIdAsync(bound.id);
+    const variable = await names.variable(bound.id);
     // A paint opacity under 1 is Tailwind's opacity modifier: "$primary/10".
     const paint = (node[field] as Paint[] | PluginAPI["mixed"])?.[0 as never] as Paint | undefined;
-    const opacity = paint && paint.opacity !== undefined && paint.opacity < 0.995 ? `/${Math.round(paint.opacity * 100)}` : "";
-    if (variable) return `$${variable.name}${opacity}`;
+    const opacity =
+      paint && paint.opacity !== undefined && paint.opacity < 0.995 ? `/${Math.round(paint.opacity * 100)}` : "";
+    if (variable) return `$${variable}${opacity}`;
   }
   return undefined;
 }
@@ -196,8 +248,12 @@ function paintsToFills(paints: ReadonlyArray<Paint> | PluginAPI["mixed"]): { fil
 }
 
 /** fill (a token, one paint or a list), radius and stroke of frames and shapes. */
-async function shapeStyle(node: FrameNode | RectangleNode | EllipseNode | ComponentNode | ComponentSetNode, out: Out) {
-  const token = await tokenOf(node, "fills");
+async function shapeStyle(
+  node: FrameNode | RectangleNode | EllipseNode | ComponentNode | ComponentSetNode,
+  out: Out,
+  names: Names,
+) {
+  const token = await tokenOf(node, "fills", names);
   const { fills, image } = paintsToFills(node.fills);
   if (token) out.fill = token;
   else if (fills.length) out.fill = fills.length === 1 ? fills[0] : fills;
@@ -211,11 +267,13 @@ async function shapeStyle(node: FrameNode | RectangleNode | EllipseNode | Compon
     } else if (node.cornerRadius) out.radius = node.cornerRadius;
   }
 
-  const strokeToken = await tokenOf(node, "strokes");
+  const strokeToken = await tokenOf(node, "strokes", names);
   const strokeColor = strokeToken ?? paintsToFills(node.strokes).fills.find((f): f is string => typeof f === "string");
   if (!strokeColor) return;
   const sides =
-    "strokeTopWeight" in node ? [node.strokeTopWeight, node.strokeRightWeight, node.strokeBottomWeight, node.strokeLeftWeight] : null;
+    "strokeTopWeight" in node
+      ? [node.strokeTopWeight, node.strokeRightWeight, node.strokeBottomWeight, node.strokeLeftWeight]
+      : null;
   const width = node.strokeWeight === figma.mixed ? sides : node.strokeWeight;
   if (!width || (typeof width === "number" && width <= 0)) return;
   const stroke: Out = { color: strokeColor, width };
@@ -258,11 +316,12 @@ function segmentStyle(seg: Segment): Out {
 const SPAN_RESET: Out = { italic: false, decoration: "none", letterSpacing: 0 };
 
 /** Font, color and decoration; mixed styles become the longest run's style plus spans for the rest. */
-async function textStyleOf(t: TextNode, out: Out) {
+async function textStyleOf(t: TextNode, out: Out, names: Names) {
   const segments = t.characters.length ? (t.getStyledTextSegments([...SEGMENT_FIELDS]) as Segment[]) : [];
-  const token = await tokenOf(t, "fills");
+  const token = await tokenOf(t, "fills", names);
   if (!segments.length) {
-    if (t.fontName !== figma.mixed) Object.assign(out, { fontFamily: t.fontName.family, fontWeight: weightOf(t.fontName) });
+    if (t.fontName !== figma.mixed)
+      Object.assign(out, { fontFamily: t.fontName.family, fontWeight: weightOf(t.fontName) });
     if (typeof t.fontSize === "number") out.fontSize = t.fontSize;
     if (token) out.color = token;
     return;
@@ -278,7 +337,8 @@ async function textStyleOf(t: TextNode, out: Out) {
     const style = segmentStyle(seg);
     const diff: Out = {};
     for (const [k, v] of Object.entries(style)) if (JSON.stringify(v) !== JSON.stringify(base[k])) diff[k] = v;
-    for (const k of Object.keys(SPAN_RESET)) if (base[k] !== undefined && style[k] === undefined) diff[k] = SPAN_RESET[k];
+    for (const k of Object.keys(SPAN_RESET))
+      if (base[k] !== undefined && style[k] === undefined) diff[k] = SPAN_RESET[k];
     if (Object.keys(diff).length) spans.push({ start: seg.start, end: Math.min(seg.end, MAX_TEXT), ...diff });
   }
   if (spans.length) out.spans = spans;

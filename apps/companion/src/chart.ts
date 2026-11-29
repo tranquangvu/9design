@@ -17,7 +17,11 @@ export const ChartInput = z.object({
     .describe("Donut and pie use the first series"),
   width: z.number().int().min(160).max(1600).default(560),
   height: z.number().int().min(120).max(1000).default(280),
-  colors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).max(6).optional().describe("Default: the design system's chart colors"),
+  colors: z
+    .array(z.string().regex(/^#[0-9a-fA-F]{6}$/))
+    .max(6)
+    .optional()
+    .describe("Default: the design system's chart colors"),
   valuePrefix: z.string().max(4).optional().describe("e.g. $"),
   valueSuffix: z.string().max(4).optional().describe("e.g. %"),
   legend: z.boolean().default(true),
@@ -30,7 +34,8 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** fill="#RRGGBB" (+ fill-opacity for #RRGGBBAA, which SVG importers may not read). */
 function paint(attr: "fill" | "stroke", hex: string): string {
-  if (/^#[0-9a-fA-F]{8}$/.test(hex)) return `${attr}="${hex.slice(0, 7)}" ${attr}-opacity="${r1(parseInt(hex.slice(7), 16) / 255)}"`;
+  if (/^#[0-9a-fA-F]{8}$/.test(hex))
+    return `${attr}="${hex.slice(0, 7)}" ${attr}-opacity="${r1(parseInt(hex.slice(7), 16) / 255)}"`;
   return `${attr}="${hex}"`;
 }
 
@@ -46,21 +51,34 @@ export function niceScale(min: number, max: number, ticks = 5): { min: number; m
 
 function format(n: number, input: ChartInput): string {
   const abs = Math.abs(n);
-  const v = abs >= 1e9 ? `${r1(n / 1e9)}B` : abs >= 1e6 ? `${r1(n / 1e6)}M` : abs >= 1e4 ? `${r1(n / 1e3)}k` : `${Math.round(n * 100) / 100}`;
+  const v =
+    abs >= 1e9
+      ? `${r1(n / 1e9)}B`
+      : abs >= 1e6
+        ? `${r1(n / 1e6)}M`
+        : abs >= 1e4
+          ? `${r1(n / 1e3)}k`
+          : `${Math.round(n * 100) / 100}`;
   return `${input.valuePrefix ?? ""}${v}${input.valueSuffix ?? ""}`;
 }
 
-export function chartHtml(input: ChartInput, theme: { colors?: string[]; muted?: string; grid?: string; text?: string } = {}): string {
+export function chartHtml(
+  input: ChartInput,
+  theme: { colors?: string[]; muted?: string; grid?: string; text?: string } = {},
+): string {
   const colors = input.colors?.length ? input.colors : theme.colors?.length ? theme.colors : FALLBACK;
   const muted = theme.muted ?? "#71717A";
   const grid = theme.grid ?? "#E4E4E7";
   const { width: W, height: H } = input;
-  let svg = "";
+  let svg: string;
 
   if (input.type === "donut" || input.type === "pie") {
     const values = input.series[0]!.values.map((v) => Math.max(0, v));
     const total = values.reduce((a, b) => a + b, 0) || 1;
-    const cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 4, inner = input.type === "donut" ? R * 0.62 : 0;
+    const cx = W / 2,
+      cy = H / 2,
+      R = Math.min(W, H) / 2 - 4,
+      inner = input.type === "donut" ? R * 0.62 : 0;
     let a0 = -Math.PI / 2;
     const arcs = values.map((v, i) => {
       const a1 = a0 + (v / total) * Math.PI * 2;
@@ -80,18 +98,28 @@ export function chartHtml(input: ChartInput, theme: { colors?: string[]; muted?:
     const sums = input.labels.map((_, i) => input.series.reduce((a, s) => a + Math.max(0, s.values[i] ?? 0), 0));
     const all = input.series.flatMap((s) => s.values);
     const scale = niceScale(Math.min(0, ...all), stacked ? Math.max(...sums) : Math.max(...all));
-    const left = horizontal ? 96 : 44, bottom = horizontal ? 24 : 28, top = 8, right = 8;
-    const pw = W - left - right, ph = H - top - bottom;
+    const left = horizontal ? 96 : 44,
+      bottom = horizontal ? 24 : 28,
+      top = 8,
+      right = 8;
+    const pw = W - left - right,
+      ph = H - top - bottom;
     const val = (v: number) => (v - scale.min) / (scale.max - scale.min);
     const parts: string[] = [];
     for (let t = scale.min; t <= scale.max + 1e-9; t += scale.step) {
       const k = val(t);
       if (horizontal) {
         const x = r1(left + k * pw);
-        parts.push(`<line x1="${x}" y1="${top}" x2="${x}" y2="${top + ph}" ${paint("stroke", grid)} stroke-width="1"/>`, `<text x="${x}" y="${H - 6}" font-size="11" ${paint("fill", muted)} text-anchor="middle">${esc(format(t, input))}</text>`);
+        parts.push(
+          `<line x1="${x}" y1="${top}" x2="${x}" y2="${top + ph}" ${paint("stroke", grid)} stroke-width="1"/>`,
+          `<text x="${x}" y="${H - 6}" font-size="11" ${paint("fill", muted)} text-anchor="middle">${esc(format(t, input))}</text>`,
+        );
       } else {
         const y = r1(top + ph - k * ph);
-        parts.push(`<line x1="${left}" y1="${y}" x2="${W - right}" y2="${y}" ${paint("stroke", grid)} stroke-width="1"/>`, `<text x="${left - 8}" y="${y + 4}" font-size="11" ${paint("fill", muted)} text-anchor="end">${esc(format(t, input))}</text>`);
+        parts.push(
+          `<line x1="${left}" y1="${y}" x2="${W - right}" y2="${y}" ${paint("stroke", grid)} stroke-width="1"/>`,
+          `<text x="${left - 8}" y="${y + 4}" font-size="11" ${paint("fill", muted)} text-anchor="end">${esc(format(t, input))}</text>`,
+        );
       }
     }
     const band = (horizontal ? ph : pw) / n;
@@ -107,13 +135,19 @@ export function chartHtml(input: ChartInput, theme: { colors?: string[]; muted?:
     });
     if (input.type === "line" || input.type === "area") {
       input.series.forEach((s, si) => {
-        const pts = s.values.slice(0, n).map((v, i) => [r1(left + band * (i + 0.5)), r1(top + ph - val(v) * ph)] as const);
+        const pts = s.values
+          .slice(0, n)
+          .map((v, i) => [r1(left + band * (i + 0.5)), r1(top + ph - val(v) * ph)] as const);
         const color = colors[si % colors.length];
         if (input.type === "area") {
           const base = r1(top + ph - val(Math.max(0, scale.min)) * ph);
-          parts.push(`<path d="M${pts[0]![0]},${base} ${pts.map(([x, y]) => `L${x},${y}`).join(" ")} L${pts[pts.length - 1]![0]},${base} Z" fill="${color}" fill-opacity="0.15"/>`);
+          parts.push(
+            `<path d="M${pts[0]![0]},${base} ${pts.map(([x, y]) => `L${x},${y}`).join(" ")} L${pts[pts.length - 1]![0]},${base} Z" fill="${color}" fill-opacity="0.15"/>`,
+          );
         }
-        parts.push(`<path d="${pts.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+        parts.push(
+          `<path d="${pts.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`,
+        );
       });
     } else {
       const groups = stacked ? 1 : input.series.length;
@@ -145,7 +179,10 @@ export function chartHtml(input: ChartInput, theme: { colors?: string[]; muted?:
   const legend =
     input.legend && legendItems.length > 1
       ? `\n  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" data-name="Legend">${legendItems
-          .map((l, i) => `<span class="flex items-center gap-1.5"><span class="size-2.5 rounded-full" style="background:${colors[i % colors.length]}"></span>${esc(l)}</span>`)
+          .map(
+            (l, i) =>
+              `<span class="flex items-center gap-1.5"><span class="size-2.5 rounded-full" style="background:${colors[i % colors.length]}"></span>${esc(l)}</span>`,
+          )
           .join("")}</div>`
       : "";
   return `<div class="flex flex-col gap-3" data-name="${input.type} chart">\n  ${svg}${legend}\n</div>`;

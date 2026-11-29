@@ -49,14 +49,21 @@ export const TAILWIND_SPACING: Record<string, number> = {
  */
 export const spacingVariable = (step: string) => `spacing/${step.replace(".", "_")}`;
 
+/** The scale's pixel values, ascending. */
 const VALUES = [...new Set(Object.values(TAILWIND_SPACING))].sort((a, b) => a - b);
+// Indexing, not `.at(-1)`: this module reaches the Figma sandbox (via constants), which targets ES2017.
+const LARGEST = VALUES[VALUES.length - 1]!;
 
 /** Nearest value on the Tailwind scale (negative values snap symmetrically; beyond the scale they are rounded to 4px). */
 export function snapSpacing(px: number): number {
   const sign = px < 0 ? -1 : 1;
   const v = Math.abs(px);
-  if (v > VALUES.at(-1)!) return sign * Math.round(v / 4) * 4;
+  if (v > LARGEST) return sign * Math.round(v / 4) * 4;
+
+  // Ties go to the smaller value (the first one found).
   let best = VALUES[0]!;
   for (const s of VALUES) if (Math.abs(s - v) < Math.abs(best - v)) best = s;
+
+  // `|| 0` turns -0 (a negative value snapped to 0) into 0.
   return sign * best || 0;
 }
