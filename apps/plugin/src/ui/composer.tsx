@@ -7,7 +7,7 @@ import {
   FrameIcon,
   PaperclipIcon,
   PlusIcon,
-  PuzzleIcon,
+  PlugIcon,
   SlashIcon,
   SquareIcon,
   XIcon,
@@ -321,7 +321,7 @@ export function Composer({
               </DropdownMenuItem>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
-                  <PuzzleIcon /> Skills
+                  <PlugIcon /> Skills
                 </DropdownMenuSubTrigger>
                 <DropdownMenuContent side="right" className="max-h-72 w-56">
                   {skills.map((s) => (
