@@ -8,3 +8,5 @@ apps/companion/skills
 # Copied from the repository root at build time.
 apps/companion/CREDITS.md
 **/*.md
+apps/landing/.next
+apps/landing/out

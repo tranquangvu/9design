@@ -5,3 +5,8 @@ dist
 
 # Copied from the repository root by apps/companion/build.mjs for the npm package.
 apps/companion/CREDITS.md
+
+# Next.js (apps/landing)
+apps/landing/.next/
+apps/landing/out/
+*.tsbuildinfo
