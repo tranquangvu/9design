@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { LOCAL_TOOLS } from "../../companion/src/local-tools";
 import { TOOL_ICONS } from "../src/ui/chat-log";
-import { activityDetail, activityLabel, foldRepeats, isHiddenTool, summarizeRun, toolPhase } from "../src/ui/activity";
+import {
+  activityDetail,
+  activityLabel,
+  foldRepeats,
+  isHiddenTool,
+  nextPhase,
+  summarizeRun,
+  toolPhase,
+} from "../src/ui/activity";
 import { workingLabel } from "../src/ui/chat-status";
 
 describe("activity lines", () => {
@@ -99,6 +107,16 @@ describe("phases", () => {
     expect(["screenshot", "check_design", "submit_review"].map(toolPhase)).toEqual(["verify", "verify", "verify"]);
     // Bookkeeping says nothing about the phase.
     expect(["remember", "node_info", "brand_new_tool"].map(toolPhase)).toEqual([null, null, null]);
+  });
+
+  it("moves the phase forward only, with build and verify alternating", () => {
+    const run = (names: string[]) => names.reduce<ReturnType<typeof nextPhase>>((p, n) => nextPhase(p, n), null);
+    expect(run(["get_design_context", "plan_design"])).toBe("plan");
+    expect(run(["render_html", "get_texts"])).toBe("build");
+    expect(run(["render_html", "screenshot", "get_design_context"])).toBe("verify");
+    expect(run(["render_html", "screenshot", "update"])).toBe("build");
+    expect(run(["plan_design", "load_skill"])).toBe("plan");
+    expect(run(["remember"])).toBeNull();
   });
 
   it("gives every model-facing canvas tool a phase", () => {

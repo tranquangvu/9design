@@ -135,6 +135,8 @@ export class FlowRunner {
 
     this.running = true;
     this.stopRequested = false;
+    // Show the new status (an approved plan is building) before the diagram, which takes a moment.
+    this.send();
     try {
       if ((flow.kind ?? "flow") === "flow" && !flow.diagramId) await this.drawDiagram(flow);
       for (
