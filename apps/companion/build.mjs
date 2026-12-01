@@ -29,5 +29,6 @@ await esbuild.build({
   logLevel: "info",
 });
 await chmod("dist/9design.mjs", 0o755);
-// Notices for code this package derives from (shadcn/ui themes and presets) ship next to it.
+// The license, and notices for code this package derives from (shadcn/ui themes and presets), ship next to it.
+await copyFile(new URL("../../LICENSE", import.meta.url), new URL("LICENSE", import.meta.url));
 await copyFile(new URL("../../CREDITS.md", import.meta.url), new URL("CREDITS.md", import.meta.url));

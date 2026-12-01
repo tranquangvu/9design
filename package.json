@@ -1,6 +1,7 @@
 {
   "name": "9design",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev:companion": "pnpm --filter @9design/companion dev",

@@ -1,6 +1,7 @@
 {
   "name": "@9design/plugin",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "node build.mjs --watch",

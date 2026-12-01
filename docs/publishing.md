@@ -65,13 +65,12 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 
 ## Publishing the companion to npm
 
-`apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. `npm pack` gives a 1.7 MB tarball with the bundle, the built-in skills, `README.md` and `CREDITS.md`.
+`apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. The bundle is minified. `npm pack` gives a tarball with the bundle, the built-in skills, `README.md`, `LICENSE` (MIT) and `CREDITS.md`.
 
 Before the first publish:
 
-- **License.** The repository has no license yet. Add one (a `LICENSE` file and `"license"` in `apps/companion/package.json`) before publishing; without it nobody may legally use the package.
 - **The `@9design` scope.** It does not exist on npm yet. Create the free organization `9design` on npmjs.com (or rename the package, e.g. to the unscoped `9design`, and update the update check in `apps/companion/src/doctor.ts` and the install lines in the docs).
-- **The code becomes public.** The bundle is readable JavaScript, so publishing makes the companion's code public even while the repository stays private.
+- **The code becomes public.** The bundle is minified but still JavaScript, so publishing makes the companion's code readable (under the MIT license) even while the repository stays private.
 
 Publish (from the repository root; npm asks for the one-time code of your npm account):
 
