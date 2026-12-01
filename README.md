@@ -36,14 +36,14 @@ Full list: [docs/features.md](docs/features.md).
 
 ```bash
 pnpm install
-pnpm dev:companion   # starts the companion and prints a pairing token
+pnpm dev:companion   # starts the companion; it asks you to allow the plugin the first time
 pnpm dev:plugin      # builds the plugin in watch mode
 ```
 
 In Figma desktop:
 
 1. **Plugins → Development → Import plugin from manifest…** → `apps/plugin/manifest.json`.
-2. Run **9design** and paste the pairing token.
+2. Run **9design** (or `npx @9design/companion`), open the plugin and answer `y` when the companion asks to allow it.
 3. Connect a model in **Models** ([docs/models.md](docs/models.md)).
 4. Run `/init` once per file, then prompt, e.g. *"A pricing page for a note-taking app with three tiers"*. `/help` lists the commands.
 

@@ -68,7 +68,7 @@ function Mark({ path, hex }: { path: string; hex: string }) {
 
 export function TerminalShot() {
   return (
-    <Stage label="A terminal installing the companion and printing a pairing token">
+    <Stage label="A terminal installing the companion, which asks to allow the plugin">
       <div className="w-full max-w-[520px] overflow-hidden rounded-xl border border-line bg-paper font-mono text-[12px] leading-6 text-ink">
         <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
           <span className="size-2.5 rounded-full bg-line" />
@@ -89,11 +89,12 @@ export function TerminalShot() {
           <p className="flex items-center gap-2 text-brand">
             <span className="size-1.5 rounded-full bg-brand" /> 9design companion ready on 127.0.0.1:7777
           </p>
+          <p className="text-muted">The 9design plugin in Figma wants to connect to this companion.</p>
           <p>
-            <span className="text-muted">Pairing token </span>
-            <span className="rounded bg-brand-soft px-1.5 text-brand">k7Qe-2fXa-91Lm-Pz4c</span>
+            <span className="text-muted">Allow? [y/N] </span>
+            <span className="rounded bg-brand-soft px-1.5 text-brand">y</span>
           </p>
-          <p className="text-faint">Paste it in the 9design plugin in Figma.</p>
+          <p className="text-faint">Allowed.</p>
         </div>
       </div>
     </Stage>
@@ -134,19 +135,20 @@ export function FigmaMenuShot() {
 
 export function PairShot() {
   return (
-    <Stage label="The plugin asking for the pairing token, then connected">
+    <Stage label="The plugin waiting for the connection to be allowed, then connected">
       <div className="flex w-full flex-col items-center gap-4 sm:flex-row sm:items-stretch sm:justify-center">
         <Plugin title="9design">
           <div className="flex flex-col items-center px-6 py-7 text-center">
             <span className="flex size-9 items-center justify-center rounded-xl bg-brand-soft text-brand">
               <Plug className="size-4" />
             </span>
-            <p className="mt-3 text-[14px] font-semibold">Connect to the companion</p>
-            <p className="mt-1 text-muted">Paste the token it printed in your terminal.</p>
-            <div className="mt-4 w-full rounded-lg border border-brand px-3 py-2 text-left font-mono tracking-wider">
-              k7Qe-2fXa-91Lm-Pz4c
-            </div>
-            <span className="mt-3 w-full rounded-lg bg-brand py-2 font-medium text-white">Connect</span>
+            <p className="mt-3 text-[14px] font-semibold">Allow the connection</p>
+            <p className="mt-1 text-muted">
+              Answer <span className="font-mono text-ink">y</span> in the terminal where 9design runs.
+            </p>
+            <span className="mt-4 w-full rounded-lg border border-line py-2 font-medium">
+              Paste a pairing token instead
+            </span>
           </div>
         </Plugin>
         <Plugin title="9design">

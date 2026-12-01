@@ -21,6 +21,9 @@ await esbuild.build({
     js: "#!/usr/bin/env node\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
   },
   define: { __TAILWIND_CSS__: JSON.stringify(tailwindCss) },
+  // A smaller package that is harder to read. No source map: it would ship the source again.
+  // Scripts that run inside pages stay strings (extract.ts), so renaming cannot break them.
+  minify: true,
   // The licenses of the bundled packages travel with the bundle (dist/9design.mjs.LEGAL.txt).
   legalComments: "linked",
   logLevel: "info",

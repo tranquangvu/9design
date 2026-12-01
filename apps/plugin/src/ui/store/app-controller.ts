@@ -174,11 +174,24 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       if (!token) return;
 
       toMain({ type: "save_token", token });
-      store.setState((s) => ({ notice: "", token, connectKey: s.connectKey + 1 }));
+      store.setState((s) => ({ notice: "", token, pairManually: false, connectKey: s.connectKey + 1 }));
     },
 
-    resetPairToken() {
-      store.setState({ token: "" });
+    /** The companion sent the token after the user allowed this plugin: keep it, the connection goes on with it. */
+    onPaired(token: string) {
+      toMain({ type: "save_token", token });
+      store.setState({ token, notice: "" });
+    },
+
+    /** Forget the token and ask the companion again (the user allows it there). */
+    pairAgain() {
+      toMain({ type: "save_token", token: "" });
+      store.setState((s) => ({ token: "", notice: "", pairManually: false, connectKey: s.connectKey + 1 }));
+    },
+
+    /** Show the field for a pasted token (a companion that cannot ask, or the user's preference). */
+    pasteToken() {
+      store.setState({ pairManually: true, notice: "" });
     },
 
     chooseModel(model: ModelRef) {

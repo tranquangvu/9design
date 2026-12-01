@@ -106,8 +106,8 @@ const SKILLS = [
 ] as const;
 
 const CLI = [
-  ["9design", "Start the companion and print the pairing token"],
-  ["9design token", "Print the pairing token"],
+  ["9design", "Start the companion; it asks you to allow the plugin"],
+  ["9design token", "Print the pairing token (to paste instead)"],
   ["9design service install", "macOS: start at login (uninstall to remove)"],
   ["9design models", "Providers, sign-in status and models"],
   ["9design model <provider> <id>", "Set the default model, e.g. model claude-code opus"],

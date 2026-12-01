@@ -14,8 +14,8 @@ import {
 } from "./panel-screens";
 import { postToMain } from "./plugin-bridge";
 import { ResizeGrip } from "./resize-grip";
-import { Pairing, WaitingForCompanion } from "./setup";
-import { app, useAppStore } from "./store/instance";
+import { AwaitingApproval, Pairing, WaitingForCompanion } from "./setup";
+import { app, appStore, useAppStore } from "./store/instance";
 import { selectNeedsDesignSystem, selectNeedsSetup, selectWorking } from "./store/selectors";
 import { Toast } from "./toast";
 
@@ -50,29 +50,32 @@ function useMainThread() {
   }, []);
 }
 
-/** The connection to the companion, made again for a new pairing token. */
+/**
+ * The connection to the companion, made again for a new pairing token (`connectKey`). Without a token it
+ * asks to pair; the token it gets back does not reconnect, the same socket goes on with it.
+ */
 function useCompanion() {
   const ready = useAppStore((s) => s.ready);
-  const token = useAppStore((s) => s.token);
   const projectId = useAppStore((s) => s.projectId);
   const connectKey = useAppStore((s) => s.connectKey);
 
   useEffect(() => {
-    if (!ready || !token) return;
+    if (!ready) return;
 
-    const connection = new CompanionConnection(token, projectId, app.onServerMessage, app.onStatus);
+    const token = appStore.getState().token;
+    const connection = new CompanionConnection(token, projectId, app.onServerMessage, app.onStatus, app.onPaired);
     const detach = app.attach(connection);
     return () => {
       detach();
       connection.close();
     };
-  }, [ready, token, projectId, connectKey]);
+  }, [ready, projectId, connectKey]);
 }
 
 /** Pairing, then a model, then the first design system; after that the chat or the panel the user opened. */
 function Screen(): ReactNode {
   const ready = useAppStore((s) => s.ready);
-  const token = useAppStore((s) => s.token);
+  const pairManually = useAppStore((s) => s.pairManually);
   const status = useAppStore((s) => s.status);
   const notice = useAppStore((s) => s.notice);
   const needsSetup = useAppStore(selectNeedsSetup);
@@ -80,11 +83,16 @@ function Screen(): ReactNode {
   const panel = useAppStore((s) => s.panel);
 
   if (!ready) return <div className="flex h-full items-center justify-center text-muted-foreground">Loading…</div>;
-  if (!token || status === "unauthorized")
+  if (pairManually || status === "unauthorized")
     return (
-      <Pairing error={status === "unauthorized" ? notice || "Pairing failed." : ""} onSubmit={app.savePairToken} />
+      <Pairing
+        error={status === "unauthorized" ? notice || "Pairing failed." : ""}
+        onSubmit={app.savePairToken}
+        onPairAgain={app.pairAgain}
+      />
     );
-  if (status !== "authed") return <WaitingForCompanion onReset={app.resetPairToken} />;
+  if (status === "pairing") return <AwaitingApproval onPasteToken={app.pasteToken} />;
+  if (status !== "authed") return <WaitingForCompanion onPasteToken={app.pasteToken} />;
   if (needsSetup) return <ConnectModelScreen />;
   // The first-run design step does not cover a panel the user already opened (models, skills, project).
   if (needsDesignSystem && (panel === null || panel === "design")) return <FirstRunDesignScreen />;

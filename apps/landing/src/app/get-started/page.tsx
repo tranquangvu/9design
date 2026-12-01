@@ -77,7 +77,7 @@ export default function GetStartedPage() {
                 The companion runs the model you pick, keeps your keys in the system keychain and stores each
                 project&apos;s brief, memory and sessions. It only listens on your own computer.
               </p>
-              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it prints a pairing token"]} />
+              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it asks you to allow the plugin"]} />
               <TerminalShot />
               <p className="mt-5">
                 On macOS, <Code>9design service install</Code> starts the companion at login, so it is always ready.
@@ -100,8 +100,9 @@ export default function GetStartedPage() {
 
             <Step id="pair" title="3. Pair them" n={3}>
               <p>
-                The first time the plugin opens, it asks for the pairing token the companion printed. Paste it and press
-                Connect. The plugin remembers it on this computer. Lost it? <Code>9design token</Code> prints it again.
+                The first time the plugin opens, it asks the companion to connect. Answer <Code>y</Code> in the terminal
+                where <Code>9design</Code> runs (with the login item on macOS, click Allow in the dialog). The plugin
+                remembers the connection on this computer. Prefer pasting? <Code>9design token</Code> prints the token.
               </p>
               <PairShot />
             </Step>
