@@ -6,7 +6,7 @@
 pnpm --filter @9design/companion build             # → apps/companion/dist/9design.mjs
 node apps/companion/dist/9design.mjs service install    # macOS: start at login (launchd)
 node apps/companion/dist/9design.mjs service uninstall
-node apps/companion/dist/9design.mjs token              # print the pairing token
+node apps/companion/dist/9design.mjs token              # print the pairing token (to paste when the companion cannot ask)
 node apps/companion/dist/9design.mjs models             # providers, sign-in status and models
 node apps/companion/dist/9design.mjs model openai gpt-5 # set the default model (or: model claude-code opus)
 node apps/companion/dist/9design.mjs claude-code        # print the command that registers 9design in a Claude Code terminal
@@ -20,7 +20,7 @@ node apps/companion/dist/9design.mjs convert page.html  # print the DSL render_h
 
 | Field | Default | Notes |
 | --- | --- | --- |
-| `token` | random | Pairing token the plugin must present. Delete it to rotate. |
+| `token` | random | Pairing token the plugin must present (sent to a plugin the user allowed, or pasted). Delete it to rotate. |
 | `apiKey` | — | Only used when no OS keychain is available. `ANTHROPIC_API_KEY` in the environment takes precedence over both. |
 | `defaultModel` | first ready provider | `{ "provider": "openai", "model": "gpt-5" }`. Set from the picker or `9design model`. |
 | `model` | `claude-opus-5-5` | Default Anthropic model. |

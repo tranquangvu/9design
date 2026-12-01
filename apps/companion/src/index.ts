@@ -4,6 +4,7 @@ import { HOME, loadConfig, migrateApiKey } from "./config";
 import { htmlToDsl } from "./html";
 import { browserPool, findBrowser, installBrowser } from "./html/browser";
 import { Catalog } from "./providers";
+import { pairingApprover } from "./pairing-prompt";
 import { log, startServer } from "./server";
 import { service } from "./service";
 import { VERSION } from "./version";
@@ -12,7 +13,7 @@ const HELP = `9design companion
 
 Usage:
   9design [start]                      Run the companion (default)
-  9design token                        Print the pairing token
+  9design token                        Print the pairing token (to paste when the plugin cannot ask here)
   9design models                       List providers and models you can use
   9design model [<provider> <model>]   Show or set the default model (e.g. "model openai gpt-5", "model claude-code opus")
   9design claude-code                  Print the command that registers 9design in a Claude Code terminal
@@ -33,7 +34,8 @@ const config = await loadConfig();
 switch (command) {
   case "start": {
     await migrateApiKey(config);
-    const server = startServer(config);
+    const approvePairing = pairingApprover();
+    const server = startServer(config, { approvePairing });
     server.on("listening", () => {
       log(
         `companion listening on ws://localhost:${config.port} (plugin) and http://localhost:${config.port}/mcp (Claude Code)`,
@@ -47,7 +49,11 @@ switch (command) {
           b ? `HTML renderer: ${b.path}` : "HTML renderer: no Chrome/Edge/Brave found (run `9design browser install`)",
         ),
       );
-      console.log(`\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`);
+      console.log(
+        approvePairing
+          ? "\n  Open the 9design plugin in Figma: it asks to connect, and you allow it here.\n"
+          : `\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`,
+      );
       void import("./doctor").then(async ({ latestVersion, newer }) => {
         const latest = await latestVersion();
         if (latest && newer(latest, VERSION))

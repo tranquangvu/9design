@@ -20,7 +20,7 @@ import { loadConfig, type Config } from "../src/config";
 import { browserPool, findBrowser } from "../src/html/browser";
 import { readMemory } from "../src/memory";
 import { loadGroups, saveGroup } from "../src/responsive";
-import { startServer } from "../src/server";
+import { startServer, type ServerOptions } from "../src/server";
 import { startMockAnthropic, type MockAnthropic } from "./mock-anthropic";
 import { startMockGemini, startMockOpenAI, type MockProvider } from "./mock-providers";
 
@@ -55,8 +55,8 @@ afterAll(async () => {
   await browserPool.close();
 });
 
-async function listen(cfg: Config): Promise<Server> {
-  const server = startServer({ ...cfg, port: 0 });
+async function listen(cfg: Config, opts?: ServerOptions): Promise<Server> {
+  const server = startServer({ ...cfg, port: 0 }, opts);
   await new Promise<void>((r) => server.once("listening", () => r()));
   return server;
 }
@@ -154,12 +154,75 @@ describe("pairing", () => {
     const p = new FakePlugin();
     await p.open();
     p.send({ type: "hello", token: "wrong", projectId: "proj", protocol: PROTOCOL_VERSION });
-    expect((await p.next("auth_error")).message).toMatch(/token/i);
+    expect(await p.next("auth_error")).toMatchObject({ reason: "token", message: /token/i });
 
     const q = new FakePlugin();
     await q.open();
     q.send({ type: "hello", token: config.token, projectId: "proj", protocol: PROTOCOL_VERSION - 1 });
     expect((await q.next("auth_error")).message).toMatch(/Protocol mismatch/);
+  });
+
+  it("refuses a pairing request when nobody can approve it", async () => {
+    const p = new FakePlugin();
+    await p.open();
+    p.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+    expect(await p.next("auth_error")).toMatchObject({ reason: "unavailable", message: /9design token/ });
+    expect(p.received.some((m) => m.type === "pair_pending")).toBe(false);
+  });
+
+  describe("pairing requests the user approves", () => {
+    let answer: (signal: AbortSignal) => Promise<boolean>;
+    let server: Server;
+    let target: string;
+
+    beforeAll(async () => {
+      server = await listen(config, { approvePairing: (signal) => answer(signal), pairingCooldownMs: 0 });
+      target = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+    afterAll(() => void server.close());
+
+    it("sends the token once the user allows it, and the plugin says hello with it", async () => {
+      answer = async () => true;
+      const p = new FakePlugin("null", undefined, target);
+      await p.open();
+      p.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+      await p.next("pair_pending");
+      const { token } = await p.next("paired");
+      expect(token).toBe(config.token);
+      p.send({ type: "hello", token, projectId: "proj", protocol: PROTOCOL_VERSION });
+      expect(await p.next("hello_ok")).toMatchObject({ protocol: PROTOCOL_VERSION });
+      p.close();
+    });
+
+    it("refuses when the user says no", async () => {
+      answer = async () => false;
+      const p = new FakePlugin("null", undefined, target);
+      await p.open();
+      p.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+      expect(await p.next("auth_error")).toMatchObject({ reason: "denied" });
+      expect(p.received.some((m) => m.type === "paired")).toBe(false);
+    });
+
+    it("refuses both of two requests that wait at the same time, and withdraws the question", async () => {
+      let withdrawn = false;
+      answer = (signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => {
+            withdrawn = true;
+            resolve(true); // a late yes must not count
+          }),
+        );
+      const a = new FakePlugin("null", undefined, target);
+      const b = new FakePlugin("null", undefined, target);
+      await Promise.all([a.open(), b.open()]);
+      a.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+      await a.next("pair_pending");
+      b.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+      expect(await a.next("auth_error")).toMatchObject({ reason: "denied", message: /same time/ });
+      expect(await b.next("auth_error")).toMatchObject({ reason: "denied", message: /same time/ });
+      expect(withdrawn).toBe(true);
+      expect([...a.received, ...b.received].some((m) => m.type === "paired")).toBe(false);
+    });
   });
 
   it("accepts the right token", async () => {

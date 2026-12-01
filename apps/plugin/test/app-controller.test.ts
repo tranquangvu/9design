@@ -340,6 +340,34 @@ describe("connection", () => {
     expect(state()).toMatchObject({ token: "tok", connectKey: 1, notice: "" });
     expect(toMain).toContainEqual({ type: "save_token", token: "tok" });
   });
+
+  it("keeps the token the companion sends after the user allowed the plugin, without reconnecting", () => {
+    const { app, toMain, state } = setup();
+    app.onPaired("tok");
+    expect(state()).toMatchObject({ token: "tok", connectKey: 0 });
+    expect(toMain).toContainEqual({ type: "save_token", token: "tok" });
+  });
+
+  it("asks to pair again when the saved token is no longer known, but not for a pasted one", () => {
+    const { server, toMain, state } = setup({ token: "old" });
+    server({ type: "auth_error", message: "Invalid pairing token", reason: "token" });
+    expect(state()).toMatchObject({ token: "", connectKey: 1, notice: "" });
+    expect(toMain).toContainEqual({ type: "save_token", token: "" });
+
+    const pasted = setup({ token: "typo", pairManually: true });
+    pasted.server({ type: "auth_error", message: "Invalid pairing token", reason: "token" });
+    expect(pasted.state()).toMatchObject({ token: "typo", connectKey: 0, notice: "Invalid pairing token" });
+  });
+
+  it("switches between pasting a token and asking the companion", () => {
+    const { app, toMain, state } = setup({ token: "tok", notice: "Refused" });
+    app.pasteToken();
+    expect(state()).toMatchObject({ pairManually: true, notice: "" });
+
+    app.pairAgain();
+    expect(state()).toMatchObject({ token: "", pairManually: false, connectKey: 1 });
+    expect(toMain).toContainEqual({ type: "save_token", token: "" });
+  });
 });
 
 describe("first run", () => {

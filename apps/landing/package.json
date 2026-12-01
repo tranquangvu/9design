@@ -1,6 +1,7 @@
 {
   "name": "@9design/landing",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "next dev --port 3100",

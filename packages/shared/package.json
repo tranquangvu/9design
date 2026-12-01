@@ -1,6 +1,7 @@
 {
   "name": "@9design/shared",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

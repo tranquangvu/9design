@@ -58,7 +58,7 @@ export function GetSection() {
           n={2}
           Icon={FrameIcon}
           title="Add the Figma plugin"
-          text="Open 9design from the Figma Community in any design file and paste the pairing token the companion printed."
+          text="Open 9design from the Figma Community in any design file and allow it in the companion's terminal."
           note="Figma desktop and Figma in the browser"
           delay={0.08}
         >

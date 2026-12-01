@@ -379,7 +379,8 @@ The companion holds an API key, listens on localhost and fetches URLs chosen by 
 
 1. **Loopback only:** the server binds to `127.0.0.1`.
 2. **Origin filter:** browser connections must come from an opaque (`null`) origin (the plugin iframe) or `figma.com`. Ordinary websites get a 401 at the handshake.
-3. **Pairing token:** a random 128-bit token, compared in constant time. Nothing except `hello` is processed before it is presented. Unauthenticated sockets are closed after 10 s.
+3. **Pairing token:** a random 128-bit token, compared in constant time. Nothing except `hello` (or `pair_request`) is processed before it is presented. Unauthenticated sockets are closed after 10 s.
+   - *Pairing requests:* a plugin without a token asks, and the companion sends the token only when the user allows it in the terminal the companion runs in (or a system dialog for the macOS login item). Any page can open a socket with the plugin's opaque origin, so that yes is the boundary: only one request waits at a time (a second one refuses both, since the user could not tell which they allow), a refusal, timeout or collision refuses requests for 10 s, the question names nothing from the request, and the dialog's default button is Deny. With nobody to ask, the token is pasted (`9design token`).
 4. **Key handling:** the key is verified with a cheap API call, stored in the OS keychain (fallback: `config.json`, mode `0600`), never logged and never sent to the plugin.
 5. **SSRF guard for images:** https only. Hostnames must resolve to public addresses (no loopback, private, link-local, CGNAT or multicast ranges). Redirects are followed manually and re-checked on every hop. Type limited to PNG/JPEG/GIF, size to 8 MB, 10 s timeout. DNS rebinding between check and fetch is not prevented, which is acceptable for a single-user local tool.
 6. **Path safety:** project, session and skill names are validated before they touch the filesystem.

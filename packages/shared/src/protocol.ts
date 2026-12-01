@@ -9,7 +9,7 @@ import type { DesignSystem, DesignSystemState } from "./design";
 export const DEFAULT_PORT = 7777;
 
 /** Bumped on incompatible changes: the companion rejects a plugin that says hello with another version. */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 // ---------- models and providers ----------
 
@@ -343,9 +343,14 @@ export interface AttachedFile {
   text: string;
 }
 
-/** Messages the plugin sends. "hello" comes first: nothing else is accepted before the pairing token checks out. */
+/**
+ * Messages the plugin sends. "hello" comes first: nothing else is accepted before the pairing token checks out.
+ * A plugin without a token sends "pair_request" instead; once the user allows it on the companion's side,
+ * the companion answers "paired" with the token and the plugin says hello with it.
+ */
 export type ClientMessage =
   | { type: "hello"; token: string; projectId: string; protocol: number }
+  | { type: "pair_request"; protocol: number }
   /** Verify and store a key for an API provider. baseUrl only for "compatible" (key may be empty for local servers). */
   | { type: "set_api_key"; provider: ApiProviderId; key: string; baseUrl?: string }
   | { type: "remove_api_key"; provider: ApiProviderId }
@@ -407,6 +412,8 @@ export type ClientMessage =
 
 // ---------- companion -> plugin ----------
 
+export type AuthErrorReason = "token" | "denied" | "unavailable" | "protocol" | "project" | "unpaired";
+
 /** Messages the companion sends (replies, streamed output and tool calls for the canvas). */
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
@@ -423,7 +430,16 @@ export type ServerMessage =
     }
   /** Provider list and default model changed (keys saved, CLIs checked, model lists loaded). */
   | { type: "providers"; providers: ProviderInfo[]; defaultModel: ModelRef | null }
-  | { type: "auth_error"; message: string }
+  /**
+   * reason: "token" (the token is wrong: ask for pairing again), "denied" (the user refused, or the request
+   * timed out or collided with another), "unavailable" (nobody can approve: the companion has no terminal or
+   * dialog), "protocol", "project", "unpaired" (a message before hello).
+   */
+  | { type: "auth_error"; message: string; reason?: AuthErrorReason }
+  /** A pairing request waits for the user to allow it on the companion's side (terminal or dialog). */
+  | { type: "pair_pending" }
+  /** The user allowed the pairing request: the long-lived pairing token, to keep and say hello with. */
+  | { type: "paired"; token: string }
   | { type: "api_key_saved"; provider: ApiProviderId; storage: "keychain" | "file" }
   | { type: "session"; session: SessionSummary }
   | { type: "sessions"; items: SessionSummary[] }

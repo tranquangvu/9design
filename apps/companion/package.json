@@ -1,6 +1,7 @@
 {
   "name": "@9design/companion",
   "version": "0.5.0",
+  "license": "MIT",
   "description": "The companion app for the 9design Figma plugin: runs the AI design agent on your own computer.",
   "keywords": [
     "figma",

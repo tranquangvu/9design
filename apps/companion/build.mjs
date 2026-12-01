@@ -21,10 +21,14 @@ await esbuild.build({
     js: "#!/usr/bin/env node\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);",
   },
   define: { __TAILWIND_CSS__: JSON.stringify(tailwindCss) },
+  // A smaller package that is harder to read. No source map: it would ship the source again.
+  // Scripts that run inside pages stay strings (extract.ts), so renaming cannot break them.
+  minify: true,
   // The licenses of the bundled packages travel with the bundle (dist/9design.mjs.LEGAL.txt).
   legalComments: "linked",
   logLevel: "info",
 });
 await chmod("dist/9design.mjs", 0o755);
-// Notices for code this package derives from (shadcn/ui themes and presets) ship next to it.
+// The license, and notices for code this package derives from (shadcn/ui themes and presets), ship next to it.
+await copyFile(new URL("../../LICENSE", import.meta.url), new URL("LICENSE", import.meta.url));
 await copyFile(new URL("../../CREDITS.md", import.meta.url), new URL("CREDITS.md", import.meta.url));

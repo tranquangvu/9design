@@ -55,7 +55,15 @@ export default function GetStartedPage() {
             <Step id="requirements" title="Before you start">
               <ul className="list-disc space-y-2 pl-5 marker:text-faint">
                 <li>
-                  <b className="text-ink">Node.js 22 or newer</b>.
+                  <b className="text-ink">Node.js 22 or newer</b>. Never used it? Download the LTS installer from{" "}
+                  <a
+                    href="https://nodejs.org"
+                    className="text-brand underline-offset-4 hover:underline"
+                    {...externalProps("https://nodejs.org")}
+                  >
+                    nodejs.org
+                  </a>{" "}
+                  and run it; nothing else to set up.
                 </li>
                 <li>
                   <b className="text-ink">Figma desktop</b>. After the first setup the plugin also runs in Figma on the
@@ -77,10 +85,16 @@ export default function GetStartedPage() {
                 The companion runs the model you pick, keeps your keys in the system keychain and stores each
                 project&apos;s brief, memory and sessions. It only listens on your own computer.
               </p>
-              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it prints a pairing token"]} />
+              <p className="mt-5">
+                Open a terminal (on macOS: Spotlight, then <b className="text-ink">Terminal</b>; on Windows:{" "}
+                <b className="text-ink">PowerShell</b>), paste these lines and press Return:
+              </p>
+              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it asks you to allow the plugin"]} />
               <TerminalShot />
               <p className="mt-5">
-                On macOS, <Code>9design service install</Code> starts the companion at login, so it is always ready.
+                Rather not install anything globally? <Code>npx @9design/companion</Code> runs the latest version
+                directly. On macOS, <Code>9design service install</Code> starts the companion at login, so it is always
+                ready; then a dialog asks you to allow the plugin instead of the terminal.
               </p>
             </Step>
 
@@ -100,10 +114,17 @@ export default function GetStartedPage() {
 
             <Step id="pair" title="3. Pair them" n={3}>
               <p>
-                The first time the plugin opens, it asks for the pairing token the companion printed. Paste it and press
-                Connect. The plugin remembers it on this computer. Lost it? <Code>9design token</Code> prints it again.
+                The first time the plugin opens, it asks the companion to connect. Answer <Code>y</Code> in the terminal
+                where <Code>9design</Code> runs (with the login item on macOS, click Allow in the dialog). The plugin
+                remembers the connection on this computer, so you only do this once.
               </p>
               <PairShot />
+              <p className="mt-5">
+                Only allow it when you have just opened the plugin: the question is how 9design keeps web pages from
+                using your companion. Answered no, or waited too long? Click{" "}
+                <b className="text-ink">Ask the companion again</b>. Prefer pasting? <Code>9design token</Code> prints
+                the token, and <b className="text-ink">Paste a pairing token instead</b> takes it.
+              </p>
             </Step>
 
             <Step id="model" title="4. Connect a model" n={4}>

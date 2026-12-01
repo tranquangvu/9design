@@ -1,6 +1,6 @@
 # Plugin ⇄ companion protocol
 
-JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **13**. The same port also serves the [MCP endpoint](#mcp-endpoint).
+JSON messages over a WebSocket at `ws://localhost:7777`. The plugin UI is the client. Types: [`packages/shared/src/protocol.ts`](../packages/shared/src/protocol.ts). Current `PROTOCOL_VERSION`: **14**. The same port also serves the [MCP endpoint](#mcp-endpoint).
 
 ## Handshake
 
@@ -10,12 +10,24 @@ plugin                               companion
   │◄── hello_ok {providers, defaultModel} ──│  or auth_error + close (4003/4004/4005)
 ```
 
-Any other message sent before a successful `hello` gets `auth_error` and the socket is closed. A socket that hasn't authenticated within 10 s is closed with code 4001.
+A plugin without a token asks to pair instead. The companion asks the user (in the terminal it runs in, or a system dialog when it runs as the macOS login item) and sends the token only on a yes:
+
+```
+plugin                               companion
+  │── pair_request {protocol} ─────────────►│  asks the user: "Allow? [y/N]"
+  │◄── pair_pending ────────────────────────│  (only when it can ask)
+  │◄── paired {token} ──────────────────────│  or auth_error {reason: denied | unavailable} + close 4003
+  │── hello {token, projectId, protocol} ──►│  as above; the plugin keeps the token
+```
+
+Only one request waits at a time: a second one while it waits refuses both. A refusal, a timeout (60 s) or such a collision refuses further requests for 10 s. A companion with nobody to ask (no terminal, not macOS) answers `auth_error` with reason `unavailable`, and the token is pasted (`9design token`).
+
+Any other message sent before a successful `hello` gets `auth_error` and the socket is closed. A socket that hasn't authenticated within 10 s (70 s while a pairing request waits) is closed with code 4001.
 
 | Close code | Meaning |
 | --- | --- |
 | 4001 | Auth timeout |
-| 4003 | Missing or invalid token |
+| 4003 | Missing or invalid token, or a refused pairing request |
 | 4004 | Protocol version mismatch |
 | 4005 | Invalid project id |
 
@@ -24,6 +36,7 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | Message | Fields | Notes |
 | --- | --- | --- |
 | `hello` | `token`, `projectId`, `protocol` | Must be first |
+| `pair_request` | `protocol` | Instead of `hello` without a token. Replies `pair_pending`, then `paired` or `auth_error` |
 | `set_api_key` | `provider` (`anthropic` \| `openai` \| `gemini` \| `compatible`), `key`, `baseUrl?` (compatible only; key may be empty for local servers) | Verified by listing models, then stored. Replies `api_key_saved` + `providers`, or `error` |
 | `remove_api_key` | `provider` | Deletes the key (and the compatible base URL). Replies `providers` |
 | `prompt` | `sessionId \| null`, `text`, `context`, `model: {provider, model} \| null`, `approvePlan?` | `null` session starts a new one; `null` model uses the default. Text starting with `/` is a command (`/init`, `/compact`, `/remember <text>`). One turn at a time per connection. `approvePlan`: the id of the session's pending plan this prompt approves (Approve & build) |
@@ -53,7 +66,9 @@ Any other message sent before a successful `hello` gets `auth_error` and the soc
 | --- | --- |
 | `hello_ok` | `protocol`, `mcpUrl`, `providers`, `defaultModel` |
 | `providers` | `providers: ProviderInfo[]`, `defaultModel: ModelRef \| null` |
-| `auth_error` | `message` |
+| `auth_error` | `message`, `reason?`: `token` (unknown token: pair again) \| `denied` \| `unavailable` \| `protocol` \| `project` \| `unpaired` |
+| `pair_pending` | — (the user is being asked) |
+| `paired` | `token` (the pairing token, after the user allowed the request) |
 | `api_key_saved` | `provider`, `storage`: `keychain` \| `file` |
 | `session` | `session: { id, title, createdAt, updatedAt, lastModel?, turns? }` (current session; `turns` = prompts sent) |
 | `sessions` | `items: SessionSummary[]` (newest first, max 50) |
@@ -110,6 +125,7 @@ Defined in [`apps/plugin/src/messages.ts`](../apps/plugin/src/messages.ts): `rea
 
 ## Changelog
 
+- **v14**: pairing without typing the token: `pair_request {protocol}` (plugin), `pair_pending` and `paired {token}` (server), `auth_error.reason`.
 - **v13**: research → plan → execute → verify. `plan {plan}` and `tool_activity {name}` (server), `prompt.approvePlan`, `set_approve_plans {enabled}`, `Workspace.approvePlans`, `Session.plan`; `Flow.status` gains `awaiting_approval` (a v12 plugin would not offer a way to start such a flow) and `Flow.research/direction/journeys/scope/checks`; `link_flow` returns `edges` (`"from>to"` page pairs); `plan_design` tool; `DesignPlan.learned` and `Flow.learned` (`{principle, source}[]`, what research took from references). Optional additions: `ReferenceLink.platform`, `add_reference.platform`, `references.builtin[].platform` (which designs a reference site shows; older plugins ignore them).
 - **v12** (additions, all optional): `prompt.files` (text files and folders, read with `read_attachment`), `draft_preview` (server), `selftest_cleanup.nodeIds`; `Flow.device`, `Flow.breakpoints`, `FlowPage.presentation`, `link_flow.platform` and `pages[].presentation`, `DesignSystem.platforms`; `turn_end.costUsd`; `hello_ok.version/update`; `PromptContext.editor`; `Workspace.spend/fastModel/figma`; `set_budget`, `set_fast_model`, `set_figma_token`; internal tools `inspect_node`, `selftest_cleanup`, `kit_read`, `kit_write`, `prototype_map`, `figjam_diagram`, `use_page` (an older plugin without it only leaves the user on the Design System page after a model sets up a design system); canvas tools `componentize`, `sticky_notes`. Earlier in v12: jobs (`Flow.kind`: flow | responsive | states | directions; `FlowPage.brief/sourceId/width/height`; `Flow.diagramId`), prompt `attachments` (images), `get_selection.ids`, `render.beside`, image URLs `figma://node/<id>`; canvas tools `duplicate`, `get_texts`, `annotate`, `organize`, `save_version`, `audit_design_system`, internal `wire_states`; motion tools `prototype` and `motion` (canvas, model-visible), `animationStyles` in get_design_context; design review: `review {review}` (server), `set_auto_review {enabled}`, `Workspace.autoReview`, `check_design` tool, internal `node_info` returns `top`. Photos: `set_photo_key {provider, key}`, `remove_photo_key {provider}`, `Workspace.photos` (which services have a key; keys never leave the companion).
 - **v11**: flows: `flow {flow}` (server), `continue_flow {context, model}`, `Session.flow`, DSL `link`, `render.section`, internal `link_flow`, `plan_flow` tool and render_html `flowPage`.

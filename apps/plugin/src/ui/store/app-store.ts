@@ -54,8 +54,10 @@ export interface AppState {
 
   // ----- the companion -----
   status: ConnStatus;
-  /** Bumped to reconnect with a new pairing token. */
+  /** Bumped to reconnect with a new pairing token (or to ask for pairing again). */
   connectKey: number;
+  /** The user chose to paste a pairing token instead of allowing the plugin on the companion's side. */
+  pairManually: boolean;
   /** A newer companion version ("" when up to date). */
   update: string;
   mcpUrl: string;
@@ -106,6 +108,7 @@ export function initialAppState(): AppState {
 
     status: "offline",
     connectKey: 0,
+    pairManually: false,
     update: "",
     mcpUrl: "",
     providers: [],

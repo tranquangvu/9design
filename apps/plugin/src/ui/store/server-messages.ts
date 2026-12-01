@@ -41,6 +41,12 @@ const onProviders: Handler<"providers"> = (ctx, msg) => {
 };
 
 const onAuthError: Handler<"auth_error"> = (ctx, msg) => {
+  // A saved token the companion no longer knows (a new install, a new data folder): ask to pair instead,
+  // unless the user just pasted it, who should see that it was wrong.
+  if (msg.reason === "token" && !ctx.store.getState().pairManually) {
+    ctx.toMain({ type: "save_token", token: "" });
+    return ctx.store.setState((s) => ({ token: "", notice: "", connectKey: s.connectKey + 1 }));
+  }
   ctx.store.setState({ notice: msg.message });
 };
 
@@ -184,11 +190,18 @@ const onError: Handler<"error"> = (ctx, msg) => {
   else ctx.feed.push({ kind: "error", text: msg.message });
 };
 
+// The connection itself acts on these (status "pairing", then hello with the token); the store keeps
+// the token through `onPaired`, so there is nothing more to do here.
+const onPairPending: Handler<"pair_pending"> = () => {};
+const onPaired: Handler<"paired"> = () => {};
+
 /** One handler per message type; the mapped type makes a new message type a compile error until it is handled. */
 export const SERVER_MESSAGE_HANDLERS: { [K in ServerMessage["type"]]: Handler<K> } = {
   hello_ok: onHelloOk,
   providers: onProviders,
   auth_error: onAuthError,
+  pair_pending: onPairPending,
+  paired: onPaired,
   api_key_saved: onApiKeySaved,
   session: onSession,
   sessions: onSessions,
