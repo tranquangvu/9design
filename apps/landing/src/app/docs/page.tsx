@@ -483,7 +483,8 @@ export default function DocsPage() {
             <DocSection id="privacy" title="Privacy and data">
               <Bullets>
                 <li>
-                  The companion listens only on <Code>127.0.0.1</Code> and requires the pairing token.
+                  The companion listens only on <Code>127.0.0.1</Code> and requires the pairing token, which a plugin
+                  gets only after you allow it in the companion&apos;s terminal.
                 </li>
                 <li>
                   Your data stays in <Code>~/.9design</Code> as plain files; keys stay in the keychain.
@@ -503,7 +504,11 @@ export default function DocsPage() {
                 rows={[
                   [
                     "The plugin can't connect",
-                    "Make sure the companion is running; 9design token prints the token again",
+                    "Make sure the companion is running, then answer y where it asks; 9design token prints the token to paste instead",
+                  ],
+                  [
+                    "Connecting was refused",
+                    "Two requests at once, a no or a timeout pause requests for 10 seconds; then click Ask the companion again",
                   ],
                   ["The prompt is disabled", "Connect a model in Models: a key, or Claude Code or Codex signed in"],
                   [

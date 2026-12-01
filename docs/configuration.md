@@ -6,7 +6,7 @@
 pnpm --filter @9design/companion build             # → apps/companion/dist/9design.mjs
 node apps/companion/dist/9design.mjs service install    # macOS: start at login (launchd)
 node apps/companion/dist/9design.mjs service uninstall
-node apps/companion/dist/9design.mjs token              # print the pairing token
+node apps/companion/dist/9design.mjs token              # print the pairing token (to paste when the companion cannot ask)
 node apps/companion/dist/9design.mjs models             # providers, sign-in status and models
 node apps/companion/dist/9design.mjs model openai gpt-5 # set the default model (or: model claude-code opus)
 node apps/companion/dist/9design.mjs claude-code        # print the command that registers 9design in a Claude Code terminal
