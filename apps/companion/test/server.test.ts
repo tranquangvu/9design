@@ -1309,6 +1309,23 @@ describe("references: images attached to a prompt", () => {
     expect(first).toContain("The user attached 1 image(s)");
     const results = api.requests.at(-1)!.messages.at(-1).content;
     expect(JSON.stringify(results)).toContain(`"media_type":"image/png","data":"${png}"`);
+
+    // /clear: the next prompt starts a new session, and the old one's attachments stay behind.
+    api.script(
+      { blocks: [{ type: "tool_use", name: "view_attachment", input: { index: 1 } }] },
+      { blocks: [{ type: "text", text: "Nothing attached." }] },
+    );
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "A pricing page",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [] },
+    });
+    await p.next("turn_end");
+    const after = api.requests.at(-1)!.messages.at(-1).content[0];
+    expect(after.is_error).toBe(true);
+    expect(after.content).toMatch(/No attachment 1/);
     p.close();
   });
 });

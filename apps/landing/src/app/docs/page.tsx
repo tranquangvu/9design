@@ -83,7 +83,7 @@ const COMMANDS = [
   ["/selftest", "Check every canvas tool in this Figma, on a scratch page removed afterwards"],
   ["/remember <text>", "Save a decision to project memory"],
   ["/compact", "Continue in a fresh, smaller session with the conversation carried over"],
-  ["/clear", "Start a new session"],
+  ["/clear", "Start a new, empty session (the old one stays in History)"],
   ["/help", "List every command"],
   ["/<skill> …", "Use a skill on purpose, e.g. /discovery, /wireframe, /presentation"],
 ] as const;

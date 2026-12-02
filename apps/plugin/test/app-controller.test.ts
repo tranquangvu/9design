@@ -167,7 +167,7 @@ describe("prompts", () => {
   it("handles /clear and /help in the plugin", () => {
     const { app, sent, state } = setup({ items: [{ kind: "user", text: "old" }] });
     app.sendPrompt("/clear");
-    expect(state().items).toEqual([]);
+    expect(state()).toMatchObject({ items: [], session: null, flow: null, plan: null, review: null });
 
     app.sendPrompt("/help");
     expect(state().items).toMatchObject([{ kind: "info" }]);

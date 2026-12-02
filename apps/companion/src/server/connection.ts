@@ -352,6 +352,16 @@ export class Connection {
     this.pendingReview = null;
     this.renderedRoots = [];
     this.promptText = msg.text;
+    // A new session (/clear, New, the first prompt) starts empty: nothing attached to the last one carries over.
+    if (msg.sessionId === null) {
+      this.attachments = [];
+      this.attachmentsFresh = false;
+      this.files = new Map();
+      this.filesFresh = false;
+      this.reviews.reset();
+      // Sites the user linked open only in the conversation that linked them.
+      this.linkedHosts = [];
+    }
     if (msg.files?.length) {
       this.files = acceptFiles(msg.files);
       this.filesFresh = this.files.size > 0;
