@@ -35,6 +35,9 @@
   --success: var(--figma-color-text-success, #14ae5c);
   --warning: var(--figma-color-text-warning, #b86200);
   --border: var(--figma-color-border, #e6e6e6);
+  /* The edge of a color swatch: the theme's text color, faint, so a near-black swatch shows on a dark
+     panel and a near-white one on a light panel. */
+  --swatch-edge: color-mix(in oklab, var(--foreground) 22%, transparent);
   --input: var(--figma-color-border, #e6e6e6);
   --ring: var(--figma-color-border-brand-strong, #0d99ff);
   --radius: 0.5rem;
