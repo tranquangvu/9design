@@ -341,7 +341,8 @@ describe("agent turn", () => {
 
     p.send({ type: "load_session", sessionId: session.session.id });
     const history = await p.next("history");
-    expect(history.items.map((i) => i.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+    // The turn drew a frame: its recap ends the session's log.
+    expect(history.items.map((i) => i.role)).toEqual(["user", "assistant", "tool", "assistant", "summary"]);
     p.close();
   });
 
@@ -2766,11 +2767,13 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
       { role: "user", text: "DRAW a pricing card" },
       { role: "tool", name: "render" },
       { role: "assistant", text: "Done: made a card.", model: "Claude Code" },
+      { role: "summary", summary: expect.objectContaining({ status: "done" }) },
       { role: "user", text: "Make it blue" },
       { role: "assistant", text: "Done: made a card.", model: "Sonnet 5.5" },
       { role: "user", text: "DRAW it for mobile" },
       { role: "tool", name: "render" },
       { role: "assistant", text: "Codex made it.", model: "Codex" },
+      { role: "summary", summary: expect.objectContaining({ status: "done" }) },
     ]);
 
     // Codex resumes its own thread next time.

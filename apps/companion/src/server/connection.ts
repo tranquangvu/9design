@@ -102,6 +102,8 @@ export class Connection {
   private authTimer: ReturnType<typeof setTimeout> | undefined;
   /** The prompt's whole job running now (its turn, flow and review): what the recap at its end reports. */
   private job: { roots: { id: string; name: string }[]; edits: number; reviewId: string | null } | null = null;
+  /** The last job's recap being saved: the next prompt waits for it, so the two never write the session at once. */
+  private ending: Promise<void> = Promise.resolve();
   /** Stops telling this plugin about the renderer download. */
   private stopBrowserNotes?: () => void;
   /** Set while this socket's pairing code is shown and waits for the plugin to send it back. */
@@ -209,6 +211,7 @@ export class Connection {
         if (this.turn || this.flows.isRunning || this.reviews.isRunning)
           return this.send({ type: "error", message: "A turn is already running." });
         if (!this.flows.resume()) return this.send({ type: "error", message: "This session has no flow to continue." });
+        await this.ending;
         this.startJob();
         await this.flows.run(msg.model ?? null);
         return this.endJob("done");
@@ -384,6 +387,7 @@ export class Connection {
   }
 
   private async loadSession(sessionId: string) {
+    await this.ending; // a recap still being saved belongs in what is shown
     const s = await loadSession(this.projectId, sessionId);
     if (!s) return this.send({ type: "error", message: "Session not found" });
 
@@ -438,6 +442,7 @@ export class Connection {
     }
 
     const model = msg.model ?? null;
+    await this.ending;
     this.startJob();
     const approved = await this.plans.promptStarted(msg.sessionId, msg.approvePlan);
     const end = await this.prompt(msg.sessionId, msg.text, msg.context, model, approved);
@@ -880,7 +885,12 @@ export class Connection {
    * The prompt's job is over: send the recap (what was made, the review, what is left) and keep it in the
    * session's log, so it is there when the session is opened again. Nothing for a job that drew nothing.
    */
-  private async endJob(end: JobSummary["status"]) {
+  private endJob(end: JobSummary["status"]): Promise<void> {
+    this.ending = this.recap(end).catch(() => undefined);
+    return this.ending;
+  }
+
+  private async recap(end: JobSummary["status"]) {
     const job = this.job;
     this.job = null;
     if (!job) return;
@@ -904,6 +914,10 @@ export class Connection {
     const sessionId = this.currentSessionId;
     const session = sessionId ? await loadSession(this.projectId, sessionId).catch(() => null) : null;
     if (session) {
+      // The recap is for the user: a thread that had seen everything still has (it would otherwise get the
+      // recap as a missed turn, and lose its prompt cache).
+      for (const thread of Object.values(session.threads))
+        if (thread.logIndex === session.log.length) thread.logIndex++;
       session.log.push({ role: "summary", summary });
       await saveSession(session).catch(() => undefined);
     }
