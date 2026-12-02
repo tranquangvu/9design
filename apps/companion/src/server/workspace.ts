@@ -14,7 +14,7 @@ import {
   storePhotoKey,
   writePrivate,
 } from "../config";
-import { loadDesignSystem } from "../design/system";
+import { loadDesignSystem, loadFileDesignSystem } from "../design/system";
 import { deleteMemory, readMemory } from "../memory";
 import { verifyPhotoKey } from "../photos";
 import { providerLabel } from "../providers";
@@ -51,6 +51,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     links,
     cached,
     library,
+    fileDesignSystem,
   ] = await Promise.all([
     readOptional(join(projectDir(projectId), "PROJECT.md")),
     readOptional(join(HOME, "INSTRUCTIONS.md")),
@@ -65,6 +66,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     loadReferenceLinks(),
     referenceCacheCount(),
     libraryStatus(),
+    loadFileDesignSystem(projectId),
   ]);
 
   return {
@@ -81,6 +83,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     })),
     paths: { home: HOME, project: projectDir(projectId) },
     designSystem,
+    fileDesignSystem,
     autoReview: conn.autoReview(),
     approvePlans: conn.approvePlans(),
     spend: { ...spend, budgetUsd: config.budgetUsd ?? null },
@@ -207,6 +210,9 @@ export async function handleSettingsMessage(conn: Connection, msg: ClientMessage
 
     case "set_design_system":
       await conn.designSystems.set(msg.system, msg.apply === true);
+      return true;
+    case "use_file_design_system":
+      await conn.designSystems.useFileSystem(msg.enabled === true);
       return true;
     case "install_skill":
       await installSkill(conn, msg.source, msg.scope === "project" ? "project" : "user");

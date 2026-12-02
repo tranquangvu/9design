@@ -378,6 +378,20 @@ describe("first run", () => {
     app.skipDesignSystem();
     expect(selectNeedsDesignSystem(state())).toBe(false);
   });
+
+  it("tells the companion to keep the file's own design system, and skips the step once it does", () => {
+    const { app, sent, state } = setup({ projectId: "p", workspace: workspace() });
+    app.skipDesignSystem();
+    expect(sent).toContainEqual({ type: "use_file_design_system", enabled: true });
+
+    // Detected by the companion (another computer, no saved preference): no first-run step either.
+    const other = setup({
+      projectId: "p",
+      workspace: { ...workspace(), fileDesignSystem: { since: "2026-12-02", detected: true } },
+    });
+    expect(selectNeedsDesignSystem(other.state())).toBe(false);
+    expect(state().prefs).toMatchObject({ "ds-skipped:p": true });
+  });
 });
 
 const plan = (approval: DesignPlan["approval"] = "pending") =>

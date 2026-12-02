@@ -31,7 +31,7 @@ import { figjamDiagram, stickyNotes } from "./figjam";
 import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
-import { applyDesignSystem, swapComponents } from "./design";
+import { applyDesignSystem, fileDesignSystem, swapComponents } from "./design";
 import { linkFlow } from "./flow";
 import { animationStyles, motion, prototype, wireStates } from "./motion";
 import { getLastRenderedId, render } from "./render";
@@ -126,6 +126,8 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
         ),
       };
     }
+    case "file_design_system":
+      return fileDesignSystem();
     case "nodes_exist": {
       const found = await Promise.all((input as NodesExistInput).ids.map((id) => figma.getNodeByIdAsync(id)));
       return { existing: found.flatMap((n) => (n && !n.removed ? [n.id] : [])) };

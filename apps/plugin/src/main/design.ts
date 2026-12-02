@@ -1,4 +1,4 @@
-import type { ApplyDesignSystemInput, SwapComponentsInput } from "@9design/shared";
+import type { ApplyDesignSystemInput, FileDesignSummary, SwapComponentsInput } from "@9design/shared";
 import { parseHex } from "./color";
 import { resolveFont } from "./fonts";
 
@@ -7,7 +7,16 @@ import { resolveFont } from "./fonts";
  * value per mode, plus number variables) and local text styles. Existing
  * variables and styles with the same names are updated, so re-applying after a
  * change keeps every binding.
+ *
+ * Only 9design's own: what it writes is marked (plugin data), and a same-named collection or style
+ * the user made is never overwritten. The first apply in a project stops instead (`adopt` false);
+ * later ones adopt unmarked same-named nodes, which an older version wrote before the mark existed.
  */
+
+const OWNER = "owner";
+const OURS = "9design";
+const isOurs = (n: PluginDataMixin) => n.getPluginData(OWNER) === OURS;
+const markOurs = (n: PluginDataMixin) => n.setPluginData(OWNER, OURS);
 
 const TEXT_CASE = { none: "ORIGINAL", upper: "UPPER", lower: "LOWER", title: "TITLE" } as const;
 
@@ -24,9 +33,17 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
   const warnings: string[] = [];
   const fail = (what: string, err: unknown) => warnings.push(`${what}: ${err instanceof Error ? err.message : err}`);
   const collections = await figma.variables.getLocalVariableCollectionsAsync();
-  let collection = collections.find((c) => c.name === input.collection);
+  if (!input.adopt) {
+    const clashes = await foreignClashes(input, collections);
+    if (clashes.length)
+      throw new Error(
+        `This file already has its own ${clashes.slice(0, 4).join(", ")}${clashes.length > 4 ? ` and ${clashes.length - 4} more` : ""} with the names 9design uses, and 9design does not overwrite them. Keep designing with the file's own design system, or rename those first.`,
+      );
+  }
+  let collection = collections.find((c) => c.name === input.collection && (input.adopt || isOurs(c)));
   const created = !collection;
   collection ??= figma.variables.createVariableCollection(input.collection);
+  markOurs(collection);
 
   // Modes: a new collection's default mode becomes the first one; others are added (plans can limit modes).
   const modeIds: (string | undefined)[] = [];
@@ -65,8 +82,12 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
   }
   const variable = (name: string, type: VariableResolvedDataType) => {
     const found = existing.get(name);
-    if (found && found.resolvedType === type) return found;
+    if (found && found.resolvedType === type) {
+      markOurs(found);
+      return found;
+    }
     const v = figma.variables.createVariable(name, collection!, type);
+    markOurs(v);
     existing.set(name, v);
     return v;
   };
@@ -136,6 +157,7 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
   for (const t of input.textStyles) {
     try {
       const style = styles.get(t.name) ?? figma.createTextStyle();
+      markOurs(style);
       style.name = t.name;
       style.fontName = await resolveFont(t.fontFamily, t.fontWeight, warnings);
       style.fontSize = t.fontSize;
@@ -165,6 +187,7 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
   for (const t of input.effectStyles) {
     try {
       const style = effects.get(t.name) ?? figma.createEffectStyle();
+      markOurs(style);
       style.name = t.name;
       if (t.description !== undefined) style.description = t.description;
       style.effects = shadowEffects(t.shadows);
@@ -181,6 +204,53 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
     textStyles,
     effectStyles,
     warnings,
+  };
+}
+
+/**
+ * What the user made that a first apply would overwrite: a collection with the system's name, and text
+ * or effect styles with its names (or the older names it renames). Checked before anything is written.
+ */
+async function foreignClashes(input: ApplyDesignSystemInput, collections: VariableCollection[]): Promise<string[]> {
+  const clashes: string[] = [];
+  if (collections.some((c) => c.name === input.collection && !isOurs(c)))
+    clashes.push(`"${input.collection}" variable collection`);
+
+  const textNames = new Set(input.textStyles.map((t) => t.name).concat(input.renames.textStyles.map((r) => r.from)));
+  for (const s of await figma.getLocalTextStylesAsync())
+    if (textNames.has(s.name) && !isOurs(s)) clashes.push(`text style "${s.name}"`);
+  const effectNames = new Set(input.effectStyles.map((t) => t.name));
+  for (const s of await figma.getLocalEffectStylesAsync())
+    if (effectNames.has(s.name) && !isOurs(s)) clashes.push(`effect style "${s.name}"`);
+  return clashes;
+}
+
+/** How much of a design system the file holds already, for a project that has none from 9design. */
+export async function fileDesignSystem(): Promise<FileDesignSummary> {
+  const [variables, paints, texts] = await Promise.all([
+    figma.variables.getLocalVariablesAsync("COLOR"),
+    figma.getLocalPaintStylesAsync(),
+    figma.getLocalTextStylesAsync(),
+  ]);
+
+  await figma.loadAllPagesAsync(); // dynamic-page access: other pages are not loaded by default
+  const components = figma.root
+    .findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] })
+    .filter((c) => !(c.type === "COMPONENT" && c.parent?.type === "COMPONENT_SET")).length;
+
+  // Library components are not listed anywhere; instances on the current page show which are in use.
+  const library = new Set<string>();
+  const instances = figma.currentPage.findAllWithCriteria({ types: ["INSTANCE"] }).slice(0, 300);
+  for (const instance of instances) {
+    const main = await instance.getMainComponentAsync().catch(() => null);
+    if (main?.remote) library.add(main.parent?.type === "COMPONENT_SET" ? main.parent.key : main.key);
+  }
+
+  return {
+    colors: variables.length + paints.length,
+    textStyles: texts.length,
+    components,
+    libraryComponents: library.size,
   };
 }
 

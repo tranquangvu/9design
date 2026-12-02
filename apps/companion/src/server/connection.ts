@@ -468,6 +468,8 @@ export class Connection {
   ): Promise<TurnEnd> {
     const ready = await this.readyModel(requested);
     if ("type" in ready) return ready;
+    // Before the prompt is built: a file with its own design system gets the section that says to use it.
+    await this.designSystems.detect();
     const ref = ready;
 
     const session =

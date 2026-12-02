@@ -66,6 +66,7 @@ const READ_ONLY = new Set([
   "get_texts",
   "node_info",
   "nodes_exist",
+  "file_design_system",
   "inspect_node",
   "kit_read",
   "kit_write",

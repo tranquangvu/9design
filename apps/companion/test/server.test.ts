@@ -84,12 +84,13 @@ class FakePlugin {
       const msg = JSON.parse(d.toString()) as ServerMessage;
       this.received.push(msg);
       if (msg.type === "tool_call") {
-        this.send({
-          type: "tool_result",
-          callId: msg.callId,
-          ok: true,
-          result: this.onTool(msg.name, msg.input, msg.source),
-        });
+        // A throwing onTool is the plugin failing the call (Figma refused it).
+        try {
+          const result = this.onTool(msg.name, msg.input, msg.source);
+          this.send({ type: "tool_result", callId: msg.callId, ok: true, result });
+        } catch (err) {
+          this.send({ type: "tool_result", callId: msg.callId, ok: false, error: (err as Error).message });
+        }
       }
       for (const w of [...this.waiters]) {
         if (w.pred(msg)) {
@@ -770,10 +771,15 @@ describe("design system setup", () => {
     p.close();
   });
 
-  const dsPlugin = (calls: { name: string; input: any }[]) =>
+  const NO_FILE_SYSTEM = { colors: 0, textStyles: 0, components: 0, libraryComponents: 0 };
+  const dsPlugin = (calls: { name: string; input: any }[], fileSystem = NO_FILE_SYSTEM, applyError?: string) =>
     new FakePlugin("null", (name, input) => {
       calls.push({ name, input });
-      if (name === "apply_design_system") return { variables: 93, textStyles: 52, warnings: [] };
+      if (name === "file_design_system") return fileSystem;
+      if (name === "apply_design_system") {
+        if (applyError) throw new Error(applyError);
+        return { variables: 93, textStyles: 52, warnings: [] };
+      }
       if (name === "nodes_exist") return { existing: input.ids };
       if (name === "wire_states") return { wired: 0 };
       if (name === "use_page") return { previous: "Page 1" };
@@ -886,6 +892,91 @@ describe("design system setup", () => {
       p.close();
     },
   );
+
+  it("keeps a file's own design system: no default, a prompt that says so, set_design_system refused", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls, { colors: 24, textStyles: 9, components: 14, libraryComponents: 3 });
+      await p.pair("proj-ds-own");
+      const start = api.requests.length;
+      api.script(
+        { blocks: [{ type: "tool_use", name: "set_design_system", input: { font: "Inter" } }] },
+        { blocks: [{ type: "text", text: "ok" }] },
+      );
+      p.prompt("a settings page");
+      expect((await p.next("notice")).text).toMatch(/already has its own design system \(24 colors, 9 text styles/);
+      await p.next("turn_end");
+
+      expect(calls.filter((c) => c.name === "file_design_system")).toHaveLength(1);
+      expect(calls.some((c) => c.name === "apply_design_system")).toBe(false);
+      expect(api.requests[start]!.system[1].text).toContain("# Design system (the file's own)");
+      const refused = api.requests[start + 1]!.messages.at(-1).content[0];
+      expect(refused.is_error).toBe(true);
+      expect(refused.content).toMatch(/own design system/);
+
+      p.send({ type: "get_workspace" });
+      expect((await p.next("workspace")).workspace.fileDesignSystem).toMatchObject({
+        detected: true,
+        summary: { libraryComponents: 3 },
+      });
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
+
+  it("leaves a file without a design system of its own to the default", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls, { colors: 2, textStyles: 1, components: 0, libraryComponents: 0 });
+      await p.pair("proj-ds-bare");
+      const start = api.requests.length;
+      api.script({ blocks: [{ type: "text", text: "ok" }] });
+      p.prompt("hello");
+      await p.next("turn_end");
+      expect(api.requests[start]!.system[1].text).toContain("# Design system (none yet)");
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
+
+  it("keeps the file's system when the user says so, and applying one from the panel ends that", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = dsPlugin(calls);
+    await p.pair("proj-ds-skip");
+    p.send({ type: "use_file_design_system", enabled: true });
+    expect((await p.next("workspace")).workspace.fileDesignSystem).toMatchObject({ detected: false });
+
+    const start = api.requests.length;
+    api.script({ blocks: [{ type: "text", text: "ok" }] });
+    p.prompt("hello");
+    await p.next("turn_end");
+    expect(api.requests[start]!.system[1].text).toContain("# Design system (the file's own)");
+
+    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+    const ws = await p.next("workspace");
+    expect(ws.workspace.fileDesignSystem).toBeNull();
+    expect(ws.workspace.designSystem?.appliedAt).toBeTruthy();
+    // The first apply in a project does not adopt same-named styles; the next one does.
+    expect(calls.find((c) => c.name === "apply_design_system")!.input.adopt).toBe(false);
+    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+    await p.next("workspace");
+    expect(calls.filter((c) => c.name === "apply_design_system")[1]!.input.adopt).toBe(true);
+    p.close();
+  });
+
+  it("forgets a design system the plugin refused to write over the file's own styles", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = dsPlugin(calls, NO_FILE_SYSTEM, 'This file already has its own text style "Heading/H1"');
+    await p.pair("proj-ds-clash");
+    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+    expect((await p.next("error")).message).toMatch(/its own text style "Heading\/H1"/);
+    expect((await p.next("workspace")).workspace.designSystem).toBeNull();
+    p.close();
+  });
 
   it.skipIf(!chrome)(
     "applies the default design system before the first new design when the model did not pick one",

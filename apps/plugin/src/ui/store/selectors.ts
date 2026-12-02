@@ -41,6 +41,7 @@ export const designSystemSkipKey = (projectId: string) => `ds-skipped:${projectI
 export const selectNeedsDesignSystem = (s: AppState): boolean =>
   !!s.workspace &&
   !s.workspace.designSystem &&
+  !s.workspace.fileDesignSystem &&
   (s.context.editor ?? "figma") === "figma" &&
   !s.hasDesigns &&
   !s.prefs[designSystemSkipKey(s.projectId)] &&

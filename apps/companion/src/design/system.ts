@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   FONTS,
@@ -18,6 +18,7 @@ import {
   type ApplyDesignSystemInput,
   type DesignSystem,
   type DesignSystemState,
+  type FileDesignSystem,
   type ThemeColors,
 } from "@9design/shared";
 import { writePrivate } from "../config";
@@ -82,6 +83,29 @@ function idMap(raw: unknown): Record<string, string> | null {
 
 export async function saveDesignSystem(projectId: string, state: DesignSystemState) {
   await writePrivate(file(projectId), JSON.stringify(state, null, 2) + "\n");
+}
+
+/** A design system that was saved but never written into the file (the apply was refused) is forgotten. */
+export async function deleteDesignSystem(projectId: string) {
+  await rm(file(projectId), { force: true });
+}
+
+const fileChoice = (projectId: string) => join(projectDir(projectId), "file-design-system.json");
+
+/** Whether the project designs with the file's own design system (null: not chosen, not detected). */
+export async function loadFileDesignSystem(projectId: string): Promise<FileDesignSystem | null> {
+  try {
+    const raw = JSON.parse(await readFile(fileChoice(projectId), "utf8")) as Partial<FileDesignSystem>;
+    if (typeof raw.since !== "string") return null;
+    return { since: raw.since, detected: raw.detected === true, ...(raw.summary ? { summary: raw.summary } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveFileDesignSystem(projectId: string, choice: FileDesignSystem | null) {
+  if (!choice) await rm(fileChoice(projectId), { force: true });
+  else await writePrivate(fileChoice(projectId), JSON.stringify(choice, null, 2) + "\n");
 }
 
 const fontKind = (family: string) => FONTS.find((f) => f.family === family)?.kind ?? "sans";
@@ -218,7 +242,8 @@ const LEGACY_TEXT_STYLES: Record<string, string> = {
  * the Tailwind class it stands for, and carries its CSS variable as Dev Mode
  * code syntax and the classes in its description.
  */
-export function applyPayload(ds: DesignSystem): ApplyDesignSystemInput {
+/** The apply payload without `adopt`, which depends on the project (see writeDesignSystem). */
+export function applyPayload(ds: DesignSystem): Omit<ApplyDesignSystemInput, "adopt"> {
   const { light, dark } = resolveColors(ds);
   // The chosen appearance is the collection's default (first) mode.
   const order = ds.mode === "dark" ? (["Dark", "Light"] as const) : (["Light", "Dark"] as const);
@@ -381,6 +406,13 @@ Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
  */
 export const NO_DESIGN_SYSTEM_PROMPT = `# Design system (none yet)
 This project has no design system yet. Before the first new design in it, call set_design_system with choices that fit the product and the request: style, brandColor (the brand's main color, or a base color and accent for a neutral product), font and headingFont, radius, mode, and platforms for app screens. It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
+
+/**
+ * The design-system section for a project that keeps the file's own system: the model designs with
+ * its tokens, styles and components (get_design_context) and never adds a 9design system.
+ */
+export const FILE_DESIGN_SYSTEM_PROMPT = `# Design system (the file's own)
+This Figma file has its own design system, and the user keeps it: never call set_design_system and never add a second system or a style guide. Before designing, call get_design_context and build with what it lists: color variables and styles as "$token" (data-fill, data-color and data-stroke in render_html; fill and color in DSL), text styles by name (data-text-style; textStyle), and the file's components as instances (<figma-instance>; instance nodes) instead of drawing look-alikes. The ds-* kit classes do not exist here. Use raw values only where the file has no token for them.`;
 
 const title = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 const accentLabel = (ds: DesignSystem) =>

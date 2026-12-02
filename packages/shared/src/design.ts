@@ -212,6 +212,32 @@ export interface DesignSystemState {
   shared?: Record<string, string>;
 }
 
+/** What the file already holds of a design system of its own (local styles and components, library components in use). */
+export interface FileDesignSummary {
+  /** Local color variables and paint styles. */
+  colors: number;
+  textStyles: number;
+  /** Local components and component sets. */
+  components: number;
+  /** Distinct library (remote) components with instances on the current page. */
+  libraryComponents: number;
+}
+
+/**
+ * The project designs with the file's own design system instead of one from 9design: chosen by the
+ * user ("This file already has its own styles") or detected before the first design.
+ */
+export interface FileDesignSystem {
+  since: string;
+  detected: boolean;
+  summary?: FileDesignSummary;
+}
+
+/** Enough of a design system to design with: then 9design uses it and never adds its own. */
+export function hasOwnDesignSystem(s: FileDesignSummary): boolean {
+  return s.libraryComponents > 0 || s.components >= 3 || s.textStyles >= 3 || s.colors >= 5;
+}
+
 export const DEFAULT_DESIGN_SYSTEM: DesignSystem = {
   version: 1,
   style: "vega",

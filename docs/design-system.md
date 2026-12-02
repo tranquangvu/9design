@@ -119,6 +119,16 @@ How they are made: `components.ts` writes the sheet as HTML with `data-component
   - the companion snaps `gap`/`padding` in DSL `render`/`update` calls from any model;
   - the plugin binds values that match a `spacing/*` or `radius/*` variable to it, so they are tokens in Figma.
 
+## A file with its own design system
+
+Many files already have one: local variables, styles and components, or a team library. 9design then designs with it and never adds its own on top.
+
+- **Detected:** before the first turn in a project with no 9design system, the companion asks the plugin what the file holds (internal `file_design_system`: local colors, text styles, components, and library components with instances on the current page). With a library component in use, 3 or more components or text styles, or 5 or more colors, the project keeps the file's system (`file-design-system.json`) and the user gets a notice.
+- **Chosen:** "This file already has its own styles" on the first-run step does the same (`use_file_design_system`).
+- **Then:** the prompt's design-system section says to design with the file's tokens, text styles and components from `get_design_context`. The default is not applied before the first `render_html`, and `set_design_system` from a model is refused. Applying a system from the Design System panel is the user's choice: it ends the file mode.
+- **Never over the user's styles:** what 9design writes (the `Theme` collection, its variables, text and effect styles) is marked with plugin data. The first apply in a project stops, before writing anything, if the file has a `Theme` collection or text or effect styles with 9design's names that 9design did not make; the error names them, and the system is not kept. Later applies adopt unmarked same-named ones (`adopt`), since an older version wrote those before the mark existed.
+- **Not yet:** number variables (spacing, radius) of the file are not listed by `get_design_context`, and library variables, styles and components cannot be placed (only local ones).
+
 ## How the agent follows it
 
 - **No design system yet:** every new design should bind to tokens, so a project gets one before its first design.

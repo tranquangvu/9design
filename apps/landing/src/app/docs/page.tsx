@@ -213,6 +213,11 @@ export default function DocsPage() {
                 System page. Applying again updates in place and keeps every binding. The panel warns when a color pair
                 fails WCAG AA.
               </p>
+              <p className="mt-4">
+                <b className="text-ink">Already have one?</b> When the file has its own variables, styles and
+                components, 9design designs with those and adds nothing of its own (a team library in use also counts,
+                though its components cannot be placed yet). It never overwrites a style or collection it did not make.
+              </p>
               <Table rows={TOKENS} mono={false} head={["In the file", "Names"]} />
               <p className="mt-4">
                 <Code>/brand https://your-site.com</Code> builds the system from your website&apos;s brand.{" "}

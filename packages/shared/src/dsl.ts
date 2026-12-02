@@ -755,6 +755,12 @@ const Rename = z.object({ from: z.string().min(1).max(80), to: z.string().min(1)
 /** Writes the project's design system into the file: color variables (one value per mode), radius variables and text styles. */
 export const ApplyDesignSystemInput = z.object({
   collection: z.string().min(1).max(60),
+  /**
+   * The project wrote its system into this file before: same-named variables and styles are its own,
+   * from an older version. Without it, a same-named collection or style the user made stops the apply
+   * (it would be overwritten).
+   */
+  adopt: z.boolean().default(false),
   modes: z.array(z.string().min(1).max(30)).min(1).max(4),
   colors: z
     .array(z.object({ name: z.string().min(1).max(80), values: z.array(HexColor).min(1), ...TokenMeta }))
@@ -849,6 +855,8 @@ export const INTERNAL_TOOL_INPUTS = {
   apply_design_system: ApplyDesignSystemInput,
   swap_components: SwapComponentsInput,
   nodes_exist: NodesExistInput,
+  /** How much of a design system the file holds already (`FileDesignSummary`). */
+  file_design_system: z.object({}),
   /** Size and type of nodes (render_html uses a replaced node's width by default). */
   node_info: NodesExistInput,
   link_flow: LinkFlowInput,

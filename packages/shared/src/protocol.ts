@@ -1,5 +1,5 @@
 import type { AssetMap } from "./constants";
-import type { DesignSystem, DesignSystemState } from "./design";
+import type { DesignSystem, DesignSystemState, FileDesignSystem } from "./design";
 
 /**
  * WebSocket protocol between the Figma plugin UI and the local companion.
@@ -151,6 +151,8 @@ export interface Workspace {
   paths: { home: string; project: string };
   /** The project's design system, or null before it is set up. */
   designSystem: DesignSystemState | null;
+  /** The project uses the file's own design system (no 9design system is added). */
+  fileDesignSystem?: FileDesignSystem | null;
   /** Review every new design automatically (then fix what the reviewer finds). */
   autoReview: boolean;
   /** Plans for new screens and flows wait for the user's approval before anything is drawn. */
@@ -408,7 +410,9 @@ export type ClientMessage =
   | { type: "set_photo_key"; provider: PhotoProvider; key: string }
   | { type: "remove_photo_key"; provider: PhotoProvider }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */
-  | { type: "set_design_system"; system: DesignSystem; apply: boolean };
+  | { type: "set_design_system"; system: DesignSystem; apply: boolean }
+  /** Use the file's own design system (no 9design system is added), or stop using it. */
+  | { type: "use_file_design_system"; enabled: boolean };
 
 // ---------- companion -> plugin ----------
 

@@ -21,6 +21,7 @@
         ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
         ├── MEMORY.md               decisions for this project
         ├── design-system.json      the chosen design system (+ when it was applied, style guide frame id)
+        ├── file-design-system.json the project keeps the file's own design system (chosen or detected)
         ├── skills.json             skills switched off for this project
         ├── skills/<name>/SKILL.md  project-only skills
         └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model: transcript, context size, the summary a compacted thread starts from)
