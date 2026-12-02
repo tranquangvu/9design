@@ -159,7 +159,8 @@ export function FlowCard({
       )}
       {flow.status === "done" && (flow.kind ?? "flow") === "flow" && (
         <p className="text-xs text-muted-foreground">
-          Pages are in the “{flow.section}” section. Press Present in Figma to click through the prototype.
+          Pages are in the “{flow.section}” section{flow.figmaPage ? ` on the “${flow.figmaPage}” page` : ""}. Press
+          Present in Figma to click through the prototype.
         </p>
       )}
       {flow.status === "done" && flow.kind === "directions" && (

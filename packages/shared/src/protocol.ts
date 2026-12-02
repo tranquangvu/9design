@@ -259,6 +259,8 @@ export interface Flow {
   breakpoints?: number[];
   /** Figma section the pages are placed in. */
   section: string;
+  /** Figma page a multi-screen flow is drawn on, its own (named after the flow); none: the page the user is on. */
+  figmaPage?: string;
   summary: string;
   pages: FlowPage[];
   /**

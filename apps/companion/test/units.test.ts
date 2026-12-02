@@ -413,6 +413,12 @@ describe("flows: plans", () => {
     expect(prompt).toContain("Build page 1/2");
     expect(prompt).toContain('Leads to: Cart (data-link="cart")');
     expect(prompt).toContain("This is the first page");
+    expect(prompt).toContain('on the "Shop" page');
+  });
+
+  it("gives a flow of several screens a Figma page of its own, not a single screen", () => {
+    expect(createFlow(plan).figmaPage).toBe("Shop");
+    expect(createFlow({ ...plan, pages: [{ ...plan.pages[0]!, links: [] }] }).figmaPage).toBeUndefined();
   });
 
   it("rejects duplicate pages and links to unknown pages", () => {
