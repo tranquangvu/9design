@@ -1,9 +1,11 @@
 import {
   DEFAULT_DESIGN_SYSTEM,
+  hasOwnDesignSystem,
   parseDesignSystem,
   STYLE_PRESETS,
   type DesignSystem,
   type DesignSystemState,
+  type FileDesignSummary,
   type RenderResult,
 } from "@9design/shared";
 
@@ -11,11 +13,14 @@ import { componentsHtml, INTERACTIVE_SETS } from "../design/components";
 import { defaultIcons, ensureIcons, resolveIconRefs, SLOT_ICONS } from "../design/icons";
 import {
   applyPayload,
+  deleteDesignSystem,
   designSystemPrompt,
   htmlDesign,
   iconName,
   loadDesignSystem,
+  loadFileDesignSystem,
   saveDesignSystem,
+  saveFileDesignSystem,
   STYLE_GUIDE_PAGE,
   styleGuideHtml,
 } from "../design/system";
@@ -42,6 +47,8 @@ export class DesignSystems {
   private ensuring?: Promise<string | null>;
   /** The default design system could not be written into this file: do not try on every render. */
   private ensureFailed = false;
+  /** The file was checked for a design system of its own (once per connection). */
+  private detected?: Promise<void>;
 
   constructor(private conn: Connection) {}
 
@@ -52,11 +59,15 @@ export class DesignSystems {
       throw new Error("Design systems are written into Figma design files, not FigJam or Slides.");
     if (this.applying)
       throw new Error("The design system is being written into the file right now; try again in a moment.");
+    if (await loadFileDesignSystem(this.conn.projectId))
+      throw new Error(
+        "This file has its own design system and the user keeps it, so no 9design system is added. Design with the file's tokens, text styles and components from get_design_context. (The user can switch in the Design System panel.)",
+      );
 
     // Called by the model inside its own turn: apply now, not after the turn.
-    await this.set(raw, true, true);
+    const failed = await this.set(raw, true, true);
     const state = await loadDesignSystem(this.conn.projectId);
-    if (!state?.appliedAt) throw new Error("Saved, but it could not be written into the file.");
+    if (!state?.appliedAt) throw new Error(failed ?? "Saved, but it could not be written into the file.");
 
     // The prompt of this turn was built before the system existed: hand the model its tokens now.
     return `Design system saved and written into the file (${state.components?.length ?? 0} components). From now on:\n\n${designSystemPrompt(state.system, state.components)}`;
@@ -76,6 +87,9 @@ export class DesignSystems {
       return null;
     if (await loadDesignSystem(this.conn.projectId)) return null;
     if (this.applying || this.ensureFailed) return null;
+    // A file with a design system of its own keeps it: designs use its tokens, not a second system.
+    await this.detect();
+    if (await loadFileDesignSystem(this.conn.projectId)) return null;
 
     this.conn.send({
       type: "notice",
@@ -93,18 +107,70 @@ export class DesignSystems {
   }
 
   /**
+   * Before a turn in a project with no design system yet: does the file have one of its own? Then the
+   * project keeps it (saved, so the prompt says so) and 9design never adds its default. Once per connection.
+   */
+  detect(): Promise<void> {
+    this.detected ??= this.detectOnce().catch(() => undefined);
+    return this.detected;
+  }
+
+  private async detectOnce() {
+    const { projectId } = this.conn;
+    if (process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM === "off" || (this.conn.context.editor ?? "figma") !== "figma")
+      return;
+    if ((await loadDesignSystem(projectId)) || (await loadFileDesignSystem(projectId))) return;
+
+    const raw = (await this.conn.callTool("file_design_system", {}, "agent")) as Partial<FileDesignSummary> | null;
+    const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+    const summary: FileDesignSummary = {
+      colors: count(raw?.colors),
+      textStyles: count(raw?.textStyles),
+      components: count(raw?.components),
+      libraryComponents: count(raw?.libraryComponents),
+    };
+    if (!hasOwnDesignSystem(summary)) return;
+    await saveFileDesignSystem(projectId, { since: new Date().toISOString(), detected: true, summary });
+
+    const parts = [
+      summary.colors && `${summary.colors} colors`,
+      summary.textStyles && `${summary.textStyles} text styles`,
+      summary.components && `${summary.components} components`,
+      summary.libraryComponents && `${summary.libraryComponents} library components`,
+    ].filter(Boolean);
+    this.conn.notify(
+      `This file already has its own design system (${parts.join(", ")}), so 9design designs with it and adds none of its own. To use a 9design system instead, apply one in the Design System panel.`,
+    );
+    await this.conn.sendWorkspace();
+  }
+
+  /** The user keeps the file's own design system ("This file already has its own styles"), or stops keeping it. */
+  async useFileSystem(enabled: boolean) {
+    await saveFileDesignSystem(
+      this.conn.projectId,
+      enabled ? { since: new Date().toISOString(), detected: false } : null,
+    );
+    await this.conn.sendWorkspace();
+  }
+
+  /**
    * Save the project's design system and, with apply, write it into the file: Theme variables
    * (Light/Dark), text styles, components and a style guide page. `inTurn`: the model asked for it
    * inside its own turn (the panel has to wait for a turn to end).
    */
-  async set(raw: unknown, apply: boolean, inTurn = false) {
+  /** Returns why the system could not be written into the file, if it was not. */
+  async set(raw: unknown, apply: boolean, inTurn = false): Promise<string | undefined> {
     const system = parseDesignSystem(raw);
-    if (!system) return this.conn.send({ type: "error", message: "Invalid design system settings." });
+    if (!system) {
+      this.conn.send({ type: "error", message: "Invalid design system settings." });
+      return "Invalid design system settings.";
+    }
 
     const prev = await loadDesignSystem(this.conn.projectId);
     const state: DesignSystemState = { ...(prev ?? {}), system };
     await saveDesignSystem(this.conn.projectId, state);
 
+    let failed: string | undefined;
     if (apply) {
       if ((this.conn.turnRunning && !inTurn) || this.applying) {
         this.conn.send({
@@ -114,17 +180,22 @@ export class DesignSystems {
       } else {
         this.applying = true;
         try {
-          await this.apply(state, inTurn);
+          failed = await this.apply(state, inTurn, !!prev?.appliedAt);
         } finally {
           this.applying = false;
         }
+        // Refused (the file's own styles would be overwritten): a system that is not in the file is not the project's.
+        if (failed && !prev) await deleteDesignSystem(this.conn.projectId);
+        // Applied: the project now designs with this system, not the file's own.
+        else if (!failed) await saveFileDesignSystem(this.conn.projectId, null);
       }
     }
 
     await this.conn.sendWorkspace();
+    return failed;
   }
 
-  private async apply(state: DesignSystemState, stayOnPage: boolean) {
+  private async apply(state: DesignSystemState, stayOnPage: boolean, adopt: boolean) {
     const call: CanvasCall = (name, input) => this.conn.callTool(name, input, "agent");
 
     // Inside a turn the style guide is drawn in the background: the user (and the next design) stay on their page.
@@ -134,21 +205,32 @@ export class DesignSystems {
           .catch(() => undefined)
       : undefined;
     try {
-      await writeDesignSystem(this.conn, call, state);
+      return await writeDesignSystem(this.conn, call, state, adopt);
     } finally {
       if (back && back !== STYLE_GUIDE_PAGE) await call("use_page", { name: back }).catch(() => undefined);
     }
   }
 }
 
-/** Write the system into the file: variables and text styles, then components, then the style guide. */
-async function writeDesignSystem(conn: Connection, call: CanvasCall, state: DesignSystemState) {
+/**
+ * Write the system into the file: variables and text styles, then components, then the style guide.
+ * `adopt`: the project wrote it here before, so same-named variables and styles are its own. Returns
+ * why nothing was written, if so.
+ */
+async function writeDesignSystem(
+  conn: Connection,
+  call: CanvasCall,
+  state: DesignSystemState,
+  adopt: boolean,
+): Promise<string | undefined> {
   const { system } = state;
   let applied: Applied;
   try {
-    applied = (await call("apply_design_system", applyPayload(system))) as Applied;
+    applied = (await call("apply_design_system", { ...applyPayload(system), adopt })) as Applied;
   } catch (err) {
-    return conn.send({ type: "error", message: `Could not write the design system into the file: ${errorText(err)}` });
+    const message = `Could not write the design system into the file: ${errorText(err)}`;
+    conn.send({ type: "error", message });
+    return message;
   }
   state.appliedAt = new Date().toISOString();
   await saveDesignSystem(conn.projectId, state);
@@ -179,6 +261,7 @@ async function writeDesignSystem(conn: Connection, call: CanvasCall, state: Desi
   });
   warnings.push(...(applied.warnings ?? []));
   if (warnings.length) conn.send({ type: "error", message: warnings.slice(0, 3).join(" ") });
+  return undefined;
 }
 
 /**

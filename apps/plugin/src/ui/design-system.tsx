@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { AlertTriangleIcon, RotateCcwIcon } from "lucide-react";
+import { AlertTriangleIcon, InfoIcon, RotateCcwIcon } from "lucide-react";
 import {
   ACCENT_COLORS,
   ACCENT_IDS,
@@ -75,8 +75,11 @@ export function DesignSystemPanel({
   onClose,
   firstRun,
   onSkip,
+  fileSystem,
 }: {
   state: DesignSystemState | null;
+  /** The project designs with the file's own design system. */
+  fileSystem?: boolean;
   send: (msg: ClientMessage) => void;
   error: string;
   onClose?: () => void;
@@ -156,6 +159,15 @@ export function DesignSystemPanel({
               )}
             </p>
           </div>
+        )}
+        {fileSystem && !state?.appliedAt && (
+          <Alert>
+            <InfoIcon />
+            <AlertDescription>
+              The agent designs with this file&apos;s own design system: its variables, styles and components. Applying
+              one here adds 9design&apos;s next to it instead (never over styles of the same name).
+            </AlertDescription>
+          </Alert>
         )}
         <Preview ds={ds} colors={colors[ds.mode]} />
         {issues.length > 0 && (

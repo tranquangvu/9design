@@ -199,10 +199,12 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       send({ type: "set_default_model", model });
     },
 
+    /** "This file already has its own styles": the agent designs with them and adds no 9design system. */
     skipDesignSystem() {
       const key = designSystemSkipKey(store.getState().projectId);
       toMain({ type: "set_pref", key, value: true });
       store.setState((s) => ({ prefs: { ...s.prefs, [key]: true } }));
+      send({ type: "use_file_design_system", enabled: true });
     },
 
     continueFlow() {

@@ -60,8 +60,17 @@ export function ModelsScreen() {
 
 export function DesignScreen() {
   const state = useAppStore((s) => s.workspace?.designSystem ?? null);
+  const fileSystem = useAppStore((s) => !!s.workspace?.fileDesignSystem);
   const notice = useAppStore((s) => s.notice);
-  return <DesignSystemPanel state={state} send={app.send} error={notice} onClose={() => app.closePanel(true)} />;
+  return (
+    <DesignSystemPanel
+      state={state}
+      fileSystem={fileSystem}
+      send={app.send}
+      error={notice}
+      onClose={() => app.closePanel(true)}
+    />
+  );
 }
 
 export function SkillsScreen() {
