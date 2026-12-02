@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PairingGate, type PairingAnnouncer, type PairingTicket } from "../src/server/pairing";
-import { box, codeCard, visibleLength } from "../src/terminal";
+import { box, codeCard, logoLines, visibleLength } from "../src/terminal";
 
 /** Records every code shown, and whether its display was taken down. */
 function recorder() {
@@ -82,6 +82,14 @@ describe("terminal cards", () => {
   it("draws boxes whose borders line up", () => {
     const lines = box(["short", "a much longer line"], { title: "Title" }).split("\n");
     expect(new Set(lines.map(visibleLength)).size).toBe(1);
+  });
+
+  it("draws the logo's mark from its geometry: a ring and a stem, ten rows of twenty", () => {
+    const lines = logoLines(); // no TTY in tests: the white mark alone
+    expect(lines).toHaveLength(10);
+    expect(lines.every((l) => visibleLength(l) === 20)).toBe(true);
+    // The stem is the rightmost column of the mark on the rows of the ring.
+    expect(lines.filter((l) => /█/.test(l)).length).toBeGreaterThanOrEqual(5);
   });
 
   it("spaces the pairing code for reading", () => {
