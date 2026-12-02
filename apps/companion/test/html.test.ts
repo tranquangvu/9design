@@ -517,6 +517,15 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     expect(byName(nodes, "Title")).toMatchObject({ width: "fill", maxLines: 1 });
   });
 
+  it("keeps cut text inside its box, even when an opacity wrapper holds it", async () => {
+    // A user-flow diagram node: a fixed box, a long detail line cut with an ellipsis, at 70% opacity.
+    const html = `<div class="relative" style="width:400px;height:120px"><div class="absolute flex flex-col gap-0.5 border px-4" style="left:20px;top:20px;width:200px;height:72px"><span class="truncate text-sm">Welcome</span><span class="truncate text-xs opacity-70">Brand and promise in one screen with a long description that overflows</span></div></div>`;
+    const { nodes } = await htmlToDsl({ html, width: 400 });
+    const detail = nodes.find((n: any) => n.type === "text" && n.text.startsWith("Brand"));
+    expect(detail).toMatchObject({ maxLines: 1 });
+    expect(detail.width === "fill" || detail.width <= 168).toBe(true);
+  });
+
   it("keeps the status bar transparent over a gradient or photo header", async () => {
     const rows = Array.from({ length: 14 }, (_, i) => `<div class="h-16 px-4">Row ${i + 1}</div>`).join("");
     const html = `<div class="flex flex-col bg-white"><header class="h-64 bg-linear-to-b from-emerald-700 to-emerald-500 pt-(--safe-top)"></header>${rows}</div>`;

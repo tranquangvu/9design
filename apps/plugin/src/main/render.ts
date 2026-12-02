@@ -18,7 +18,7 @@ import {
 } from "./props";
 import { applyMode, usePage } from "./design";
 import { nodeImage, placeBeside } from "./canvas";
-import { LINK_KEY, placeInSection } from "./flow";
+import { fitSection, LINK_KEY, placeInSection } from "./flow";
 import { setPaints } from "./tokens";
 
 /** Marks an image layer drawn as a gray placeholder because its image could not be downloaded. */
@@ -73,6 +73,10 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
   const components = await makeComponents(input.nodes, created, ctx);
   root = created.get(input.nodes.find((n) => !n.parent)!.id)!;
 
+  // A section was fitted when the frame went in, before its auto layout settled on a size: fit it again,
+  // so frames that hug their content do not stick out of it (or leave it far too tall).
+  if (root.parent?.type === "SECTION") fitSection(root.parent);
+
   root!.setPluginData("9design:generated", "1");
   figma.currentPage.selection = [root!];
   figma.viewport.scrollAndZoomIntoView([root!]);
@@ -110,15 +114,18 @@ async function makeComponents(
   }
 
   const textProps = nodes.filter((n): n is Extract<DslNode, { type: "text" }> => n.type === "text" && !!n.property);
+  const madeHere = new Set([...created.values()].map((n) => n.id));
   const out: CreatedComponent[] = [];
   for (const [name, comps] of groups) {
     let owner: ComponentNode | ComponentSetNode = comps[0]!;
     try {
       if (comps.length > 1 || comps[0]!.name.includes("=")) {
         const parent = comps[0]!.parent as BaseNode & ChildrenMixin;
+        // The rows the variants sat in (a row per variant in a component sheet) are left empty by the set.
+        const oldParents = [...new Set(comps.map((c) => c.parent).filter((p): p is BaseNode & ChildrenMixin => !!p))];
         const set = figma.combineAsVariants(comps, parent, parent.children.indexOf(comps[0]!));
         set.name = name;
-        layoutSet(set, ctx);
+        layoutSet(set, oldParents, madeHere, ctx);
         owner = set;
       } else owner.name = name;
 
@@ -177,20 +184,79 @@ async function makeComponents(
   return out;
 }
 
-/** Variants laid out in a wrapping row, like a component sheet. */
-function layoutSet(set: ComponentSetNode, ctx: Ctx) {
+/**
+ * Variants laid out in a wrapping row, like a component sheet, as wide as the column they are in.
+ *
+ * The set starts in the first variant's row. A row hugs its content, so a set that fills it would grow
+ * as wide as all its variants side by side and stick out of the sheet. It moves up instead, out of the
+ * rows this render made, to the column (vertical auto layout) around them, where filling the width
+ * means the column's width and the variants wrap. Rows it leaves empty are removed.
+ */
+function layoutSet(set: ComponentSetNode, oldParents: (BaseNode & ChildrenMixin)[], madeHere: Set<string>, ctx: Ctx) {
   try {
+    let branch: SceneNode = set;
+    let host = set.parent;
+    while (
+      host &&
+      host.type === "FRAME" &&
+      madeHere.has(host.id) &&
+      host.layoutMode === "HORIZONTAL" &&
+      host.parent &&
+      "insertChild" in host.parent
+    ) {
+      branch = host;
+      host = host.parent;
+    }
+    if (branch !== set && host && "insertChild" in host) host.insertChild(host.children.indexOf(branch), set);
+    removeEmptyRows(
+      [...oldParents, set.parent].filter((p): p is BaseNode & ChildrenMixin => !!p),
+      set,
+      madeHere,
+    );
+
     set.layoutMode = "HORIZONTAL";
     set.layoutWrap = "WRAP";
     set.itemSpacing = 16;
     set.counterAxisSpacing = 16;
     set.counterAxisAlignItems = "CENTER";
     set.paddingTop = set.paddingBottom = set.paddingLeft = set.paddingRight = 20;
-    if (isAutoLayout(set.parent)) set.layoutSizingHorizontal = "FILL";
+    if (isAutoLayout(set.parent)) {
+      set.layoutSizingHorizontal = "FILL";
+      // A column that hugs its content would grow to the set instead: then the set takes the sheet's width.
+      const column = set.parent as FrameNode;
+      if (column.layoutSizingHorizontal === "HUG") {
+        set.layoutSizingHorizontal = "FIXED";
+        set.resize(availableWidth(column), set.height);
+      }
+    }
     set.layoutSizingVertical = "HUG";
   } catch (err) {
     ctx.warnings.push(`Component set "${set.name}" layout: ${err instanceof Error ? err.message : err}`);
   }
+}
+
+/** Frames this render made that the set emptied, and the frames they leave empty in turn. */
+function removeEmptyRows(start: (BaseNode & ChildrenMixin)[], set: ComponentSetNode, madeHere: Set<string>) {
+  const queue = [...start];
+  while (queue.length) {
+    const node = queue.shift()!;
+    if (node.id === set.id || !madeHere.has(node.id) || node.type !== "FRAME" || node.removed) continue;
+    if (node.children.length) continue;
+    const parent = node.parent;
+    node.remove();
+    if (parent && "children" in parent) queue.push(parent as BaseNode & ChildrenMixin);
+  }
+}
+
+/** The width inside the nearest ancestor that does not hug its content (the sheet), less the padding on the way. */
+function availableWidth(from: FrameNode): number {
+  let padding = 0;
+  for (let n: BaseNode | null = from; n && n.type === "FRAME"; n = n.parent) {
+    padding += n.paddingLeft + n.paddingRight;
+    if (n.layoutSizingHorizontal !== "HUG" || !n.parent || n.parent.type !== "FRAME")
+      return Math.max(200, n.width - padding);
+  }
+  return Math.max(200, from.width - padding);
 }
 
 function isInside(node: BaseNode, ancestor: BaseNode): boolean {
