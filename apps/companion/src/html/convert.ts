@@ -656,8 +656,14 @@ class Converter {
       const crossIsX = f.dir === "vertical";
       let width: Sizing = "hug";
       if (child.lines > 1 || truncates(child.holder)) {
+        // Cut text measures its whole line (the part past the ellipsis too): never wider than its room,
+        // or it sticks out of its box in Figma, cut on the wrong side.
+        const natural = Math.max(child.wrapW, child.w);
+        const room = crossIsX && f.crossExtent > 0 ? f.crossExtent : natural;
         width =
-          crossIsX && stretch && f.crossSizing !== "hug" && !wrapped ? "fill" : r2(Math.max(child.wrapW, child.w));
+          crossIsX && stretch && f.crossSizing !== "hug" && !wrapped
+            ? "fill"
+            : r2(truncates(child.holder) ? Math.min(natural, room) : natural);
         if (!crossIsX && child.grow && f.mainSizing !== "hug") width = "fill";
       }
       return { width, height: "hug" };
