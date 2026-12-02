@@ -108,10 +108,12 @@ The HTML is model output, so it is treated as hostile:
 `render_html` uses, in order:
 
 1. `NINEDESIGN_CHROME_BIN`
-2. Chrome Headless Shell installed with `9design browser install` (~100 MB into `~/.9design/browsers`)
+2. Chrome Headless Shell in `~/.9design/browsers` (downloaded by 9design, see below)
 3. the user's Google Chrome, Chromium, Microsoft Edge or Brave
 
-One browser process is shared, started on first use, and closed after 3 idle minutes. Without a browser the tool returns an error that tells the model to use `render` instead.
+**No browser at all** (typically a Mac with Safari only): the companion downloads Chrome Headless Shell from Google's Chrome for Testing (about 100 MB, `ensureBrowser` in `html/browser.ts`). It starts as soon as the companion starts, with a progress bar in the terminal; the plugin gets a notice, then "The renderer is ready." A render that comes first waits for the same download. It is a Chrome without a window, kept in `~/.9design/browsers` only: nothing is installed system-wide, it is never the default browser, and it runs only while rendering. A failed download is reported (terminal and plugin) and not tried again for 10 minutes; `render_html` then returns an error that tells the model to use `render` instead. `NINEDESIGN_AUTO_BROWSER=off` (or a `NINEDESIGN_CHROME_BIN`) turns the download off; `9design browser install` runs it by hand.
+
+One browser process is shared, started on first use, and closed after 3 idle minutes.
 
 ## Editing a selection (canvas → HTML → canvas)
 

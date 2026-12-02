@@ -521,7 +521,7 @@ export default function DocsPage() {
                   ["The prompt is disabled", "Connect a model in Models: a key, or Claude Code or Codex signed in"],
                   [
                     "Designs fail to render",
-                    "9design browser shows the browser in use; 9design browser install adds one",
+                    "9design browser shows the browser in use; without one the companion downloads it on start (or 9design browser install)",
                   ],
                   [
                     "Something looks off in Figma",

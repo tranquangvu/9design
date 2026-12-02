@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { claudeMcpAddCommand } from "@9design/shared";
 import { HOME, loadConfig, migrateApiKey } from "./config";
 import { htmlToDsl } from "./html";
-import { browserPool, findBrowser, installBrowser } from "./html/browser";
+import { prepareBrowser, installBrowserNow } from "./browser-setup";
+import { autoInstallBrowser, browserPool, findBrowser } from "./html/browser";
 import { Catalog } from "./providers";
 import { pairingDisplay } from "./pairing-display";
 import { log, startServer } from "./server";
@@ -50,9 +51,12 @@ switch (command) {
           home: HOME,
           providers,
           renderer: browser?.path ?? null,
+          downloadingRenderer: !browser && autoInstallBrowser(),
           pairing: display?.where ?? "token",
         }),
       );
+      // No browser to render with: download one now, so the first design does not wait for it.
+      if (!browser && autoInstallBrowser()) prepareBrowser();
       // Nowhere to show a code (a background service off macOS): the token is pasted instead.
       if (!display) console.log(`  Pairing token: ${config.token}\n`);
       void import("./doctor").then(async ({ latestVersion, newer }) => {
@@ -106,12 +110,8 @@ switch (command) {
     break;
   case "browser": {
     if (args[0] === "install") {
-      let last = -1;
-      const path = await installBrowser((done, total) => {
-        const pct = total ? Math.floor((done / total) * 100) : 0;
-        if (pct >= last + 10) process.stdout.write(`${(last = pct)}% `);
-      });
-      console.log(`\ninstalled: ${path}`);
+      console.log("Downloading Chrome Headless Shell (about 100 MB) into ~/.9design/browsers…");
+      console.log(`installed: ${await installBrowserNow()}`);
     } else {
       const b = await findBrowser();
       console.log(

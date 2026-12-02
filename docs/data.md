@@ -15,7 +15,7 @@
 ├── skills/<name>/SKILL.md          your skills, available in every project
 ├── companion.log                   when installed as a login item
 ├── run/<uuid>/                     per-turn files for CLI providers (0600, deleted after each turn)
-├── browsers/                       Chrome Headless Shell, only after `9design browser install`
+├── browsers/                       Chrome Headless Shell, only on a computer without Chrome, Edge or Brave
 └── projects/
     └── <projectId>/
         ├── PROJECT.md              brief for this Figma file (written by /init or the Project panel)
@@ -65,6 +65,6 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 | `api.github.com`, `raw.githubusercontent.com` | only when you install or update a skill | the repository path you entered (unauthenticated, or with `GITHUB_TOKEN` if set) |
 | image hosts (e.g. `picsum.photos`) | renders with image nodes or image fills, and `render_html` layout | an HTTPS GET to the URL |
 | `fonts.googleapis.com`, `fonts.gstatic.com` | `render_html` (headless Chrome loads the fonts the HTML uses) | font family names |
-| `storage.googleapis.com` (Chrome for Testing) | only `9design browser install` | a download of Chrome Headless Shell |
+| `storage.googleapis.com` (Chrome for Testing) | once, when the computer has no Chrome, Edge or Brave (or `9design browser install`) | a download of Chrome Headless Shell |
 
 9design runs no server and collects no telemetry.

@@ -156,6 +156,8 @@ export interface BannerInfo {
   home: string;
   providers: { label: string; ready: boolean; status: string }[];
   renderer: string | null;
+  /** No browser yet: Chrome Headless Shell is being downloaded. */
+  downloadingRenderer?: boolean;
   /** The companion shows pairing codes here (else the token is pasted). */
   pairing: "terminal" | "dialog" | "token";
 }
@@ -186,13 +188,35 @@ export function banner(info: BannerInfo): string {
     `${label("MCP")} http://localhost:${info.port}/mcp ${dim("(Claude Code: 9design claude-code)")}`,
     `${label("Models")} ${models[0] ?? dim("none yet: add a key in the plugin")}`,
     ...models.slice(1).map((m) => `${label("")} ${m}`),
-    `${label("Renderer")} ${info.renderer ? `${green("●")} ${tilde(info.renderer).split("/").slice(-1)[0]}` : `${yellow("●")} none: run 9design browser install`}`,
+    `${label("Renderer")} ${
+      info.renderer
+        ? `${green("●")} ${rendererName(info.renderer)}`
+        : info.downloadingRenderer
+          ? `${yellow("●")} Chrome Headless Shell ${dim("· downloading, first run only")}`
+          : `${yellow("●")} none: run 9design browser install`
+    }`,
   ];
   const next =
     info.pairing === "token"
       ? `Open 9design in Figma and paste the pairing token: ${bold("9design token")}`
       : `Open 9design in Figma: a ${bold("pairing code")} shows up here the first time.`;
   return `\n${box([...heading, "", ...rows], { tint: brandDeep })}\n  ${brand("›")} ${next}\n`;
+}
+
+/** The browser's name from its path ("Google Chrome", "chrome-headless-shell"). */
+const rendererName = (path: string) => {
+  const name = path.split(/[\\/]/).pop() ?? path;
+  return /headless.shell/i.test(name) ? "Chrome Headless Shell" : name.replace(/\.exe$/i, "");
+};
+
+/** A download's progress: a bar, the percent and the megabytes. */
+export function progressBar(done: number, total: number, width = 24): string {
+  const share = total ? Math.min(1, done / total) : 0;
+  const full = Math.round(share * width);
+  const mb = (n: number) => (n / 1024 / 1024).toFixed(0);
+  return `${brand("█".repeat(full))}${dim("░".repeat(width - full))} ${String(Math.floor(share * 100)).padStart(3)}%${
+    total ? dim(` · ${mb(done)}/${mb(total)} MB`) : ""
+  }`;
 }
 
 /** The pairing code card: big, spaced digits to type into the plugin. */

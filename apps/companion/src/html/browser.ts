@@ -125,6 +125,72 @@ export const BROWSER_MISSING =
   "render_html needs Google Chrome, Chromium, Microsoft Edge or Brave on this computer, and none was found. " +
   "Install one, or run `9design browser install` in a terminal. Until then, build the design with the render tool.";
 
+/**
+ * Setting up a browser when the computer has none: Chrome Headless Shell is downloaded once into
+ * ~/.9design/browsers (no window, nothing installed system-wide), so a designer without Chrome,
+ * Edge or Brave (a Mac with Safari only) still gets render_html. Off with NINEDESIGN_AUTO_BROWSER=off,
+ * or when NINEDESIGN_CHROME_BIN names a browser.
+ */
+export type BrowserSetup =
+  | { state: "idle" }
+  | { state: "downloading"; done: number; total: number }
+  | { state: "ready"; path: string }
+  | { state: "failed"; error: string };
+
+/** A failed download is not tried again on every render: it waits this long. */
+const RETRY_MS = 10 * 60_000;
+
+let setup: BrowserSetup = { state: "idle" };
+let ensuring: Promise<BrowserInfo | null> | undefined;
+let failedAt = 0;
+const listeners = new Set<(s: BrowserSetup) => void>();
+
+export const browserSetup = () => setup;
+
+export const autoInstallBrowser = () =>
+  process.env.NINEDESIGN_AUTO_BROWSER !== "off" && !process.env.NINEDESIGN_CHROME_BIN;
+
+/** Hear about the download: it starts, progresses (whole percents), ends ready or failed. */
+export function onBrowserSetup(listener: (s: BrowserSetup) => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+function emit(next: BrowserSetup) {
+  const prev = setup;
+  setup = next;
+  // Progress only when the whole percent changes: the download calls back for every chunk.
+  if (prev.state === "downloading" && next.state === "downloading") {
+    const pct = (s: { done: number; total: number }) => (s.total ? Math.floor((s.done / s.total) * 100) : 0);
+    if (pct(prev) === pct(next)) return;
+  }
+  for (const listener of listeners) listener(next);
+}
+
+/** The browser to render with: the one found, or Chrome Headless Shell, downloaded the first time. */
+export function ensureBrowser(): Promise<BrowserInfo | null> {
+  ensuring ??= (async () => {
+    const found = await findBrowser();
+    if (found || !autoInstallBrowser() || Date.now() - failedAt < RETRY_MS) return found;
+    emit({ state: "downloading", done: 0, total: 0 });
+    try {
+      const path = await installBrowser((done, total) => emit({ state: "downloading", done, total }));
+      emit({ state: "ready", path });
+      return { path, shell: true };
+    } catch (err) {
+      failedAt = Date.now();
+      emit({ state: "failed", error: err instanceof Error ? err.message : String(err) });
+      return null;
+    }
+  })().finally(() => (ensuring = undefined));
+  return ensuring;
+}
+
+const missing = () =>
+  setup.state === "failed"
+    ? `${BROWSER_MISSING} (Downloading Chrome Headless Shell failed: ${setup.error})`
+    : BROWSER_MISSING;
+
 /** One shared browser, started on first use and closed after a few idle minutes. */
 class BrowserPool {
   private browser?: Promise<Browser>;
@@ -181,8 +247,9 @@ class BrowserPool {
   }
 
   private async launch(): Promise<Browser> {
-    const info = await findBrowser();
-    if (!info) throw new Error(BROWSER_MISSING);
+    // The first render on a computer without a browser waits for the download.
+    const info = await ensureBrowser();
+    if (!info) throw new Error(missing());
     const browser = await puppeteer.launch({
       executablePath: info.path,
       headless: info.shell ? "shell" : true,

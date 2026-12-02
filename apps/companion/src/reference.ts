@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { BrowserContext, HTTPRequest, Page } from "puppeteer-core";
 import type { ReferenceLink, ReferencePlatform, ScreenshotResult } from "@9design/shared";
 import { HOME, writePrivate } from "./config";
-import { browserPool, findBrowser } from "./html/browser";
+import { browserPool, ensureBrowser } from "./html/browser";
 import { age, readCached, writeCached, type CacheEntry } from "./reference-cache";
 import { startReferenceProxy, type ReferenceProxy } from "./reference-proxy";
 import {
@@ -356,7 +356,7 @@ class ReferenceSession {
   private constructor(private onClose: () => void) {}
 
   static async start(onClose: () => void): Promise<ReferenceSession> {
-    if (!(await findBrowser())) throw new Error(REFERENCE_BROWSER_MISSING);
+    if (!(await ensureBrowser())) throw new Error(REFERENCE_BROWSER_MISSING);
     const session = new ReferenceSession(onClose);
     session.proxy = await startReferenceProxy(() => session.allowOrigins);
     try {

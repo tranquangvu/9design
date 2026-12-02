@@ -37,6 +37,6 @@ Files the agent reads (all optional, plain Markdown, editable by hand or from th
 - `~/.9design/skills/<name>/SKILL.md`: your own skills.
 - `~/.9design/projects/<id>/PROJECT.md`, `MEMORY.md`, `skills/`: the same, for one Figma file.
 
-Environment overrides: `NINEDESIGN_REFERENCE_SYNC=off` (no background sync of the reference library), `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, `NINEDESIGN_KEYCHAIN=off` (always use the config file), `NINEDESIGN_CHROME_BIN` (browser for `render_html`) and `NINEDESIGN_HTML_FONTS=off` (skip Google Fonts while measuring).
+Environment overrides: `NINEDESIGN_REFERENCE_SYNC=off` (no background sync of the reference library), `NINEDESIGN_HOME` (data dir), `NINEDESIGN_PORT`, `NINEDESIGN_KEYCHAIN=off` (always use the config file), `NINEDESIGN_CHROME_BIN` (browser for `render_html`), `NINEDESIGN_AUTO_BROWSER=off` (no automatic download of Chrome Headless Shell when there is no browser) and `NINEDESIGN_HTML_FONTS=off` (skip Google Fonts while measuring).
 
 What is stored where, and why: [data.md](data.md).
