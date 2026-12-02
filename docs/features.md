@@ -39,6 +39,6 @@ What 9design does, in more detail than the [README](../README.md). How each part
 | `/init` | Reads pages, styles, variables and components, then writes `PROJECT.md` |
 | `/remember Our buttons use sentence case` | Saves to project memory, without a model call |
 | `/compact` | Starts a fresh session with the conversation carried over (without tool data and screenshots), to keep long work cheap |
-| `/clear` | New session |
+| `/clear` | A new, empty session, like Claude Code's `/clear`: nothing carries over (unlike `/compact`); the old one stays in History. Project brief, memory and skills still apply |
 
 The **Project** button opens the brief, your personal instructions and both memories (delete with ×). The **Skills** button lists the skills (built-in, yours, this project's), installs new ones from a GitHub repository, folder or `SKILL.md` link, and switches them on or off for the project.
