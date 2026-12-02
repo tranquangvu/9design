@@ -14,7 +14,7 @@ import {
 } from "./panel-screens";
 import { postToMain } from "./plugin-bridge";
 import { ResizeGrip } from "./resize-grip";
-import { AwaitingApproval, Pairing, WaitingForCompanion } from "./setup";
+import { EnterPairingCode, Pairing, WaitingForCompanion } from "./setup";
 import { app, appStore, useAppStore } from "./store/instance";
 import { selectNeedsDesignSystem, selectNeedsSetup, selectWorking } from "./store/selectors";
 import { Toast } from "./toast";
@@ -76,6 +76,7 @@ function useCompanion() {
 function Screen(): ReactNode {
   const ready = useAppStore((s) => s.ready);
   const pairManually = useAppStore((s) => s.pairManually);
+  const pairing = useAppStore((s) => s.pairing);
   const status = useAppStore((s) => s.status);
   const notice = useAppStore((s) => s.notice);
   const needsSetup = useAppStore(selectNeedsSetup);
@@ -91,7 +92,15 @@ function Screen(): ReactNode {
         onPairAgain={app.pairAgain}
       />
     );
-  if (status === "pairing") return <AwaitingApproval onPasteToken={app.pasteToken} />;
+  if (status === "pairing" && pairing)
+    return (
+      <EnterPairingCode
+        {...pairing}
+        onSubmit={app.sendPairCode}
+        onNewCode={app.pairAgain}
+        onPasteToken={app.pasteToken}
+      />
+    );
   if (status !== "authed") return <WaitingForCompanion onPasteToken={app.pasteToken} />;
   if (needsSetup) return <ConnectModelScreen />;
   // The first-run design step does not cover a panel the user already opened (models, skills, project).

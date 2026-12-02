@@ -4,6 +4,7 @@ import type { ModelRef, ServerMessage, Usage } from "@9design/shared";
 
 import { providerLabel } from "../providers";
 import { claudeModelLabel } from "../providers/claude-models";
+import { logLine } from "../terminal";
 import { zeroUsage } from "../tools";
 
 export { zeroUsage };
@@ -40,7 +41,7 @@ export function errorMessage(err: unknown): string {
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function log(message: string) {
-  console.log(`[9design ${new Date().toLocaleTimeString()}] ${message}`);
+  console.log(logLine(message));
 }
 
 /**

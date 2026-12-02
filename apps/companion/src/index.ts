@@ -4,9 +4,10 @@ import { HOME, loadConfig, migrateApiKey } from "./config";
 import { htmlToDsl } from "./html";
 import { browserPool, findBrowser, installBrowser } from "./html/browser";
 import { Catalog } from "./providers";
-import { pairingApprover } from "./pairing-prompt";
+import { pairingDisplay } from "./pairing-display";
 import { log, startServer } from "./server";
 import { service } from "./service";
+import { banner, yellow } from "./terminal";
 import { VERSION } from "./version";
 
 const HELP = `9design companion
@@ -34,32 +35,33 @@ const config = await loadConfig();
 switch (command) {
   case "start": {
     await migrateApiKey(config);
-    const approvePairing = pairingApprover();
-    const server = startServer(config, { approvePairing });
-    server.on("listening", () => {
-      log(
-        `companion listening on ws://localhost:${config.port} (plugin) and http://localhost:${config.port}/mcp (Claude Code)`,
-      );
-      log(`data dir: ${HOME}`);
-      void new Catalog(config).list().then((providers) => {
-        for (const p of providers) log(`${p.label}: ${p.status}`);
-      });
-      void findBrowser().then((b) =>
-        log(
-          b ? `HTML renderer: ${b.path}` : "HTML renderer: no Chrome/Edge/Brave found (run `9design browser install`)",
-        ),
-      );
+    const display = pairingDisplay();
+    const server = startServer(config, { ...(display ? { showPairingCode: display.announce } : {}) });
+    // The welcome card waits for the model list and the browser, which take a moment.
+    const welcome = async () => {
+      const [providers, browser] = await Promise.all([
+        new Catalog(config).list().catch(() => []),
+        findBrowser().catch(() => null),
+      ]);
       console.log(
-        approvePairing
-          ? "\n  Open the 9design plugin in Figma: it asks to connect, and you allow it here.\n"
-          : `\n  Pairing token: ${config.token}\n  Paste it into the 9design plugin in Figma.\n`,
+        banner({
+          version: VERSION,
+          port: config.port,
+          home: HOME,
+          providers,
+          renderer: browser?.path ?? null,
+          pairing: display?.where ?? "token",
+        }),
       );
+      // Nowhere to show a code (a background service off macOS): the token is pasted instead.
+      if (!display) console.log(`  Pairing token: ${config.token}\n`);
       void import("./doctor").then(async ({ latestVersion, newer }) => {
         const latest = await latestVersion();
         if (latest && newer(latest, VERSION))
-          log(`9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
+          log(`${yellow("↑")} 9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
       });
-    });
+    };
+    server.on("listening", () => void welcome());
     server.on("error", (err: NodeJS.ErrnoException) => {
       console.error(
         err.code === "EADDRINUSE"

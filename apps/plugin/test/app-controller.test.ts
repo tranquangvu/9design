@@ -359,6 +359,20 @@ describe("connection", () => {
     expect(pasted.state()).toMatchObject({ token: "typo", connectKey: 0, notice: "Invalid pairing token" });
   });
 
+  it("shows the code screen, counts wrong codes down and sends only digits", () => {
+    const { app, server, sent, state } = setup();
+    server({ type: "pair_pending", codeLength: 6, expiresInMs: 120_000, attempts: 3 });
+    expect(state().pairing).toEqual({ codeLength: 6, attemptsLeft: 3, wrong: false });
+
+    app.sendPairCode("482 917");
+    expect(sent).toContainEqual({ type: "pair_code", code: "482917" });
+    server({ type: "pair_wrong", attemptsLeft: 2 });
+    expect(state().pairing).toEqual({ codeLength: 6, attemptsLeft: 2, wrong: true });
+
+    server({ type: "paired", token: "tok" });
+    expect(state().pairing).toBeNull();
+  });
+
   it("switches between pasting a token and asking the companion", () => {
     const { app, toMain, state } = setup({ token: "tok", notice: "Refused" });
     app.pasteToken();

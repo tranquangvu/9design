@@ -163,7 +163,7 @@ describe("pairing", () => {
     expect((await q.next("auth_error")).message).toMatch(/Protocol mismatch/);
   });
 
-  it("refuses a pairing request when nobody can approve it", async () => {
+  it("refuses a pairing request when there is nowhere to show a code", async () => {
     const p = new FakePlugin();
     await p.open();
     p.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
@@ -171,58 +171,71 @@ describe("pairing", () => {
     expect(p.received.some((m) => m.type === "pair_pending")).toBe(false);
   });
 
-  describe("pairing requests the user approves", () => {
-    let answer: (signal: AbortSignal) => Promise<boolean>;
+  describe("pairing with a code shown on the companion's side", () => {
+    let shown: { code: string; signal: AbortSignal }[] = [];
     let server: Server;
     let target: string;
 
     beforeAll(async () => {
-      server = await listen(config, { approvePairing: (signal) => answer(signal), pairingCooldownMs: 0 });
+      server = await listen(config, {
+        showPairingCode: (code, _ms, signal) => void shown.push({ code, signal }),
+        pairingCooldownMs: 0,
+      });
       target = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
     });
     afterAll(() => void server.close());
 
-    it("sends the token once the user allows it, and the plugin says hello with it", async () => {
-      answer = async () => true;
+    const request = async () => {
       const p = new FakePlugin("null", undefined, target);
       await p.open();
       p.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
-      await p.next("pair_pending");
+      return p;
+    };
+
+    it("never sends the code, and sends the token once the plugin sends the code back", async () => {
+      shown = [];
+      const p = await request();
+      expect(await p.next("pair_pending")).toMatchObject({ codeLength: 6, attempts: 3 });
+      const code = shown[0]!.code;
+      expect(JSON.stringify(p.received)).not.toContain(code);
+
+      p.send({ type: "pair_code", code });
       const { token } = await p.next("paired");
       expect(token).toBe(config.token);
+      expect(shown[0]!.signal.aborted).toBe(true); // the card or dialog comes down
       p.send({ type: "hello", token, projectId: "proj", protocol: PROTOCOL_VERSION });
       expect(await p.next("hello_ok")).toMatchObject({ protocol: PROTOCOL_VERSION });
       p.close();
     });
 
-    it("refuses when the user says no", async () => {
-      answer = async () => false;
-      const p = new FakePlugin("null", undefined, target);
-      await p.open();
-      p.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
-      expect(await p.next("auth_error")).toMatchObject({ reason: "denied" });
+    it("counts wrong codes down, then refuses", async () => {
+      shown = [];
+      const p = await request();
+      await p.next("pair_pending");
+      const wrong = shown[0]!.code === "000000" ? "111111" : "000000";
+      p.send({ type: "pair_code", code: wrong });
+      expect(await p.next("pair_wrong")).toEqual({ type: "pair_wrong", attemptsLeft: 2 });
+      p.send({ type: "pair_code", code: wrong });
+      await p.next("pair_wrong");
+      p.send({ type: "pair_code", code: wrong });
+      expect(await p.next("auth_error")).toMatchObject({ reason: "denied", message: /too many times/ });
       expect(p.received.some((m) => m.type === "paired")).toBe(false);
     });
 
-    it("refuses both of two requests that wait at the same time, and withdraws the question", async () => {
-      let withdrawn = false;
-      answer = (signal) =>
-        new Promise((resolve) =>
-          signal.addEventListener("abort", () => {
-            withdrawn = true;
-            resolve(true); // a late yes must not count
-          }),
-        );
-      const a = new FakePlugin("null", undefined, target);
-      const b = new FakePlugin("null", undefined, target);
-      await Promise.all([a.open(), b.open()]);
-      a.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+    it("refuses a code before any request, and both of two requests at the same time", async () => {
+      const early = new FakePlugin("null", undefined, target);
+      await early.open();
+      early.send({ type: "pair_code", code: "123456" });
+      expect(await early.next("auth_error")).toMatchObject({ reason: "unpaired" });
+
+      shown = [];
+      const a = await request();
       await a.next("pair_pending");
-      b.send({ type: "pair_request", protocol: PROTOCOL_VERSION });
+      const b = await request();
       expect(await a.next("auth_error")).toMatchObject({ reason: "denied", message: /same time/ });
       expect(await b.next("auth_error")).toMatchObject({ reason: "denied", message: /same time/ });
-      expect(withdrawn).toBe(true);
-      expect([...a.received, ...b.received].some((m) => m.type === "paired")).toBe(false);
+      expect(shown).toHaveLength(1);
+      expect(shown[0]!.signal.aborted).toBe(true);
     });
   });
 

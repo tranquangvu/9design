@@ -68,7 +68,7 @@ function Mark({ path, hex }: { path: string; hex: string }) {
 
 export function TerminalShot() {
   return (
-    <Stage label="A terminal installing the companion, which asks to allow the plugin">
+    <Stage label="A terminal installing the companion, which shows a pairing code">
       <div className="w-full max-w-[520px] overflow-hidden rounded-xl border border-line bg-paper font-mono text-[12px] leading-6 text-ink">
         <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
           <span className="size-2.5 rounded-full bg-line" />
@@ -89,12 +89,13 @@ export function TerminalShot() {
           <p className="flex items-center gap-2 text-brand">
             <span className="size-1.5 rounded-full bg-brand" /> 9design companion ready on 127.0.0.1:7777
           </p>
-          <p className="text-muted">The 9design plugin in Figma wants to connect to this companion.</p>
-          <p>
-            <span className="text-muted">Allow? [y/N] </span>
-            <span className="rounded bg-brand-soft px-1.5 text-brand">y</span>
-          </p>
-          <p className="text-faint">Allowed.</p>
+          <div className="mt-2 rounded-md border border-brand px-3 py-2">
+            <p className="text-faint">╭─ Pair with Figma</p>
+            <p className="text-muted">Type this code into the 9design plugin in Figma:</p>
+            <p className="my-1 font-semibold tracking-[0.3em] text-brand">482 917</p>
+            <p className="text-faint">Expires in 2 minutes.</p>
+          </div>
+          <p className="mt-2 text-brand">✓ Paired with the Figma plugin.</p>
         </div>
       </div>
     </Stage>
@@ -135,20 +136,19 @@ export function FigmaMenuShot() {
 
 export function PairShot() {
   return (
-    <Stage label="The plugin waiting for the connection to be allowed, then connected">
+    <Stage label="The plugin asking for the pairing code, then connected">
       <div className="flex w-full flex-col items-center gap-4 sm:flex-row sm:items-stretch sm:justify-center">
         <Plugin title="9design">
           <div className="flex flex-col items-center px-6 py-7 text-center">
             <span className="flex size-9 items-center justify-center rounded-xl bg-brand-soft text-brand">
               <Plug className="size-4" />
             </span>
-            <p className="mt-3 text-[14px] font-semibold">Allow the connection</p>
-            <p className="mt-1 text-muted">
-              Answer <span className="font-mono text-ink">y</span> in the terminal where 9design runs.
-            </p>
-            <span className="mt-4 w-full rounded-lg border border-line py-2 font-medium">
-              Paste a pairing token instead
-            </span>
+            <p className="mt-3 text-[14px] font-semibold">Enter the pairing code</p>
+            <p className="mt-1 text-muted">The 6-digit code in the terminal where 9design runs.</p>
+            <div className="mt-4 w-full rounded-lg border border-brand px-3 py-2 text-center font-mono tracking-[0.4em]">
+              482917
+            </div>
+            <span className="mt-3 w-full rounded-lg bg-brand py-2 font-medium text-white">Pair</span>
           </div>
         </Plugin>
         <Plugin title="9design">

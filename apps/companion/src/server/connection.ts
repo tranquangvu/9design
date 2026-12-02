@@ -62,7 +62,8 @@ import { acceptAttachments, acceptFiles, attachmentsNote, filesNote } from "./in
 import { KitSync } from "./kit-sync";
 import { PlanGate } from "./plan-gate";
 import { Recorder } from "./recorder";
-import type { PairingGate } from "./pairing";
+import { green, yellow } from "../terminal";
+import { CODE_LENGTH, type PairingGate, type PairingTicket } from "./pairing";
 import { ReviewRunner } from "./review-runner";
 import { ToolChannel } from "./tool-channel";
 import { availableUpdate } from "./update-check";
@@ -96,8 +97,8 @@ export interface TurnOptions {
 export class Connection {
   private authed = false;
   private authTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Set while this socket's pairing request waits for the user; aborting it withdraws the question. */
-  private pairing: AbortController | null = null;
+  /** Set while this socket's pairing code is shown and waits for the plugin to send it back. */
+  private pairing: PairingTicket | null = null;
   projectId = "";
   /** Latest file/page/selection reported by the plugin. */
   context: PromptContext = { fileName: "", pageName: "", selection: [] };
@@ -155,7 +156,7 @@ export class Connection {
 
     ws.on("close", () => {
       clearTimeout(this.authTimer);
-      this.pairing?.abort();
+      this.pairing?.withdraw();
       this.turn?.abort();
       this.tools.rejectAll("The Figma plugin disconnected");
       this.kit.stop();
@@ -186,6 +187,7 @@ export class Connection {
     // The pairing token comes first: nothing else is handled before it was checked.
     if (msg.type === "hello") return this.hello(msg.token, msg.projectId, msg.protocol);
     if (msg.type === "pair_request" && !this.authed) return this.pairRequest(msg.protocol);
+    if (msg.type === "pair_code" && !this.authed) return this.pairCode(msg.code);
     if (!this.authed) {
       this.send({ type: "auth_error", message: "Not paired", reason: "unpaired" });
       return this.ws.close(4003, "unauthorized");
@@ -267,8 +269,9 @@ export class Connection {
   }
 
   /** A plugin without a token asks to pair; the user allows it on this side, and the plugin gets the token. */
-  private async pairRequest(protocol: number) {
-    if (this.pairing) return; // one question per socket
+  /** A plugin without a token asks to pair: a code is shown on this side, and the plugin must send it back. */
+  private pairRequest(protocol: number) {
+    if (this.pairing) return; // one code per socket
     if (protocol !== PROTOCOL_VERSION) {
       this.send({
         type: "auth_error",
@@ -278,28 +281,58 @@ export class Connection {
       return this.ws.close(4004, "protocol mismatch");
     }
 
-    const pairing = (this.pairing = new AbortController());
-    // The socket stays open while the user answers; it still closes if nobody does.
-    this.startAuthTimer(this.pairingGate.timeout + AUTH_TIMEOUT_MS);
-    if (this.pairingGate.available) this.send({ type: "pair_pending" });
-    const outcome = await this.pairingGate.request(pairing.signal);
-    this.pairing = null;
-    if (pairing.signal.aborted) return;
+    const ticket = this.pairingGate.start();
+    if (ticket === "unavailable" || ticket === "busy") return this.refusePairing(ticket);
 
-    if (outcome === "approved") {
-      log("pairing allowed");
+    this.pairing = ticket;
+    // The socket stays open while the user reads and types the code; it still closes if nobody does.
+    this.startAuthTimer(ticket.expiresInMs + AUTH_TIMEOUT_MS);
+    this.send({
+      type: "pair_pending",
+      codeLength: CODE_LENGTH,
+      expiresInMs: ticket.expiresInMs,
+      attempts: ticket.attemptsLeft,
+    });
+    void ticket.ended.then((end) => {
+      if (this.pairing === ticket) this.pairing = null;
+      if (end === "paired") return;
+      if (end !== "withdrawn") this.refusePairing(end);
+    });
+  }
+
+  /** The code the user typed into the plugin. */
+  private pairCode(code: unknown) {
+    const ticket = this.pairing;
+    if (!ticket) return this.send({ type: "auth_error", message: "No pairing code is waiting.", reason: "unpaired" });
+    const result = ticket.check(code);
+    if (result === "ok") {
+      log(green("✓ Paired with the Figma plugin."));
       this.startAuthTimer(AUTH_TIMEOUT_MS);
       return this.send({ type: "paired", token: this.config.token });
     }
+    if (result === "wrong") this.send({ type: "pair_wrong", attemptsLeft: ticket.attemptsLeft });
+    // "locked": the ticket ended as denied, which refuses and closes.
+  }
+
+  private refusePairing(why: "unavailable" | "busy" | "denied" | "timeout") {
     const message = {
-      denied: "The connection was not allowed on the companion's side.",
-      timeout: "Nobody allowed the connection in time.",
-      busy: "Another request to connect came in at the same time, so both were refused. Try again in a few seconds.",
+      denied: "That code was wrong too many times. Ask for a new code.",
+      timeout: "The code expired. Ask for a new one.",
+      busy: "Another request to pair came in at the same time, so both were refused. Try again in a few seconds.",
       unavailable:
-        "The companion has no terminal or dialog to ask you in. Run `9design token` and paste the token here instead.",
-    }[outcome];
-    log(`pairing refused (${outcome})`);
-    this.send({ type: "auth_error", message, reason: outcome === "unavailable" ? "unavailable" : "denied" });
+        "The companion has no terminal or dialog to show a code in. Run `9design token` and paste the token here instead.",
+    }[why];
+    log(
+      yellow(
+        {
+          denied: "Pairing refused: wrong code too many times.",
+          timeout: "Pairing code expired.",
+          busy: "Pairing refused: two requests at the same time.",
+          unavailable: "Pairing refused: nowhere to show a code.",
+        }[why],
+      ),
+    );
+    this.send({ type: "auth_error", message, reason: why === "unavailable" ? "unavailable" : "denied" });
     this.ws.close(4003, "unauthorized");
   }
 

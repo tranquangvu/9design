@@ -56,8 +56,10 @@ export interface AppState {
   status: ConnStatus;
   /** Bumped to reconnect with a new pairing token (or to ask for pairing again). */
   connectKey: number;
-  /** The user chose to paste a pairing token instead of allowing the plugin on the companion's side. */
+  /** The user chose to paste a pairing token instead of typing a pairing code. */
   pairManually: boolean;
+  /** A pairing code is shown on the companion's side: its length, and the tries left. */
+  pairing: { codeLength: number; attemptsLeft: number; wrong: boolean } | null;
   /** A newer companion version ("" when up to date). */
   update: string;
   mcpUrl: string;
@@ -109,6 +111,7 @@ export function initialAppState(): AppState {
     status: "offline",
     connectKey: 0,
     pairManually: false,
+    pairing: null,
     update: "",
     mcpUrl: "",
     providers: [],
