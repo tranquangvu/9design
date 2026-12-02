@@ -8,8 +8,8 @@ import {
   PaperclipIcon,
   PlusIcon,
   PlugIcon,
-  SlashIcon,
   SquareIcon,
+  SquareSlashIcon,
   XIcon,
 } from "lucide-react";
 import type { Attachment, PromptContext, SkillSummary } from "@9design/shared";
@@ -282,8 +282,8 @@ export function Composer({
             !ready
               ? "Connect a model to start designing"
               : sel.length
-                ? "Describe changes to the selection… (/ for commands)"
-                : "Describe what to design… (/ for commands)"
+                ? "What should change? Type / for commands"
+                : "What are we designing today? Type / for commands"
           }
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -322,7 +322,7 @@ export function Composer({
                 <FolderIcon /> Add folder
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => insert("/")}>
-                <SlashIcon /> Slash commands
+                <SquareSlashIcon /> Slash commands
               </DropdownMenuItem>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>

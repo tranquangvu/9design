@@ -69,9 +69,21 @@ export const projectDir = (projectId: string) => {
 };
 const sessionsDir = (projectId: string) => join(projectDir(projectId), "sessions");
 
+/** Longest session title kept; the plugin cuts it further to fit its header (with an ellipsis). */
+const TITLE_MAX = 80;
+
+/** The first prompt as a title: one line, cut at a word with "…" when it is long, so it never ends mid-word. */
+export function sessionTitle(firstPrompt: string): string {
+  const text = firstPrompt.replace(/\s+/g, " ").trim();
+  if (text.length <= TITLE_MAX) return text || "Untitled";
+  const cut = text.slice(0, TITLE_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:–—-]+$/, "")}…`;
+}
+
 export function createSession(projectId: string, firstPrompt: string): Session {
   const now = new Date().toISOString();
-  const title = firstPrompt.replace(/\s+/g, " ").trim().slice(0, 60) || "Untitled";
+  const title = sessionTitle(firstPrompt);
   return { id: randomUUID(), projectId, title, createdAt: now, updatedAt: now, log: [], threads: {}, version: 2 };
 }
 
@@ -315,9 +327,14 @@ export async function listSessions(projectId: string, limit = 50): Promise<Sessi
     .slice(0, limit);
 }
 
+/** Titles made before they were cut at a word were cut at exactly 60 characters, mid-word: they get the "…". */
+const OLD_TITLE_CUT = 60;
+const shownTitle = (title: string) =>
+  title.length === OLD_TITLE_CUT && !title.endsWith("…") ? `${title.trimEnd()}…` : title;
+
 export const summary = (s: Session): SessionSummary => ({
   id: s.id,
-  title: s.title,
+  title: shownTitle(s.title),
   createdAt: s.createdAt,
   updatedAt: s.updatedAt,
   ...(s.lastModel ? { lastModel: s.lastModel } : {}),

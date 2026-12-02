@@ -162,6 +162,13 @@ describe("sessions", () => {
   it("saves, lists and loads sessions per project", async () => {
     const s = createSession("proj-sess", "  A   pricing page  ");
     expect(s.title).toBe("A pricing page");
+    // A long prompt is cut at a word, with an ellipsis, never mid-word.
+    const long = createSession(
+      "p",
+      "Make the filter tabs at least 44px tall and give the inactive labels enough contrast, please.",
+    );
+    expect(long.title).toBe("Make the filter tabs at least 44px tall and give the inactive labels enough…");
+    expect(long.title.length).toBeLessThanOrEqual(80);
     s.log.push({ role: "user", text: "hi" });
     await saveSession(s);
     expect((await listSessions("proj-sess")).map((x) => x.id)).toEqual([s.id]);
