@@ -784,7 +784,7 @@ function Plugin({ now }: { now: number }) {
               <span className="ml-px inline-block h-3 w-px animate-caret bg-[#1e1e1e] align-middle" />
             </>
           ) : (
-            <span className="text-[#6e6e6e]">Describe what to design… (/ for commands)</span>
+            <span className="text-[#6e6e6e]">What are we designing today? Type / for commands</span>
           )}
         </p>
         <div className="flex items-center gap-2.5 px-2.5 pb-2 text-[11px] text-[#6e6e6e]">
