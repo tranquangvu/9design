@@ -5,6 +5,7 @@ import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, wr
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
+import { forModel, jsonSchema } from "../src/tools";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
 import { describeEdits, trimSnapshot } from "../src/edits";
@@ -1005,5 +1006,25 @@ describe("reference sites by platform", () => {
     expect(own).not.toMatch(/no reference site/);
     const web = await LOCAL_TOOLS.browse_reference.run({ action: "search", find: "pricing" }, ctxFor("web", [], []));
     expect(web).not.toMatch(/no reference site/);
+  });
+});
+
+describe("token diet", () => {
+  it("hands the model the selection as HTML, the DSL only when it asks", () => {
+    const read = {
+      nodes: [{ id: "1:2", type: "frame" }],
+      html: [{ id: "1:2", html: '<div data-figma-id="1:2"></div>' }],
+    };
+    expect(forModel("get_selection", {}, read)).toEqual({ html: read.html });
+    expect(forModel("get_selection", { dsl: true }, read)).toEqual(read);
+    // Without HTML (it could not be made) the DSL stays; other tools are untouched.
+    expect(forModel("get_selection", {}, { nodes: read.nodes })).toEqual({ nodes: read.nodes });
+    expect(forModel("screenshot", {}, read)).toBe(read);
+  });
+
+  it("writes shared schema parts once", () => {
+    const render = jsonSchema(TOOL_INPUTS.render);
+    expect(render).toHaveProperty("$defs");
+    expect(JSON.stringify(render).length / 4).toBeLessThan(5_000);
   });
 });

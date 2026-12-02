@@ -1903,6 +1903,9 @@ describe("plans: research → plan → execute → verify", () => {
     expect(planResultText.content).toMatch(/Now build it as planned/);
 
     const reviewer = api.requests.slice(start).find((r: any) => r.tools.some((t: any) => t.name === "submit_review"));
+    // The build ran on the chosen Opus; the review, a routine job, on Sonnet.
+    expect(api.requests[start]!.model).toBe("claude-opus-5-5");
+    expect(reviewer.model).toBe("claude-sonnet-5-5");
     const reviewerText = JSON.stringify(reviewer.messages[0].content);
     expect(reviewerText).toContain("<plan>");
     expect(reviewerText).toContain("Exactly one highlighted plan");
@@ -2381,6 +2384,10 @@ describe("MCP endpoint (external agents such as Claude Code)", () => {
     );
     expect(names).not.toContain("apply_design_system");
     expect(client.getInstructions()).toContain("get_project_context");
+    // Shared parts of a schema are written once ($defs): render's node types no longer repeat their properties.
+    const render = (await client.listTools()).tools.find((t) => t.name === "render")!;
+    expect(render.inputSchema).toHaveProperty("$defs");
+    expect(JSON.stringify(render.inputSchema).length).toBeLessThan(20_000);
     await client.close();
   });
 

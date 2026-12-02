@@ -183,7 +183,7 @@ export class ReviewRunner {
         prompt,
         this.conn.context,
         REVIEW_LOCAL_TOOLS,
-        this.conn.routine(model),
+        await this.conn.routine(model),
         false,
         { ephemeral: true, canvasTools: REVIEW_CANVAS_TOOLS, label: "Reviewer" },
       );

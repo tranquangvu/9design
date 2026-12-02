@@ -403,6 +403,10 @@ export const GetSelectionInput = z.object({
     .max(10)
     .optional()
     .describe("Read these layers (Figma ids) instead of the current selection"),
+  dsl: z
+    .boolean()
+    .optional()
+    .describe("Also return the flat DSL (exact Figma properties of every layer). Default: HTML only"),
 });
 export type GetSelectionInput = z.infer<typeof GetSelectionInput>;
 
