@@ -164,7 +164,9 @@ const RenderHtmlSchema = z.object({
     .string()
     .max(64)
     .optional()
-    .describe("Id of the plan_flow page this is: sets its size, name and place in the flow's section"),
+    .describe(
+      "Id of the plan_flow page this is: sets its size, name and place in the flow's section (on the flow's own Figma page)",
+    ),
   besideId: z
     .string()
     .optional()
@@ -204,6 +206,8 @@ interface RenderTarget {
   side: "right" | "below" | undefined;
   /** The flow's section, for a page drawn for the first time. */
   section: string | undefined;
+  /** The flow's own Figma page, for a page drawn for the first time. */
+  figmaPage: string | undefined;
   /** The flow page this design is. */
   page: Flow["pages"][number] | undefined;
   device: (typeof DEVICES)[DeviceId] | undefined;
@@ -226,7 +230,9 @@ async function renderTarget(input: RenderHtmlInput, ctx: LocalToolContext): Prom
   const requestedHeight = input.height ?? device?.height;
   const height = requestedHeight ?? page?.height ?? (flow?.kind === "responsive" ? undefined : flow?.height);
   const name = input.name ?? page?.name;
-  const section = page && !replaceId && !page.frameId && !page.sourceId && flow!.section ? flow!.section : undefined;
+  const fresh = !!page && !replaceId && !page.frameId && !page.sourceId;
+  const section = fresh && flow!.section ? flow!.section : undefined;
+  const figmaPage = fresh && flow!.figmaPage ? flow!.figmaPage : undefined;
   // Responsive versions sit to the right of their source, states below it.
   if (page?.sourceId && !page.frameId && !replaceId && !besideId) {
     besideId = page.sourceId;
@@ -249,7 +255,7 @@ async function renderTarget(input: RenderHtmlInput, ctx: LocalToolContext): Prom
       // keep the defaults
     }
   }
-  return { width, height, layerName, replaceId, besideId, side, section, page, device };
+  return { width, height, layerName, replaceId, besideId, side, section, figmaPage, page, device };
 }
 
 type DslRecord = Record<string, unknown>;
@@ -339,7 +345,7 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(mode ? { mode } : {}),
     ...(section ? { section } : {}),
     ...(besideId && !replaceId ? { beside: { id: besideId, side: target.side ?? "right" } } : {}),
-    ...(input.page ? { page: input.page } : {}),
+    ...((input.page ?? target.figmaPage) ? { page: input.page ?? target.figmaPage } : {}),
   })) as RenderResult;
   if (page) ctx.flow?.rendered(page.id, rendered.rootId);
   // data-shared blocks become one component (made once, reused on every page).
@@ -453,7 +459,7 @@ export const LOCAL_TOOLS = {
 
   plan_flow: define({
     description:
-      "Plan a multi-screen design (an app, a feature, a user flow) before drawing it: every screen, its purpose and content, and which screens lead to which. The screens are then built one by one into one section of the canvas and linked as a clickable prototype.",
+      "Plan a multi-screen design (an app, a feature, a user flow) before drawing it: every screen, its purpose and content, and which screens lead to which. The screens are then built one by one on a Figma page of their own (named after the flow), side by side in one section, and linked as a clickable prototype.",
     schema: PlanFlowInput,
     async run(plan, ctx) {
       if (!ctx.flow) throw new Error("Flows are not available here.");

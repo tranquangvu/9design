@@ -137,6 +137,8 @@ export class FlowRunner {
     this.stopRequested = false;
     // Show the new status (an approved plan is building) before the diagram, which takes a moment.
     this.send();
+    if (flow.figmaPage && !flow.diagramId && !flow.pages.some((p) => p.frameId))
+      this.conn.notify(`The ${flow.pages.length} screens are drawn on a page of their own: "${flow.figmaPage}".`);
     try {
       if ((flow.kind ?? "flow") === "flow" && !flow.diagramId) await this.drawDiagram(flow);
       for (
@@ -219,7 +221,7 @@ export class FlowRunner {
       const converted = await htmlToDsl({ html, width, ...(ds ? { design: htmlDesign(ds.system) } : {}) });
       const rendered = (await this.conn.callTool(
         "render",
-        { nodes: converted.nodes, section: flow.section },
+        { nodes: converted.nodes, section: flow.section, ...(flow.figmaPage ? { page: flow.figmaPage } : {}) },
         "agent",
       )) as RenderResult;
       flow.diagramId = rendered.rootId;

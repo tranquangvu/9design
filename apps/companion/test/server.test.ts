@@ -1191,6 +1191,9 @@ describe("flows: plan an app, build every page, link the prototype", () => {
       "Quill · flow",
       "Quill · flow",
     ]);
+    // Several screens get a Figma page of their own, named after the flow.
+    expect(flow.figmaPage).toBe("Quill");
+    expect([diagram, ...renders].map((r) => r!.input.page)).toEqual(["Quill", "Quill", "Quill", "Quill"]);
     expect(renders[0]!.input.nodes[0]).toMatchObject({ name: "Welcome", width: 390, height: 844 });
     expect(renders[0]!.input.nodes.some((n: any) => n.link === "sign-up")).toBe(true);
     expect(calls.find((c) => c.name === "link_flow")!.input).toEqual({
@@ -1209,6 +1212,7 @@ describe("flows: plan an app, build every page, link the prototype", () => {
       return typeof last === "string" ? last : last.map((b: any) => b.text ?? "").join("");
     });
     expect(prompts.some((t: string) => t.includes("Build page 2/3") && t.includes('flowPage: "sign-up"'))).toBe(true);
+    expect((await p.next("notice")).text).toBe('The 3 screens are drawn on a page of their own: "Quill".');
     expect((await p.next("notice")).text).toMatch(/Built 3\/3 pages of "Quill"/);
     p.close();
   });

@@ -186,7 +186,8 @@ export default function GetStartedPage() {
               <PromptShot />
               <p className="mt-5">
                 The status line shows each phase: Researching, Planning, Building, Verifying. An app is built page by
-                page into one Figma section and linked as a prototype; press Present to click through it.
+                page on a Figma page of its own, in one section, and linked as a prototype; press Present to click
+                through it.
               </p>
             </Step>
 

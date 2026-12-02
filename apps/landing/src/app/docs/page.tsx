@@ -283,8 +283,9 @@ export default function DocsPage() {
             <DocSection id="apps" title="Full flows and apps">
               <p>
                 Ask for an app, a feature or a flow, and the agent plans the user journey first: every screen, what it
-                holds and where it leads. It then builds each page into one Figma section, in one design language, and
-                links them as a clickable prototype. Press Present to click through. Progress shows in the plugin.
+                holds and where it leads. It then builds each page on a Figma page of its own, in one section and one
+                design language, and links them as a clickable prototype. Press Present to click through. Progress shows
+                in the plugin.
               </p>
             </DocSection>
 
