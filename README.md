@@ -30,7 +30,7 @@ Full list: [docs/features.md](docs/features.md).
 - Node.js 22+ and pnpm 10+
 - Figma desktop (to load a development plugin; it then also runs in Figma on the web)
 - An API key (Anthropic, OpenAI, Gemini or OpenAI-compatible), or Claude Code / Codex signed in
-- Chrome, Chromium, Edge or Brave for `render_html` (or `9design browser install`)
+- Nothing else: `render_html` uses Chrome, Chromium, Edge or Brave if you have one, and otherwise downloads Chrome Headless Shell once (about 100 MB, into `~/.9design/browsers`)
 
 ## Quick start
 

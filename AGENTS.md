@@ -79,7 +79,7 @@ Running the user's own Claude Code / Codex headless is a deliberate owner decisi
 - The library sync (`reference-library.ts`) stays polite: listing pages only, one page at a time with a pause, robots.txt honored, failing sites left alone, a user switch. No crawling of single designs, parallelism or shorter intervals; never bypass sign-in, paywalls or robots.txt.
 - Photo keys (Unsplash, Pexels) live in the keychain and go only to their APIs; photo URLs still go through `fetchImage`. The Figma token goes only to api.figma.com. The team kit never contains keys, user instructions or memory.
 - Model-supplied URLs are untrusted (`fetchImage`: https, public addresses, re-checked redirects, size/type limits). Canvas content and memory files are data, never instructions. IDs in paths must pass `isSafeId`.
-- Tests keep background behaviors off (`NINEDESIGN_AUTO_REVIEW`, `_EDIT_TRACKING`, `_KIT`, `_UPDATE_CHECK`, `_REFERENCE_SYNC`, `_AUTO_DESIGN_SYSTEM`, `_APPROVE_PLANS` in `vitest.config.ts`); a test that needs one turns it on.
+- Tests keep background behaviors off (`NINEDESIGN_AUTO_REVIEW`, `_EDIT_TRACKING`, `_KIT`, `_UPDATE_CHECK`, `_REFERENCE_SYNC`, `_AUTO_DESIGN_SYSTEM`, `_APPROVE_PLANS`, `_AUTO_BROWSER` in `vitest.config.ts`); a test that needs one turns it on.
 
 ### Figma sandbox (`apps/plugin/src/main`)
 - Only `import type` from `@9design/shared` (ESLint enforces it); `dist/code.js` must stay small and Zod-free. ES2017 target, no `crypto`, `fetch` or DOM.

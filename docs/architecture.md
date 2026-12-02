@@ -403,4 +403,4 @@ The companion holds an API key, listens on localhost and fetches URLs chosen by 
 - Tool calling quality on OpenAI-compatible endpoints depends on the model and the server.
 - `networkAccess.allowedDomains` lists `localhost:7777`. Figma's docs suggest this is allowed with a `reasoning`, but Community review has not been tried yet.
 - No progressive rendering yet: a render appears when its tool input is complete.
-- `render_html` needs a Chrome-family browser (or `9design browser install`). Its conversion is approximate where CSS and auto layout differ: uneven gaps become spacers, wrapped flows become rows, transforms and pseudo-elements are dropped, and Figma may wrap a line differently from Chrome.
+- `render_html` needs a Chrome-family browser; without one, the companion downloads Chrome Headless Shell once ([html.md](html.md#browser)). Its conversion is approximate where CSS and auto layout differ: uneven gaps become spacers, wrapped flows become rows, transforms and pseudo-elements are dropped, and Figma may wrap a line differently from Chrome.

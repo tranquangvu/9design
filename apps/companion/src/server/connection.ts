@@ -19,6 +19,7 @@ import { replyToComment } from "../comments";
 import { compactLimit } from "../compaction";
 import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
 import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
+import { browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
 import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
 import { planContext } from "../plan";
@@ -97,6 +98,8 @@ export interface TurnOptions {
 export class Connection {
   private authed = false;
   private authTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Stops telling this plugin about the renderer download. */
+  private stopBrowserNotes?: () => void;
   /** Set while this socket's pairing code is shown and waits for the plugin to send it back. */
   private pairing: PairingTicket | null = null;
   projectId = "";
@@ -157,6 +160,7 @@ export class Connection {
     ws.on("close", () => {
       clearTimeout(this.authTimer);
       this.pairing?.withdraw();
+      this.stopBrowserNotes?.();
       this.turn?.abort();
       this.tools.rejectAll("The Figma plugin disconnected");
       this.kit.stop();
@@ -260,7 +264,30 @@ export class Connection {
       ...(update ? { update } : {}),
     });
     log(`plugin connected (project ${projectId})`);
+    this.watchBrowserSetup();
     void this.kit.start();
+  }
+
+  /** The renderer is downloaded on a computer without a browser: the plugin says so, then when it is ready. */
+  private watchBrowserSetup() {
+    const downloading = () =>
+      this.notify(
+        "Setting up the renderer for the first time: Chrome Headless Shell (about 100 MB, into ~/.9design/browsers). Designs start once it is ready.",
+      );
+    if (browserSetup().state === "downloading") downloading();
+    let state = browserSetup().state;
+    this.stopBrowserNotes?.();
+    this.stopBrowserNotes = onBrowserSetup((s) => {
+      const was = state;
+      state = s.state;
+      if (s.state === "downloading" && was !== "downloading") downloading();
+      if (s.state === "ready") this.notify("The renderer is ready.");
+      if (s.state === "failed")
+        this.send({
+          type: "error",
+          message: `Could not download the renderer (${s.error}). Install Google Chrome, Edge or Brave, or run 9design browser install, then try again.`,
+        });
+    });
   }
 
   private startAuthTimer(ms: number) {

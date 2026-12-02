@@ -70,8 +70,9 @@ export default function GetStartedPage() {
                   web.
                 </li>
                 <li>
-                  <b className="text-ink">Chrome, Chromium, Edge or Brave</b> on the same computer. 9design uses it in
-                  the background to lay out designs. No browser? <Code>9design browser install</Code> downloads one.
+                  <b className="text-ink">Nothing else to install for layout.</b> 9design lays designs out in the
+                  background with Chrome, Edge or Brave if you have one. If not (a Mac with only Safari), the companion
+                  downloads a windowless Chrome once, about 100 MB, and keeps it in its own folder.
                 </li>
                 <li>
                   <b className="text-ink">A model</b>: an API key from Anthropic, OpenAI, Google (Gemini) or any
