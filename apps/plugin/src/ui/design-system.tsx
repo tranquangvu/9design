@@ -253,7 +253,7 @@ export function DesignSystemPanel({
             )}
           >
             <span
-              className="size-6 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]"
+              className="size-6 rounded-full shadow-[inset_0_0_0_1px_var(--swatch-edge)]"
               style={{
                 background: custom ? ds.brandColor! : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)",
               }}
@@ -294,7 +294,7 @@ export function DesignSystemPanel({
               return (
                 <div key={token} className="flex items-center gap-2">
                   <label
-                    className="relative size-6 shrink-0 cursor-pointer rounded-md shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15)]"
+                    className="relative size-6 shrink-0 cursor-pointer rounded-md shadow-[inset_0_0_0_1px_var(--swatch-edge)]"
                     style={{ background: value }}
                   >
                     <input
@@ -471,7 +471,7 @@ function Swatch({ label, color, on, onClick }: { label: string; color: string; o
         on && "border-ring",
       )}
     >
-      <span className="size-6 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]" style={{ background: color }} />
+      <span className="size-6 rounded-full shadow-[inset_0_0_0_1px_var(--swatch-edge)]" style={{ background: color }} />
       <span className="max-w-full truncate text-[10px]">{label}</span>
     </button>
   );
