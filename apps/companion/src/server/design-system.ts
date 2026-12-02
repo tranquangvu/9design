@@ -4,6 +4,7 @@ import {
   parseDesignSystem,
   STYLE_PRESETS,
   type DesignSystem,
+  type DesignSurvey,
   type DesignSystemState,
   type FileDesignSummary,
   type RenderResult,
@@ -11,6 +12,7 @@ import {
 
 import { componentsHtml, INTERACTIVE_SETS } from "../design/components";
 import { defaultIcons, ensureIcons, resolveIconRefs, SLOT_ICONS } from "../design/icons";
+import { learnDesignSystem } from "../design/learn";
 import {
   applyPayload,
   deleteDesignSystem,
@@ -19,8 +21,10 @@ import {
   iconName,
   loadDesignSystem,
   loadFileDesignSystem,
+  loadLearnedDesign,
   saveDesignSystem,
   saveFileDesignSystem,
+  saveLearnedDesign,
   STYLE_GUIDE_PAGE,
   styleGuideHtml,
 } from "../design/system";
@@ -91,13 +95,20 @@ export class DesignSystems {
     await this.detect();
     if (await loadFileDesignSystem(this.conn.projectId)) return null;
 
+    // Existing screens with a style of their own: the system matches them instead of the neutral default.
+    const learned = await loadLearnedDesign(this.conn.projectId);
+    const s = learned?.learned.style.summary;
     this.conn.send({
       type: "notice",
-      text: "This file has no design system yet, so the default one (neutral, Inter) is set up first: every design binds to its tokens. Change it any time in the Design System panel.",
+      text: learned
+        ? `This file has no design system yet, so one is set up from your existing designs first (${[s?.font, s?.brandColor, s?.mode].filter(Boolean).join(", ")}): every design binds to its tokens. Change it any time in the Design System panel.`
+        : "This file has no design system yet, so the default one (neutral, Inter) is set up first: every design binds to its tokens. Change it any time in the Design System panel.",
     });
     try {
-      const applied = await this.setFromTool(DEFAULT_DESIGN_SYSTEM);
-      return `There was no design system, so the default one was applied before this render (layers that match it are bound). Use its tokens from now on, or change it with set_design_system if the product needs other colors or fonts. ${applied}`;
+      const applied = await this.setFromTool(learned?.learned.system ?? DEFAULT_DESIGN_SYSTEM);
+      return learned
+        ? `There was no design system, so one learned from the file's existing designs was applied before this render (their fonts, colors and radius; layers that match it are bound). Use its tokens from now on. ${applied}`
+        : `There was no design system, so the default one was applied before this render (layers that match it are bound). Use its tokens from now on, or change it with set_design_system if the product needs other colors or fonts. ${applied}`;
     } catch (err) {
       // The design still renders, with plain values.
       this.ensureFailed = true;
@@ -129,7 +140,7 @@ export class DesignSystems {
       components: count(raw?.components),
       libraryComponents: count(raw?.libraryComponents),
     };
-    if (!hasOwnDesignSystem(summary)) return;
+    if (!hasOwnDesignSystem(summary)) return this.learn();
     await saveFileDesignSystem(projectId, { since: new Date().toISOString(), detected: true, summary });
 
     const parts = [
@@ -142,6 +153,20 @@ export class DesignSystems {
       `This file already has its own design system (${parts.join(", ")}), so 9design designs with it and adds none of its own. To use a 9design system instead, apply one in the Design System panel.`,
     );
     await this.conn.sendWorkspace();
+  }
+
+  /**
+   * No design system anywhere, maybe screens: learn their fonts, colors and radius, so the system the
+   * model (or the default step) sets up matches them. Learned again on every connection: designs change.
+   */
+  private async learn() {
+    const survey = (await this.conn.callTool("survey_designs", {}, "agent")) as DesignSurvey | null;
+    const learned = survey && Array.isArray(survey.fonts) ? learnDesignSystem(survey) : null;
+    await saveLearnedDesign(
+      this.conn.projectId,
+      learned ? { at: new Date().toISOString(), frames: survey?.frames ?? 0, learned } : null,
+    );
+    if (learned) await this.conn.sendWorkspace();
   }
 
   /** The user keeps the file's own design system ("This file already has its own styles"), or stops keeping it. */

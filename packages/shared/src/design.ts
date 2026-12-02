@@ -233,6 +233,39 @@ export interface FileDesignSystem {
   summary?: FileDesignSummary;
 }
 
+/** A value and how often the existing designs use it (characters for fonts and text colors, layers otherwise). */
+export interface SurveyCount<T = string> {
+  key: T;
+  count: number;
+}
+
+/** What the existing designs are made of (internal `survey_designs`), most used first. */
+export interface DesignSurvey {
+  texts: number;
+  frames: number;
+  fonts: SurveyCount[];
+  /** Fonts of text at 24px or larger. */
+  headingFonts: SurveyCount[];
+  textColors: SurveyCount[];
+  fills: SurveyCount[];
+  /** Fills of the screens themselves. */
+  backgrounds: SurveyCount[];
+  strokes: SurveyCount[];
+  /** Corner radii (px) of rounded surfaces smaller than a screen. */
+  radii: SurveyCount<number>[];
+  /** Fills of containers smaller than a screen (cards, panels, inputs). */
+  surfaces?: SurveyCount[];
+  /** Font sizes (px) by characters: the type scale. */
+  fontSizes?: SurveyCount<number>[];
+  /** Font styles ("Regular", "Semi Bold", …) by characters. */
+  fontWeights?: SurveyCount[];
+  /** Auto layout gaps and padding (px). */
+  gaps?: SurveyCount<number>[];
+  paddings?: SurveyCount<number>[];
+  /** Drop shadows as "y/blur/alpha%". */
+  shadows?: SurveyCount[];
+}
+
 /** Enough of a design system to design with: then 9design uses it and never adds its own. */
 export function hasOwnDesignSystem(s: FileDesignSummary): boolean {
   return s.libraryComponents > 0 || s.components >= 3 || s.textStyles >= 3 || s.colors >= 5;

@@ -202,6 +202,9 @@ export class Connection {
         return this.flows.run(msg.model ?? null);
       case "focus":
         this.context = msg.context;
+        // Once the editor is known: look at the file's design system (or learn one) before the first prompt,
+        // so the Design panel already starts from it.
+        void this.designSystems.detect();
         return this.hub.touch(this);
       case "tool_result":
         return this.tools.settle(msg);

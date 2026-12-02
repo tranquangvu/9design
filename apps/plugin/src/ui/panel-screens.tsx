@@ -61,11 +61,13 @@ export function ModelsScreen() {
 export function DesignScreen() {
   const state = useAppStore((s) => s.workspace?.designSystem ?? null);
   const fileSystem = useAppStore((s) => !!s.workspace?.fileDesignSystem);
+  const learned = useAppStore((s) => s.workspace?.learnedDesignSystem ?? null);
   const notice = useAppStore((s) => s.notice);
   return (
     <DesignSystemPanel
       state={state}
       fileSystem={fileSystem}
+      learned={learned}
       send={app.send}
       error={notice}
       onClose={() => app.closePanel(true)}

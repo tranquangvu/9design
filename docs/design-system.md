@@ -129,6 +129,28 @@ Many files already have one: local variables, styles and components, or a team l
 - **Never over the user's styles:** what 9design writes (the `Theme` collection, its variables, text and effect styles) is marked with plugin data. The first apply in a project stops, before writing anything, if the file has a `Theme` collection or text or effect styles with 9design's names that 9design did not make; the error names them, and the system is not kept. Later applies adopt unmarked same-named ones (`adopt`), since an older version wrote those before the mark existed.
 - **Not yet:** number variables (spacing, radius) of the file are not listed by `get_design_context`, and library variables, styles and components cannot be placed (only local ones).
 
+## A file with designs but no design system
+
+A file can have screens without any variables, styles or style guide. Then 9design learns the style from those screens, so new ones look like part of the same product instead of its neutral default.
+
+- **Survey:** when no own system is found, the plugin's internal `survey_designs` counts what the screens use, across every page except the Design System page and up to 20,000 layers: fonts (body, and headings at 24px or larger), the type scale and weights, text colors, fills (screen backgrounds and container surfaces apart), border colors, corner radii, auto layout gaps and padding, and drop shadows.
+- **Learned system** (`design/learn.ts`, from 5 text layers up), saved as `learned-design-system.json`:
+
+  | From the screens | Becomes |
+  | --- | --- |
+  | Most used font in the font list (headings' when they differ) | `font`, `headingFont` (fonts outside the list are named as missing) |
+  | Screen background | `background`, and `mode` (dark when its luminance is below 0.25) |
+  | Most used readable gray text, then a quieter one | `foreground`, `muted-foreground` |
+  | Most used color with a hue (fills count most) | `brandColor` |
+  | Neutral container fills | `card`, `muted` |
+  | Most used gray stroke | `border`, `input` |
+  | A red that is not the brand | `destructive` |
+  | Most used radius | `radius` (taken as rounded-lg) |
+  | Radius 0, tight padding (≤ 12px), roomy and round | style `lyra`, `nova`, `maia` (else `vega`) |
+
+- **Then:** the prompt gets an "Existing designs (their style)" section with all of it: the values above, plus the type scale, weights, spacing rhythm and shadows, which a design system does not hold. It tells the model to set up the design system from these values, and to match everything else the screens show (layout, density, buttons, cards, inputs, navigation, icons). If the model does not, the learned system is applied at the first `render_html` instead of the default. The Design System panel starts from it too, with a note.
+- It is learned again on every connection (after the first `focus`), because the screens change. Once a system is applied, the learned one is no longer used.
+
 ## How the agent follows it
 
 - **No design system yet:** every new design should bind to tokens, so a project gets one before its first design.

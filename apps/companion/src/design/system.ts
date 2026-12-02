@@ -25,6 +25,7 @@ import { writePrivate } from "../config";
 import { projectDir } from "../sessions";
 import { ICON_COMPONENT_SIZE, ICON_REF, instanceResolver } from "./components";
 import { KIT_REFERENCE, KITS, kitCss } from "./kit";
+import type { Learned } from "./learn";
 import { mobileKitCss, mobileKitReference } from "./mobile-kit";
 
 /**
@@ -88,6 +89,31 @@ export async function saveDesignSystem(projectId: string, state: DesignSystemSta
 /** A design system that was saved but never written into the file (the apply was refused) is forgotten. */
 export async function deleteDesignSystem(projectId: string) {
   await rm(file(projectId), { force: true });
+}
+
+/** A design system learned from the file's existing designs (no system yet), with what it was learned from. */
+export interface LearnedDesignState {
+  at: string;
+  frames: number;
+  learned: Learned;
+}
+
+const learnedFile = (projectId: string) => join(projectDir(projectId), "learned-design-system.json");
+
+export async function loadLearnedDesign(projectId: string): Promise<LearnedDesignState | null> {
+  try {
+    const raw = JSON.parse(await readFile(learnedFile(projectId), "utf8")) as Partial<LearnedDesignState>;
+    const system = parseDesignSystem(raw.learned?.system);
+    if (!system || !raw.learned?.style || typeof raw.at !== "string") return null;
+    return { at: raw.at, frames: Number(raw.frames) || 0, learned: { system, style: raw.learned.style } };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLearnedDesign(projectId: string, state: LearnedDesignState | null) {
+  if (!state) await rm(learnedFile(projectId), { force: true });
+  else await writePrivate(learnedFile(projectId), JSON.stringify(state, null, 2) + "\n");
 }
 
 const fileChoice = (projectId: string) => join(projectDir(projectId), "file-design-system.json");

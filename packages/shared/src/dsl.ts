@@ -857,6 +857,8 @@ export const INTERNAL_TOOL_INPUTS = {
   nodes_exist: NodesExistInput,
   /** How much of a design system the file holds already (`FileDesignSummary`). */
   file_design_system: z.object({}),
+  /** Fonts, colors and radii the existing designs use (`DesignSurvey`). */
+  survey_designs: z.object({}),
   /** Size and type of nodes (render_html uses a replaced node's width by default). */
   node_info: NodesExistInput,
   link_flow: LinkFlowInput,

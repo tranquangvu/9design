@@ -46,9 +46,10 @@ pnpm build     # plugin + companion bundle
 ### Design system
 - New choices in `packages/shared/src/design.ts` (validated by `parseDesignSystem`); a new style also needs a kit entry in `design/kit.ts` that compiles (`test/design.test.ts`).
 - Names are a contract with users' files: shadcn variable names in a `Theme` collection, fixed text style names (`Heading/H1`), component set / variant / text property names (`Button`, `Variant=Outline, Size=Sm`, `Label`), Tailwind-like token names (`spacing/4`, `rounded/md`, `text-sm/font-medium`, `shadow/md`). Renaming a token needs an entry in `applyPayload`'s `renames`.
-- `apply_design_system`, `swap_components`, `nodes_exist`, `file_design_system` are internal (`INTERNAL_TOOL_INPUTS`); models never see them.
+- `apply_design_system`, `swap_components`, `nodes_exist`, `file_design_system`, `survey_designs` are internal (`INTERNAL_TOOL_INPUTS`); models never see them.
 - A file's own design system wins: never add 9design's on top of it (`DesignSystems.detect`, `file-design-system.json`), and never overwrite a collection or style 9design did not make (plugin data mark, `adopt` only after the project's first apply).
-- Every design binds to tokens: a project gets a design system before its first design (`set_design_system`, else `DesignSystems.ensure` applies the default). Spacing stays on the Tailwind scale (`snapSpacing`, `snapDslSpacing`).
+- A file with screens but no design system: learn their style (`survey_designs` → `design/learn.ts`) and set the system up from it, never the neutral default over a styled product.
+- Every design binds to tokens: a project gets a design system before its first design (`set_design_system`, else `DesignSystems.ensure` applies the learned one or the default). Spacing stays on the Tailwind scale (`snapSpacing`, `snapDslSpacing`).
 
 ### Skills
 - Claude Code format (`<name>/SKILL.md` + reference files); stay compatible.

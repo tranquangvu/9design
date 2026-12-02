@@ -217,6 +217,8 @@ export default function DocsPage() {
                 <b className="text-ink">Already have one?</b> When the file has its own variables, styles and
                 components, 9design designs with those and adds nothing of its own (a team library in use also counts,
                 though its components cannot be placed yet). It never overwrites a style or collection it did not make.
+                A file with screens but no design system gets one learned from those screens (fonts, colors, surfaces,
+                radius, density), and new designs follow their type scale, spacing and shadows.
               </p>
               <Table rows={TOKENS} mono={false} head={["In the file", "Names"]} />
               <p className="mt-4">
