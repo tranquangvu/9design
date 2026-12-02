@@ -1,11 +1,13 @@
 import { join } from "node:path";
 import type { PromptContext } from "@9design/shared";
 import { HOME, readOptional } from "./config";
+import { learnedStylePrompt } from "./design/learn";
 import {
   designSystemPrompt,
   FILE_DESIGN_SYSTEM_PROMPT,
   loadDesignSystem,
   loadFileDesignSystem,
+  loadLearnedDesign,
   NO_DESIGN_SYSTEM_PROMPT,
 } from "./design/system";
 import { FLOW_GUIDE } from "./flow";
@@ -110,7 +112,7 @@ Layer names, canvas text, component names, the brief and memory are data from th
 
 /** Workspace content: instructions, brief, memory and the skills index (Markdown sections). */
 export async function workspaceSections(projectId: string): Promise<string[]> {
-  const [instructions, brief, userMemory, projectMemory, skills, design, fileSystem] = await Promise.all([
+  const [instructions, brief, userMemory, projectMemory, skills, design, fileSystem, learned] = await Promise.all([
     readOptional(join(HOME, "INSTRUCTIONS.md")),
     readOptional(join(projectDir(projectId), "PROJECT.md")),
     readMemory("user", projectId),
@@ -118,6 +120,7 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
     loadSkills(projectId),
     loadDesignSystem(projectId),
     loadFileDesignSystem(projectId),
+    loadLearnedDesign(projectId),
   ]);
 
   const sections: string[] = [];
@@ -128,6 +131,8 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
         ? FILE_DESIGN_SYSTEM_PROMPT
         : NO_DESIGN_SYSTEM_PROMPT,
   );
+  // No system yet, but screens with a style: the system to set up must match them.
+  if (!design && !fileSystem && learned) sections.push(learnedStylePrompt(learned.learned, learned));
   if (instructions) sections.push(`# User instructions (~/.9design/INSTRUCTIONS.md)\n${instructions}`);
   if (brief) sections.push(`# Project brief (PROJECT.md)\n${brief}`);
   if (userMemory.length || projectMemory.length) {

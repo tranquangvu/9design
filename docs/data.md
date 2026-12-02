@@ -22,6 +22,7 @@
         ├── MEMORY.md               decisions for this project
         ├── design-system.json      the chosen design system (+ when it was applied, style guide frame id)
         ├── file-design-system.json the project keeps the file's own design system (chosen or detected)
+        ├── learned-design-system.json  a design system learned from the file's screens (no system yet)
         ├── skills.json             skills switched off for this project
         ├── skills/<name>/SKILL.md  project-only skills
         └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model: transcript, context size, the summary a compacted thread starts from)

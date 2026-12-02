@@ -772,10 +772,40 @@ describe("design system setup", () => {
   });
 
   const NO_FILE_SYSTEM = { colors: 0, textStyles: 0, components: 0, libraryComponents: 0 };
-  const dsPlugin = (calls: { name: string; input: any }[], fileSystem = NO_FILE_SYSTEM, applyError?: string) =>
+  const c = <T>(key: T, count: number) => ({ key, count });
+  const NO_DESIGNS = {
+    texts: 0,
+    frames: 0,
+    fonts: [],
+    headingFonts: [],
+    textColors: [],
+    fills: [],
+    backgrounds: [],
+    strokes: [],
+    radii: [],
+  };
+  /** Screens in Manrope with an indigo brand, 8px radius, no design system. */
+  const STYLED_DESIGNS = {
+    texts: 120,
+    frames: 4,
+    fonts: [c("Manrope", 3000)],
+    headingFonts: [c("Manrope", 400)],
+    textColors: [c("#111827", 2500), c("#6b7280", 600)],
+    fills: [c("#ffffff", 40), c("#4f46e5", 20)],
+    backgrounds: [c("#ffffff", 4)],
+    strokes: [c("#e5e7eb", 30)],
+    radii: [c(8, 40)],
+  };
+  const dsPlugin = (
+    calls: { name: string; input: any }[],
+    fileSystem = NO_FILE_SYSTEM,
+    applyError?: string,
+    designs: object = NO_DESIGNS,
+  ) =>
     new FakePlugin("null", (name, input) => {
       calls.push({ name, input });
       if (name === "file_design_system") return fileSystem;
+      if (name === "survey_designs") return designs;
       if (name === "apply_design_system") {
         if (applyError) throw new Error(applyError);
         return { variables: 93, textStyles: 52, warnings: [] };
@@ -943,6 +973,35 @@ describe("design system setup", () => {
     }
   });
 
+  it("learns the style of existing designs when the file has no design system", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls, NO_FILE_SYSTEM, undefined, STYLED_DESIGNS);
+      await p.pair("proj-ds-learn");
+      const start = api.requests.length;
+      api.script({ blocks: [{ type: "text", text: "ok" }] });
+      p.prompt("add a billing page");
+      await p.next("turn_end");
+
+      const system = api.requests[start]!.system[1].text as string;
+      expect(system).toContain("# Design system (none yet)");
+      expect(system).toContain("# Existing designs (their style)");
+      expect(system).toContain("- Fonts: Manrope");
+      expect(system).toContain("- Brand / accent color: #4F46E5");
+
+      p.send({ type: "get_workspace" });
+      expect((await p.next("workspace")).workspace.learnedDesignSystem).toMatchObject({
+        font: "Manrope",
+        brandColor: "#4F46E5",
+        radius: 0.5,
+      });
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
+
   it("keeps the file's system when the user says so, and applying one from the panel ends that", async () => {
     const calls: { name: string; input: any }[] = [];
     const p = dsPlugin(calls);
@@ -976,6 +1035,32 @@ describe("design system setup", () => {
     expect((await p.next("error")).message).toMatch(/its own text style "Heading\/H1"/);
     expect((await p.next("workspace")).workspace.designSystem).toBeNull();
     p.close();
+  });
+
+  it.skipIf(!chrome)("applies the learned design system, not the default, before the first new design", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls, NO_FILE_SYSTEM, undefined, STYLED_DESIGNS);
+      await p.pair("proj-ds-learn-apply");
+      const html = `<div class="bg-background p-6"><h1 class="text-2xl text-foreground">Billing</h1></div>`;
+      api.script(
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "text", text: "done" }] },
+      );
+      p.prompt("a billing page");
+      expect((await p.next("notice")).text).toMatch(
+        /set up from your existing designs first \(Manrope, #4F46E5, light\)/,
+      );
+      await p.next("turn_end");
+      const apply = calls.find((c) => c.name === "apply_design_system")!;
+      const font = (k: string) => apply.input.strings.find((t: any) => t.name === `font/${k}`)?.value;
+      expect([font("sans"), font("heading")]).toEqual(["Manrope", "Manrope"]);
+      expect(apply.input.colors.find((t: any) => t.name === "primary").values[0]).toBe("#4F46E5");
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
   });
 
   it.skipIf(!chrome)(

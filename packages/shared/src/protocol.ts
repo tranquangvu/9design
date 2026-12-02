@@ -153,6 +153,8 @@ export interface Workspace {
   designSystem: DesignSystemState | null;
   /** The project uses the file's own design system (no 9design system is added). */
   fileDesignSystem?: FileDesignSystem | null;
+  /** No system yet: one learned from the file's existing designs, what the panel starts from. */
+  learnedDesignSystem?: DesignSystem | null;
   /** Review every new design automatically (then fix what the reviewer finds). */
   autoReview: boolean;
   /** Plans for new screens and flows wait for the user's approval before anything is drawn. */

@@ -14,7 +14,7 @@ import {
   storePhotoKey,
   writePrivate,
 } from "../config";
-import { loadDesignSystem, loadFileDesignSystem } from "../design/system";
+import { loadDesignSystem, loadFileDesignSystem, loadLearnedDesign } from "../design/system";
 import { deleteMemory, readMemory } from "../memory";
 import { verifyPhotoKey } from "../photos";
 import { providerLabel } from "../providers";
@@ -52,6 +52,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     cached,
     library,
     fileDesignSystem,
+    learned,
   ] = await Promise.all([
     readOptional(join(projectDir(projectId), "PROJECT.md")),
     readOptional(join(HOME, "INSTRUCTIONS.md")),
@@ -67,6 +68,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     referenceCacheCount(),
     libraryStatus(),
     loadFileDesignSystem(projectId),
+    loadLearnedDesign(projectId),
   ]);
 
   return {
@@ -84,6 +86,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     paths: { home: HOME, project: projectDir(projectId) },
     designSystem,
     fileDesignSystem,
+    learnedDesignSystem: designSystem || fileDesignSystem ? null : (learned?.learned.system ?? null),
     autoReview: conn.autoReview(),
     approvePlans: conn.approvePlans(),
     spend: { ...spend, budgetUsd: config.budgetUsd ?? null },

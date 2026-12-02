@@ -76,8 +76,11 @@ export function DesignSystemPanel({
   firstRun,
   onSkip,
   fileSystem,
+  learned,
 }: {
   state: DesignSystemState | null;
+  /** Learned from the file's existing designs: what a project without a system starts from. */
+  learned?: DesignSystem | null;
   /** The project designs with the file's own design system. */
   fileSystem?: boolean;
   send: (msg: ClientMessage) => void;
@@ -88,7 +91,7 @@ export function DesignSystemPanel({
   /** Leave the step (the file already has its own styles or a team library). */
   onSkip?: () => void;
 }) {
-  const [ds, setDs] = useState<DesignSystem>(state?.system ?? DEFAULT_DESIGN_SYSTEM);
+  const [ds, setDs] = useState<DesignSystem>(state?.system ?? learned ?? DEFAULT_DESIGN_SYSTEM);
   const [saving, setSaving] = useState(false);
   useEffect(() => setSaving(false), [state, error]);
   const set = <K extends keyof DesignSystem>(key: K, value: DesignSystem[K]) => setDs((d) => ({ ...d, [key]: value }));
@@ -159,6 +162,15 @@ export function DesignSystemPanel({
               )}
             </p>
           </div>
+        )}
+        {learned && !state && !fileSystem && (
+          <Alert>
+            <InfoIcon />
+            <AlertDescription>
+              Learned from the designs already in this file: their fonts, colors, radius and density. Adjust anything,
+              then apply it so new screens match the old ones.
+            </AlertDescription>
+          </Alert>
         )}
         {fileSystem && !state?.appliedAt && (
           <Alert>
