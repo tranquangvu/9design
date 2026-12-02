@@ -104,6 +104,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 3. An API adapter (`providers/*.ts`) streams the provider's API, or a CLI driver (`cli/*.ts`) spawns the CLI. Text deltas go to the UI as `text_delta` and into the session log.
 4. For each tool call the input is validated with Zod (`executeTool`, or the MCP SDK for CLIs). Local tools run in place. Canvas tools first get their assets resolved (icons and images downloaded), then go to the plugin as `tool_call`. The plugin replies with `tool_result`. Screenshots go back as images in each provider's format.
 5. The loop repeats (max 40 steps, room for research plus the build) until the model ends its turn. The session is saved, then `turn_end` reports token usage and the model.
+6. When the prompt's whole job is over (the turn, the flow it started, the review rounds), the companion sends a recap, like the one Claude shows when it is done (`summary`, `server/summary.ts`). It is written from what happened, not by the model: done or stopped, the frames worked on (by layer name), the flow (screens built, its page, prototype links, screens that failed), the review (score from first to last round, issues fixed and still open), then what is left (open issues, screens to build, Present to click through). It is kept in the session's log (`{role: "summary"}`), so a reopened session shows it and the next prompt's recap of missed turns includes it. A job that drew nothing (an answer in chat) has none.
 
 ### Research → plan → execute → verify
 

@@ -43,6 +43,7 @@ import {
   WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
+import type { JobSummary } from "@9design/shared";
 import { foldRepeats, summarizeRun, type ToolLine } from "./activity";
 import { cn } from "./lib/utils";
 import { parseMarkdown, type Block, type Inline, type ListBlock } from "./markdown";
@@ -57,7 +58,9 @@ export type ChatItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string; model?: string }
   | { kind: "tool"; callId: string; name: string; label: string; detail?: string; state: "running" | "ok" | "error" }
-  | { kind: "error" | "info"; text: string };
+  | { kind: "error" | "info"; text: string }
+  /** The recap when a prompt's whole job is over (turn, flow, review). */
+  | { kind: "summary"; summary: JobSummary };
 
 type ToolItem = Extract<ChatItem, { kind: "tool" }>;
 type ChatGroup =
@@ -387,8 +390,39 @@ const ChatRow = memo(function ChatRow({
           <span className="min-w-0 flex-1">{item.text}</span>
         </div>
       );
+    case "summary":
+      return <SummaryRow summary={item.summary} />;
   }
 });
+
+/** The recap at the end of a job, like Claude's: done or stopped, what was made, then what is left. */
+function SummaryRow({ summary }: { summary: JobSummary }) {
+  const done = summary.status === "done";
+  const Icon = done ? CircleCheckIcon : CircleAlertIcon;
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-card px-3 py-2.5 text-[12px] leading-[1.55]">
+      <span className={cn("flex items-center gap-1.5 font-medium", done ? "text-success" : "text-warning")}>
+        <Icon className="size-3.5 shrink-0" />
+        {summary.title}
+      </span>
+      <ul className="flex list-disc flex-col gap-1 pl-4 marker:text-muted-foreground">
+        {summary.points.map((p, i) => (
+          <li key={i}>{p}</li>
+        ))}
+      </ul>
+      {summary.next.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] font-medium text-muted-foreground">Next</span>
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-muted-foreground marker:text-muted-foreground">
+            {summary.next.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** One icon per kind of step (exported for the test that every tool has one). */
 export const TOOL_ICONS: Record<string, LucideIcon> = {

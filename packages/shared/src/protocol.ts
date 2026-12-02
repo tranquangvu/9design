@@ -484,8 +484,22 @@ export type ServerMessage =
   | { type: "notice"; text: string }
   /** A picture of the HTML the model is still writing (JPEG base64), or null to remove it. */
   | { type: "draft_preview"; image: string | null; width?: number; height?: number }
+  /** A prompt's whole job is over (its turn, flow and review): the recap, last in the chat. */
+  | { type: "summary"; summary: JobSummary }
   | { type: "error"; message: string };
+
+/** The recap at the end of a prompt's whole job: what was made, how the review went, what is left. */
+export interface JobSummary {
+  status: "done" | "stopped" | "failed";
+  title: string;
+  points: string[];
+  /** What is left: open review issues, screens to build, how to see the result. */
+  next: string[];
+}
 
 /** Simplified transcript entry for displaying a past session in the UI. */
 export type HistoryItem =
-  { role: "user"; text: string } | { role: "assistant"; text: string; model?: string } | { role: "tool"; name: string };
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string; model?: string }
+  | { role: "tool"; name: string }
+  | { role: "summary"; summary: JobSummary };

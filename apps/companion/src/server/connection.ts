@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION,
   type CanvasToolName,
   type ClientMessage,
+  type JobSummary,
   type ModelRef,
   type PromptContext,
   type RenderResult,
@@ -22,7 +23,7 @@ import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system"
 import { browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
 import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
-import { planContext } from "../plan";
+import { planContext, writesCanvas } from "../plan";
 import type { PluginHub } from "../mcp";
 import type { PhotoKeys } from "../photos";
 import { formatUserMessage } from "../prompt";
@@ -66,6 +67,7 @@ import { Recorder } from "./recorder";
 import { green, yellow } from "../terminal";
 import { CODE_LENGTH, type PairingGate, type PairingTicket } from "./pairing";
 import { ReviewRunner } from "./review-runner";
+import { jobSummary } from "./summary";
 import { ToolChannel } from "./tool-channel";
 import { availableUpdate } from "./update-check";
 import { endWith, errorMessage, log, modelLabel, type TurnEnd } from "./util";
@@ -98,6 +100,8 @@ export interface TurnOptions {
 export class Connection {
   private authed = false;
   private authTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The prompt's whole job running now (its turn, flow and review): what the recap at its end reports. */
+  private job: { roots: { id: string; name: string }[]; edits: number; reviewId: string | null } | null = null;
   /** Stops telling this plugin about the renderer download. */
   private stopBrowserNotes?: () => void;
   /** Set while this socket's pairing code is shown and waits for the plugin to send it back. */
@@ -205,7 +209,9 @@ export class Connection {
         if (this.turn || this.flows.isRunning || this.reviews.isRunning)
           return this.send({ type: "error", message: "A turn is already running." });
         if (!this.flows.resume()) return this.send({ type: "error", message: "This session has no flow to continue." });
-        return this.flows.run(msg.model ?? null);
+        this.startJob();
+        await this.flows.run(msg.model ?? null);
+        return this.endJob("done");
       case "focus":
         this.context = msg.context;
         // Once the editor is known: look at the file's design system (or learn one) before the first prompt,
@@ -432,6 +438,7 @@ export class Connection {
     }
 
     const model = msg.model ?? null;
+    this.startJob();
     const approved = await this.plans.promptStarted(msg.sessionId, msg.approvePlan);
     const end = await this.prompt(msg.sessionId, msg.text, msg.context, model, approved);
     this.plans.promptEnded(this.renderedRoots.length > 0);
@@ -443,6 +450,7 @@ export class Connection {
     if (this.flows.current?.status === "building") {
       if (finished) await this.flows.run(model);
       else await this.flows.pause();
+      return this.endJob(finished ? "done" : end.stopReason === "aborted" ? "stopped" : "failed");
     } else if (this.pendingReview) {
       const ids = this.pendingReview;
       this.pendingReview = null;
@@ -458,6 +466,7 @@ export class Connection {
         plan ? planContext(plan) : undefined,
       );
     }
+    await this.endJob(finished ? "done" : end.stopReason === "aborted" ? "stopped" : "failed");
   }
 
   private async prompt(
@@ -813,6 +822,8 @@ export class Connection {
 
     if (name === "get_selection") return this.withSelectionHtml(result, ds);
     if (name === "render" && source === "agent") this.noteRender(input, result);
+    // Edits in place (update, duplicate, annotate…) are part of the job too: the recap says what was edited.
+    else if (source === "agent" && this.job && writesCanvas(name, input)) this.job.edits++;
     return result;
   }
 
@@ -852,6 +863,51 @@ export class Connection {
       this.renderedRoots = this.renderedRoots.map((id) => (id === replaced ? rootId : id));
     }
     if (!this.renderedRoots.includes(rootId)) this.renderedRoots.push(rootId);
+    if (this.job) {
+      // The root's layer name comes with the render: the recap names frames without asking the plugin.
+      const nodes = (input as { nodes?: { parent?: string; name?: string }[] }).nodes ?? [];
+      const name = nodes.find((n) => !n.parent)?.name ?? "Frame";
+      const roots = this.job.roots.filter((r) => r.id !== replaced && r.id !== rootId);
+      this.job.roots = [...roots, { id: rootId, name }];
+    }
+  }
+
+  private startJob() {
+    this.job = { roots: [], edits: 0, reviewId: this.reviews.last?.id ?? null };
+  }
+
+  /**
+   * The prompt's job is over: send the recap (what was made, the review, what is left) and keep it in the
+   * session's log, so it is there when the session is opened again. Nothing for a job that drew nothing.
+   */
+  private async endJob(end: JobSummary["status"]) {
+    const job = this.job;
+    this.job = null;
+    if (!job) return;
+
+    const flow = this.flows.current;
+    const drawn = new Set(job.roots.map((r) => r.id));
+    const flowHere =
+      flow && (flow.pages.some((p) => p.frameId && drawn.has(p.frameId)) || drawn.has(flow.diagramId ?? ""))
+        ? flow
+        : null;
+    const last = this.reviews.last;
+    const review = last && last.id !== job.reviewId ? last : null;
+    // Stopped on the way (Stop during the build or the review): not "done", whatever the turn said.
+    const status = end === "done" && (flowHere?.status === "paused" || review?.status === "stopped") ? "stopped" : end;
+
+    // Edited in place: the recap names what the user had selected (the edit's subject).
+    const edited = job.edits ? this.context.selection.map((s) => s.name) : [];
+    const summary = jobSummary({ end: status, frames: job.roots, edited, edits: job.edits, flow: flowHere, review });
+    if (!summary) return;
+    // Saved first: a session opened as soon as the recap shows already has it.
+    const sessionId = this.currentSessionId;
+    const session = sessionId ? await loadSession(this.projectId, sessionId).catch(() => null) : null;
+    if (session) {
+      session.log.push({ role: "summary", summary });
+      await saveSession(session).catch(() => undefined);
+    }
+    this.send({ type: "summary", summary });
   }
 
   // ---------- workspace (Project panel) ----------

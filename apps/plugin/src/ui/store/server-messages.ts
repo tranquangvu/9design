@@ -76,6 +76,7 @@ export function historyToItems(history: HistoryItem[]): ChatItem[] {
       if (h.role === "tool")
         return { kind: "tool", callId: "", name: h.name, label: activityLabel(h.name), state: "ok" };
       if (h.role === "assistant") return { kind: "assistant", text: h.text, ...(h.model ? { model: h.model } : {}) };
+      if (h.role === "summary") return { kind: "summary", summary: h.summary };
       return { kind: "user", text: h.text };
     });
 }
@@ -185,6 +186,12 @@ const onNotice: Handler<"notice"> = (ctx, msg) => {
   else ctx.store.setState({ toast: msg.text });
 };
 
+// The job is over: its recap goes last in the chat, and the chat follows it.
+const onSummary: Handler<"summary"> = (ctx, msg) => {
+  ctx.feed.push({ kind: "summary", summary: msg.summary });
+  ctx.stick();
+};
+
 const onError: Handler<"error"> = (ctx, msg) => {
   if (selectErrorsInPanel(ctx.store.getState())) ctx.store.setState({ notice: msg.message });
   else ctx.feed.push({ kind: "error", text: msg.message });
@@ -210,6 +217,7 @@ export const SERVER_MESSAGE_HANDLERS: { [K in ServerMessage["type"]]: Handler<K>
   providers: onProviders,
   auth_error: onAuthError,
   pair_pending: onPairPending,
+  summary: onSummary,
   pair_wrong: onPairWrong,
   paired: onPaired,
   api_key_saved: onApiKeySaved,

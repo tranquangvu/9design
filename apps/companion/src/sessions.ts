@@ -102,7 +102,9 @@ export function threadRecap(session: Session, thread: Thread, upTo = session.log
       ? `User: ${item.text}`
       : item.role === "assistant"
         ? `Assistant${item.model ? ` (${item.model})` : ""}: ${item.text}`
-        : `[tool: ${item.name}]`,
+        : item.role === "summary"
+          ? `[${item.summary.title}: ${[...item.summary.points, ...item.summary.next].join(" ")}]`
+          : `[tool: ${item.name}]`,
   );
   let text = lines.join("\n");
   if (text.length > RECAP_CHARS) text = `…\n${text.slice(-RECAP_CHARS)}`;

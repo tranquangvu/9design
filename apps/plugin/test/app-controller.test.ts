@@ -359,6 +359,26 @@ describe("connection", () => {
     expect(pasted.state()).toMatchObject({ token: "typo", connectKey: 0, notice: "Invalid pairing token" });
   });
 
+  it("puts the job's recap last in the chat, live and from a session's history", () => {
+    const summary = { status: "done" as const, title: "Done", points: ['Worked on "Hero".'], next: [] };
+    const { server, state } = setup({ items: [{ kind: "assistant", text: "Drew the hero." }] });
+    server({ type: "summary", summary });
+    expect(state().items.at(-1)).toEqual({ kind: "summary", summary });
+
+    server({
+      type: "history",
+      sessionId: "s1",
+      items: [
+        { role: "user", text: "a hero" },
+        { role: "summary", summary },
+      ],
+    });
+    expect(state().items).toEqual([
+      { kind: "user", text: "a hero" },
+      { kind: "summary", summary },
+    ]);
+  });
+
   it("shows the code screen, counts wrong codes down and sends only digits", () => {
     const { app, server, sent, state } = setup();
     server({ type: "pair_pending", codeLength: 6, expiresInMs: 120_000, attempts: 3 });

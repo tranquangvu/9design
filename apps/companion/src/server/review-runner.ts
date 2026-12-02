@@ -35,6 +35,11 @@ export class ReviewRunner {
 
   constructor(private conn: Connection) {}
 
+  /** The running or last review (the job recap reports it). */
+  get last(): Review | null {
+    return this.review;
+  }
+
   get isRunning() {
     return this.running;
   }

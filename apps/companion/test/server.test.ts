@@ -1343,6 +1343,43 @@ describe("references: images attached to a prompt", () => {
   });
 });
 
+describe("the recap at the end of a prompt", () => {
+  it("sends a recap of what was drawn, keeps it in the session, and none for an answer in chat", async () => {
+    const p = new FakePlugin("null", (_name, input) => rendered(input));
+    await p.pair("proj-recap");
+
+    api.script({ blocks: [{ type: "text", text: "Frames are blocks of a layout." }] });
+    p.prompt("what is a frame?");
+    await p.next("turn_end");
+    await p.next("session"); // that answer's session; the next prompt starts another
+
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "render",
+            input: { nodes: [{ id: "n1", type: "frame", name: "Hero", width: 400, height: 200 }] },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Drew the hero." }] },
+    );
+    p.prompt("a hero section");
+    await p.next("turn_end");
+    const { summary } = await p.next("summary");
+    expect(summary).toEqual({ status: "done", title: "Done", points: ['Worked on "Hero".'], next: [] });
+    // Only the job that drew something has a recap.
+    expect(p.received.filter((m) => m.type === "summary")).toHaveLength(0);
+
+    const session = [...p.received].reverse().find((m) => m.type === "session") as { session: { id: string } };
+    p.send({ type: "load_session", sessionId: session.session.id });
+    const { items } = await p.next("history");
+    expect(items.at(-1)).toEqual({ role: "summary", summary });
+    p.close();
+  });
+});
+
 describe("references: text files and folders attached to a prompt", () => {
   it("lists the files for the model and hands them over with read_attachment, secrets left out", async () => {
     const p = new FakePlugin("null", () => ({ ok: true }));
