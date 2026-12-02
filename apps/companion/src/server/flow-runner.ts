@@ -23,6 +23,9 @@ export class FlowRunner {
   /** The session the flow belongs to. */
   private sessionId: string | null = null;
   private running = false;
+  /** Screens built in this run that wait for the review at its end (the first one is reviewed right away). */
+  private toReview: string[] = [];
+  private reviewedFirst = false;
   private stopRequested = false;
 
   constructor(private conn: Connection) {}
@@ -135,6 +138,8 @@ export class FlowRunner {
 
     this.running = true;
     this.stopRequested = false;
+    this.toReview = [];
+    this.reviewedFirst = false;
     // Show the new status (an approved plan is building) before the diagram, which takes a moment.
     this.send();
     if (flow.figmaPage && !flow.diagramId && !flow.pages.some((p) => p.frameId))
@@ -147,6 +152,14 @@ export class FlowRunner {
         page = nextPage(flow)
       ) {
         await this.buildPage(flow, page, sessionId, model);
+      }
+      // The other screens, reviewed together once they are all built: one reviewer turn and one fix round
+      // for the flow instead of a pair per screen (each re-reads the whole conversation).
+      if (flow.status === "building" && this.toReview.length && !this.stopRequested) {
+        const ids = flow.pages.flatMap((p) => (p.frameId && this.toReview.includes(p.frameId) ? [p.frameId] : []));
+        const names = flow.pages.filter((p) => p.frameId && ids.includes(p.frameId)).map((p) => p.name);
+        const review = await this.conn.reviews.run(sessionId, ids, `${flow.name}: ${names.join(", ")}`, model, 1);
+        if (review?.status === "stopped" || this.stopRequested) flow.status = "paused";
       }
       if (flow.status === "building") await this.finish(flow);
     } finally {
@@ -169,7 +182,7 @@ export class FlowRunner {
         ? pagePrompt(flow, page)
         : jobPrompt(flow, page, page.sourceId ? await this.conn.nodeHtml(page.sourceId) : undefined);
     // States and responsive versions follow an existing design: the routine model is enough.
-    const turnModel = kind === "states" || kind === "responsive" ? this.conn.routine(model) : model;
+    const turnModel = kind === "states" || kind === "responsive" ? await this.conn.routine(model) : model;
     const end = await this.conn.modelTurn(
       sessionId,
       `${PAGE_LABELS[kind]} ${index}/${flow.pages.length} · ${page.name}`,
@@ -184,11 +197,16 @@ export class FlowRunner {
     let stopped = this.stopRequested || STOPPED.includes(end.stopReason);
     // render_html (inside the turn) marks the page done; the type does not know the turn changed it.
     const built = () => (page.status as string) === "done";
-    // Review the page (one fix round) before moving on, so later pages copy a reviewed design language.
-    if (!stopped && built() && page.frameId && this.conn.autoReview() && flow.kind !== "states") {
+    // The first screen built is reviewed (one fix round) before moving on, so later screens copy a reviewed
+    // design language; the others are reviewed together at the end of the run.
+    const frameId = page.frameId;
+    const reviews = !stopped && built() && frameId && this.conn.autoReview() && flow.kind !== "states";
+    if (reviews && this.reviewedFirst) this.toReview.push(frameId);
+    else if (reviews) {
+      this.reviewedFirst = true;
       const review = await this.conn.reviews.run(
         sessionId,
-        [page.frameId],
+        [frameId],
         `${page.name}: ${page.purpose}`,
         model,
         1,

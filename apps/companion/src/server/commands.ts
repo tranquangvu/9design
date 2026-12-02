@@ -159,7 +159,7 @@ const COMMANDS: Record<string, Handler> = {
     const skill = (await loadSkills(conn.projectId, { includeDisabled: true })).find((s) => s.name === "ux-writing");
     const frames = c.context.selection.map((n) => `"${n.name}" (id ${n.id})`).join(", ");
     const text = `Translate ${frames} into ${c.arg}: for each, duplicate it next to the original, translate every text with get_texts and one update call, then check the layout with check_design and a screenshot and fix what breaks. Follow the localization part of the ux-writing skill.${skill ? `\n\n<skill name="ux-writing">\n${await skillBriefing(skill)}\n</skill>` : ""}`;
-    return turn(conn, c, text, false, conn.routine(c.model));
+    return turn(conn, c, text, false, await conn.routine(c.model));
   },
 
   "/brand": async (conn, c) => {

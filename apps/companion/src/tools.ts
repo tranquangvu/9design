@@ -20,7 +20,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   update:
     "Change properties of existing Figma nodes in place (text, colors, spacing, sizing, visibility, component properties) and/or delete nodes. Only the given properties change. Use Figma ids from get_selection or render results.",
   get_selection:
-    "Read the currently selected Figma nodes (or the layers given by ids) as flat DSL (ids are Figma node ids, token-bound colors appear as $names) and as HTML + Tailwind (html: one snippet per selected root, data-figma-id on every element) ready to edit and send back with render_html replaceId.",
+    "Read the currently selected Figma nodes (or the layers given by ids) as HTML + Tailwind (html: one snippet per selected root, data-figma-id on every element, token-bound colors as $names) ready to edit and send back with render_html replaceId, or to change with update by those ids. dsl: true also returns the flat DSL, only when you need exact Figma properties.",
   screenshot:
     "Render a PNG of a Figma node (default: the last rendered design, else the selection) so you can visually check the result.",
   get_design_context:
@@ -57,8 +57,23 @@ export interface ToolSpec {
   parameters: Record<string, unknown>;
 }
 
+/**
+ * A tool's input as JSON Schema, in its shorter form. The DSL's node types repeat the same properties, so
+ * writing shared parts once in $defs cut `render` from ~7k tokens to ~4.4k (sent on every step); small
+ * schemas are shorter inline. Memoized: tool lists are built for every turn.
+ */
+const schemas = new WeakMap<z.ZodType, Record<string, unknown>>();
 export function jsonSchema(schema: z.ZodType): Record<string, unknown> {
-  const { $schema: _ignored, ...json } = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
+  const known = schemas.get(schema);
+  if (known) return known;
+  const convert = (reused: "ref" | "inline") => {
+    const { $schema: _ignored, ...json } = z.toJSONSchema(schema, { io: "input", reused }) as Record<string, unknown>;
+    return json;
+  };
+  const shared = convert("ref");
+  const inline = convert("inline");
+  const json = JSON.stringify(shared).length < JSON.stringify(inline).length ? shared : inline;
+  schemas.set(schema, json);
   return json;
 }
 
@@ -97,6 +112,17 @@ export interface ToolContext {
 export type ToolOutcome = { ok: true; text: string; image?: ScreenshotResult } | { ok: false; error: string };
 
 /** Validate (models may stream incomplete or invented input) and run one tool call. */
+/**
+ * A canvas tool's result as the model gets it. get_selection reads the layers twice (DSL and HTML); the DSL
+ * is 2-3x longer and stays in the conversation for every later step, so it goes only when asked for.
+ * Companion-internal reads (edit tracking, self-test) call the plugin directly and keep it.
+ */
+export function forModel(name: string, input: unknown, result: unknown): unknown {
+  if (name !== "get_selection" || (input as { dsl?: boolean } | null)?.dsl === true) return result;
+  const { nodes: _dsl, ...rest } = (result ?? {}) as { nodes?: unknown; html?: unknown };
+  return Array.isArray(rest.html) && rest.html.length ? rest : result;
+}
+
 export async function executeTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (ctx.signal.aborted) return { ok: false, error: "Aborted by the user." };
   if (ctx.refuse) return { ok: false, error: ctx.refuse };
@@ -120,7 +146,7 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
           ...ctx.local,
           signal: ctx.signal,
         })
-      : await ctx.callTool(name as ToolName, parsed.data);
+      : forModel(name, parsed.data, await ctx.callTool(name as ToolName, parsed.data));
     if (isScreenshot(result))
       return { ok: true, text: result.text ?? `Screenshot ${result.width}x${result.height}px`, image: result };
     return { ok: true, text: typeof result === "string" ? result : JSON.stringify(result) };

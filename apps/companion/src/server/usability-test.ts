@@ -34,7 +34,7 @@ export async function usabilityTest(
         usabilityPrompt(persona, task, screens),
         conn.context,
         USABILITY_LOCAL_TOOLS,
-        conn.routine(model),
+        await conn.routine(model),
         false,
         { ephemeral: true, canvasTools: ["screenshot", "get_texts"], label: "Tester" },
       );

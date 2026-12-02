@@ -58,7 +58,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | --- | --- | --- |
 | `render` | plugin | Create a design from flat DSL, or replace a node in place (`replaceId`) |
 | `update` | plugin | Change properties of existing nodes, delete nodes |
-| `get_selection` | plugin | Selected subtree as DSL (Figma ids, `$token` colors, instances) |
+| `get_selection` | plugin | Selected subtree as HTML + Tailwind with Figma ids (`data-figma-id`); with `dsl: true` also as DSL (Figma ids, `$token` colors, instances). The model gets the DSL only when it asks (`forModel`): it is 2-3x longer than the HTML and stays in the conversation; the companion's own reads always have it |
 | `screenshot` | plugin | PNG of a node (≤ 1568 px long edge) for visual self-review |
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
@@ -289,7 +289,8 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
 
 - **Undo per turn.** The UI sends `turn_boundary` to the plugin when a turn starts and ends, and the plugin calls `figma.commitUndo()`. Each turn (and each job item) is then one Cmd+Z step. "Undo AI changes" calls `figma.triggerUndo()`. It is offered only while no page `nodechange` happened outside tool runs, so it can never undo the designer's own edits.
 - **Spend.** `spend.ts` prices Claude API turns from list prices (input, output, cache read, 5-minute cache write). It returns `turn_end.costUsd` and keeps a monthly total in `~/.9design/spend.json`. An optional monthly budget (`Config.budgetUsd`) stops priced turns when it is used up, with a notice at 80%. CLI turns run on the user's plan, and other providers' prices are unknown: those count tokens only.
-- **Routine model.** `Config.fastModel` runs reviewer turns, states, responsive versions, translations and usability tests. New designs, flows and directions use the chat's model.
+- **Routine model.** `Config.fastModel` runs reviewer turns, states, responsive versions, translations and usability tests. Without one, a Claude Opus or Fable model (the API's or Claude Code's, its account default included) is swapped for Sonnet 5.5 there, at a fraction of the cost and of a subscription's limits; other providers keep the chat's model. New designs, flows and directions use the chat's model.
+- **Token use.** Every step of a turn re-sends the system prompt, the tool list and the conversation (cached, but counted and part of a subscription's limits), so the fixed part is kept small: tool schemas write shared parts once in `$defs` where that is shorter (`jsonSchema`, `render` ~7k → ~4.4k tokens), MCP's `tools/list` sends the same schemas instead of the SDK's inlined ones, `get_selection` hands the model HTML only, a small `update` edit is checked with one screenshot, and a flow is reviewed in two rounds (its first screen, then the rest together) instead of one per screen.
 
 ## Verification
 
@@ -370,7 +371,7 @@ A design is reviewed by a reviewer that did not draw it, with evidence, a fixed 
 4. **Verdict pass.** The reviewer runs again with fresh context. It marks every previous issue resolved, partial or unresolved from new screenshots and measurements, and adds at most three regressions.
 5. **Rounds and other triggers.**
    - Normal prompts: up to 2 fix rounds.
-   - Flow pages: 1 fix round per page, before the next page is built.
+   - Flows: the first screen is reviewed (1 fix round) before the next is built, so later screens copy a reviewed design language; the others are reviewed together once all are built (1 fix round).
    - `/review` reviews the selection (or the last design) on demand.
    - Stop ends the loop.
    - The plugin shows a review card: score per round, issues with status, click an issue to select its layer.

@@ -74,6 +74,8 @@ import { endWith, errorMessage, log, modelLabel, type TurnEnd } from "./util";
 import { buildWorkspace, handleSettingsMessage } from "./workspace";
 
 const AUTH_TIMEOUT_MS = 10_000;
+/** Claude models (and Claude Code's account default, Opus on Max) that routine work does not need. */
+const HEAVY_CLAUDE = /^(default|opus|fable|claude-opus|claude-fable)/;
 
 /** Canvas tools whose input or result depends on the project's design system. */
 const DS_TOOLS = new Set<CanvasToolName>(["render", "update", "get_selection"]);
@@ -727,8 +729,16 @@ export class Connection {
   }
 
   /** The model for reviews and routine jobs: the user's fast model when set. */
-  routine(model: ModelRef | null): ModelRef | null {
-    return this.config.fastModel ?? model;
+  async routine(requested: ModelRef | null): Promise<ModelRef | null> {
+    if (this.config.fastModel) return this.config.fastModel;
+    // No model named in the prompt: the default one, which is the one to swap.
+    const model = requested ?? this.catalog.defaultModel(await this.catalog.list());
+    // No routine model chosen: reviews and routine jobs leave Claude's top models for Sonnet, which checks
+    // and adapts just as well at a fraction of the cost (and of a subscription's limits). Builds keep the
+    // model the user picked.
+    if (model && (model.provider === "anthropic" || model.provider === "claude-code") && HEAVY_CLAUDE.test(model.model))
+      return { provider: model.provider, model: "claude-sonnet-5-5" };
+    return model;
   }
 
   /** Plans wait for the user's approval before they are built. Default on; tests turn it off (NINEDESIGN_APPROVE_PLANS=off). */

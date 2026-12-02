@@ -2,9 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { z } from "zod";
 import { TOOL_INPUTS, type ScreenshotResult, type ToolName, type ToolSource } from "@9design/shared";
-import { PLUGIN_TOOL_DESCRIPTIONS } from "./tools";
+import { forModel, jsonSchema, PLUGIN_TOOL_DESCRIPTIONS } from "./tools";
 import type { Config } from "./config";
 import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./local-tools";
 import { MCP_INSTRUCTIONS, workspaceSections } from "./prompt";
@@ -144,6 +145,9 @@ const BASE_SYSTEM_NOTE = "Tools for the 9design Figma canvas. Follow the system 
 
 function buildServer({ resolve, source, localTools, canvasTools, instructions, onTool }: Routing): McpServer {
   const server = new McpServer({ name: "9design", version: VERSION }, { instructions });
+  // What tools/list sends: the same JSON Schema as the built-in agent's (shared parts in $defs), not the
+  // SDK's own inlined conversion, which repeats the DSL's node properties for every node type.
+  const listed: { name: string; description: string; schema?: z.ZodType; annotations?: Tool["annotations"] }[] = [];
 
   const readOnly = new Set<ToolName>([
     "get_selection",
@@ -154,30 +158,35 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
   ]);
   for (const name of Object.keys(TOOL_INPUTS) as ToolName[]) {
     if (canvasTools && !canvasTools.includes(name)) continue;
+    const annotations = { readOnlyHint: readOnly.has(name), destructiveHint: name === "update" || name === "render" };
+    listed.push({ name, description: PLUGIN_TOOL_DESCRIPTIONS[name], schema: TOOL_INPUTS[name], annotations });
     server.registerTool(
       name,
       {
         description: PLUGIN_TOOL_DESCRIPTIONS[name],
         inputSchema: TOOL_INPUTS[name],
-        annotations: { readOnlyHint: readOnly.has(name), destructiveHint: name === "update" || name === "render" },
+        annotations,
       },
       (args: unknown) =>
         guard(async () => {
           const c = resolve();
           refuseBlocked(c, source, name, args);
           onTool?.(name);
-          return toResult(await c.callTool(name, args, source));
+          return toResult(forModel(name, args, await c.callTool(name, args, source)));
         }),
     );
   }
 
+  const contextTool = {
+    name: "get_project_context",
+    description:
+      "Call first in every 9design task. Returns the open Figma file, page and selection, the project brief, the user's instructions, remembered preferences and the available design skills.",
+    annotations: { readOnlyHint: true },
+  };
+  listed.push(contextTool);
   server.registerTool(
     "get_project_context",
-    {
-      description:
-        "Call first in every 9design task. Returns the open Figma file, page and selection, the project brief, the user's instructions, remembered preferences and the available design skills.",
-      annotations: { readOnlyHint: true },
-    },
+    { description: contextTool.description, annotations: contextTool.annotations },
     () =>
       guard(async () => {
         const c = resolve();
@@ -195,6 +204,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
 
   for (const name of localTools) {
     const t = LOCAL_TOOLS[name];
+    listed.push({ name, description: t.description, schema: t.schema });
     server.registerTool(name, { description: t.description, inputSchema: t.schema }, (args: unknown) =>
       guard(async () => {
         const c = resolve();
@@ -207,6 +217,16 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
       }),
     );
   }
+
+  // Replaces the handler registerTool installed (calls still go through the SDK, validated by the Zod schemas).
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: listed.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: (t.schema ? jsonSchema(t.schema) : { type: "object", properties: {} }) as Tool["inputSchema"],
+      ...(t.annotations ? { annotations: t.annotations } : {}),
+    })),
+  }));
   return server;
 }
 

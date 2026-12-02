@@ -149,7 +149,7 @@ Text that may wrap must use `width: "fill"` (or a number), which sets `textAutoR
 
 ### `render` with `replaceId`: structural changes
 
-1. `get_selection` returns the selected subtree as DSL, using **Figma ids** as `id`.
+1. `get_selection` with `dsl: true` returns the selected subtree as DSL, using **Figma ids** as `id` (without it, only the HTML + Tailwind form).
 2. The model edits the list.
 3. `render` with `replaceId` = the root's Figma id. The new subtree takes the old node's index in its parent (and its `x`/`y` if that parent isn't auto layout), then the old node is removed.
 
