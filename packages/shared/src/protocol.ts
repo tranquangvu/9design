@@ -9,7 +9,7 @@ import type { DesignSystem, DesignSystemState, FileDesignSystem } from "./design
 export const DEFAULT_PORT = 7777;
 
 /** Bumped on incompatible changes: the companion rejects a plugin that says hello with another version. */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 // ---------- models and providers ----------
 
@@ -351,12 +351,15 @@ export interface AttachedFile {
 
 /**
  * Messages the plugin sends. "hello" comes first: nothing else is accepted before the pairing token checks out.
- * A plugin without a token sends "pair_request" instead; once the user allows it on the companion's side,
- * the companion answers "paired" with the token and the plugin says hello with it.
+ * A plugin without a token sends "pair_request" instead: the companion shows a code on its side (terminal
+ * or dialog), the user types it into the plugin ("pair_code"), and the companion answers "paired" with the
+ * token, which the plugin says hello with.
  */
 export type ClientMessage =
   | { type: "hello"; token: string; projectId: string; protocol: number }
   | { type: "pair_request"; protocol: number }
+  /** The code the user read on the companion's side. */
+  | { type: "pair_code"; code: string }
   /** Verify and store a key for an API provider. baseUrl only for "compatible" (key may be empty for local servers). */
   | { type: "set_api_key"; provider: ApiProviderId; key: string; baseUrl?: string }
   | { type: "remove_api_key"; provider: ApiProviderId }
@@ -439,14 +442,16 @@ export type ServerMessage =
   /** Provider list and default model changed (keys saved, CLIs checked, model lists loaded). */
   | { type: "providers"; providers: ProviderInfo[]; defaultModel: ModelRef | null }
   /**
-   * reason: "token" (the token is wrong: ask for pairing again), "denied" (the user refused, or the request
-   * timed out or collided with another), "unavailable" (nobody can approve: the companion has no terminal or
-   * dialog), "protocol", "project", "unpaired" (a message before hello).
+   * reason: "token" (the token is wrong: ask for pairing again), "denied" (no tries left, the code expired,
+   * or the request collided with another), "unavailable" (the companion has no terminal or dialog to show a
+   * code in), "protocol", "project", "unpaired" (a message before hello).
    */
   | { type: "auth_error"; message: string; reason?: AuthErrorReason }
-  /** A pairing request waits for the user to allow it on the companion's side (terminal or dialog). */
-  | { type: "pair_pending" }
-  /** The user allowed the pairing request: the long-lived pairing token, to keep and say hello with. */
+  /** A pairing code is shown on the companion's side (terminal or dialog): the user types it into the plugin. */
+  | { type: "pair_pending"; codeLength: number; expiresInMs: number; attempts: number }
+  /** The code was wrong; with no tries left, auth_error follows. */
+  | { type: "pair_wrong"; attemptsLeft: number }
+  /** The code was right: the long-lived pairing token, to keep and say hello with. */
   | { type: "paired"; token: string }
   | { type: "api_key_saved"; provider: ApiProviderId; storage: "keychain" | "file" }
   | { type: "session"; session: SessionSummary }

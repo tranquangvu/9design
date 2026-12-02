@@ -186,10 +186,24 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
     /** Forget the token and ask the companion again (the user allows it there). */
     pairAgain() {
       toMain({ type: "save_token", token: "" });
-      store.setState((s) => ({ token: "", notice: "", pairManually: false, connectKey: s.connectKey + 1 }));
+      store.setState((s) => ({
+        token: "",
+        notice: "",
+        pairManually: false,
+        pairing: null,
+        connectKey: s.connectKey + 1,
+      }));
     },
 
-    /** Show the field for a pasted token (a companion that cannot ask, or the user's preference). */
+    /** The pairing code the user read in the companion's terminal (or dialog). */
+    sendPairCode(value: string) {
+      const code = value.replace(/\D/g, "");
+      if (!code) return;
+      store.setState((s) => ({ pairing: s.pairing ? { ...s.pairing, wrong: false } : s.pairing }));
+      send({ type: "pair_code", code });
+    },
+
+    /** Show the field for a pasted token (a companion that cannot show a code, or the user's preference). */
     pasteToken() {
       store.setState({ pairManually: true, notice: "" });
     },

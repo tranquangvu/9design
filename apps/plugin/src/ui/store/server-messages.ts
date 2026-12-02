@@ -191,9 +191,18 @@ const onError: Handler<"error"> = (ctx, msg) => {
 };
 
 // The connection itself acts on these (status "pairing", then hello with the token); the store keeps
-// the token through `onPaired`, so there is nothing more to do here.
-const onPairPending: Handler<"pair_pending"> = () => {};
-const onPaired: Handler<"paired"> = () => {};
+// the token through `onPaired`. The store keeps what the code screen shows.
+const onPairPending: Handler<"pair_pending"> = (ctx, msg) => {
+  ctx.store.setState({ pairing: { codeLength: msg.codeLength, attemptsLeft: msg.attempts, wrong: false }, notice: "" });
+};
+const onPairWrong: Handler<"pair_wrong"> = (ctx, msg) => {
+  ctx.store.setState((s) => ({
+    pairing: s.pairing ? { ...s.pairing, attemptsLeft: msg.attemptsLeft, wrong: true } : s.pairing,
+  }));
+};
+const onPaired: Handler<"paired"> = (ctx) => {
+  ctx.store.setState({ pairing: null });
+};
 
 /** One handler per message type; the mapped type makes a new message type a compile error until it is handled. */
 export const SERVER_MESSAGE_HANDLERS: { [K in ServerMessage["type"]]: Handler<K> } = {
@@ -201,6 +210,7 @@ export const SERVER_MESSAGE_HANDLERS: { [K in ServerMessage["type"]]: Handler<K>
   providers: onProviders,
   auth_error: onAuthError,
   pair_pending: onPairPending,
+  pair_wrong: onPairWrong,
   paired: onPaired,
   api_key_saved: onApiKeySaved,
   session: onSession,

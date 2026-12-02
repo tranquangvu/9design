@@ -89,12 +89,12 @@ export default function GetStartedPage() {
                 Open a terminal (on macOS: Spotlight, then <b className="text-ink">Terminal</b>; on Windows:{" "}
                 <b className="text-ink">PowerShell</b>), paste these lines and press Return:
               </p>
-              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it asks you to allow the plugin"]} />
+              <CodeBlock lines={[COMPANION_INSTALL, "9design", "# keep it running; it shows a pairing code here"]} />
               <TerminalShot />
               <p className="mt-5">
                 Rather not install anything globally? <Code>npx @9design/companion</Code> runs the latest version
                 directly. On macOS, <Code>9design service install</Code> starts the companion at login, so it is always
-                ready; then a dialog asks you to allow the plugin instead of the terminal.
+                ready; then the pairing code shows up in a dialog instead of the terminal.
               </p>
             </Step>
 
@@ -114,16 +114,16 @@ export default function GetStartedPage() {
 
             <Step id="pair" title="3. Pair them" n={3}>
               <p>
-                The first time the plugin opens, it asks the companion to connect. Answer <Code>y</Code> in the terminal
-                where <Code>9design</Code> runs (with the login item on macOS, click Allow in the dialog). The plugin
-                remembers the connection on this computer, so you only do this once.
+                The first time the plugin opens, the companion shows a six-digit code in the terminal where{" "}
+                <Code>9design</Code> runs (with the login item on macOS, in a dialog). Type it into the plugin. The
+                plugin remembers the connection on this computer, so you only do this once.
               </p>
               <PairShot />
               <p className="mt-5">
-                Only allow it when you have just opened the plugin: the question is how 9design keeps web pages from
-                using your companion. Answered no, or waited too long? Click{" "}
-                <b className="text-ink">Ask the companion again</b>. Prefer pasting? <Code>9design token</Code> prints
-                the token, and <b className="text-ink">Paste a pairing token instead</b> takes it.
+                Only type it when you have just opened the plugin: the code, seen only on your computer, is how 9design
+                keeps web pages from using your companion. It works for 2 minutes and 3 tries; then click{" "}
+                <b className="text-ink">New code</b>. Prefer pasting? <Code>9design token</Code> prints the token, and{" "}
+                <b className="text-ink">Paste a token</b> takes it.
               </p>
             </Step>
 

@@ -53,7 +53,7 @@ Plugin data is visible to anyone who opens the file with this plugin, so nothing
 
 ## In Figma's client storage
 
-`figma.clientStorage` (per user, per machine) holds the **pairing token** (sent by the companion after you allowed the plugin, or pasted), the window size and per-user preferences. Nothing from it goes into the file.
+`figma.clientStorage` (per user, per machine) holds the **pairing token** (sent by the companion after you typed its pairing code, or pasted), the window size and per-user preferences. Nothing from it goes into the file.
 
 ## Network traffic
 

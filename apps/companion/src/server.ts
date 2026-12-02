@@ -10,12 +10,12 @@ import { Catalog } from "./providers";
 import { loadReferenceLinks } from "./reference";
 import { startReferenceSync } from "./reference-library";
 import { Connection } from "./server/connection";
-import { PairingGate, type PairingApprover } from "./server/pairing";
+import { PairingGate, type PairingAnnouncer } from "./server/pairing";
 import { log } from "./server/util";
 
 export { COMMANDS_HELP } from "./server/command-prompts";
 export { Connection, type TurnOptions } from "./server/connection";
-export type { PairingApprover } from "./server/pairing";
+export type { PairingAnnouncer } from "./server/pairing";
 export { log };
 
 const MAX_PAYLOAD = 32 * 1024 * 1024; // screenshots come back through here
@@ -23,7 +23,7 @@ const MAX_PAYLOAD = 32 * 1024 * 1024; // screenshots come back through here
 /**
  * Figma plugin iframes have an opaque ("null") origin. Real websites send their
  * own origin, so rejecting those blocks drive-by connections from browser tabs.
- * The pairing token (or the user allowing a pairing request) is still the actual security boundary.
+ * The pairing token (or the pairing code shown on this side) is still the actual security boundary.
  */
 const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "https://figma.com"]);
 
@@ -33,18 +33,21 @@ const ALLOWED_ORIGINS = new Set([undefined, "null", "https://www.figma.com", "ht
  *  - POST /mcp (Streamable HTTP) for external agents such as the user's own Claude Code
  */
 export interface ServerOptions {
-  /** Asks the user to allow a plugin that has no token yet; without one, the token must be pasted. */
-  approvePairing?: PairingApprover;
+  /** Shows a pairing code to the user (terminal or dialog); without it, the token must be pasted. */
+  showPairingCode?: PairingAnnouncer;
   pairingTimeoutMs?: number;
   pairingCooldownMs?: number;
+  /** Tests pick the code. */
+  pairingCode?: () => string;
 }
 
 export function startServer(config: Config, opts: ServerOptions = {}): Server {
   const hub = new PluginHub();
   const catalog = new Catalog(config);
-  const pairing = new PairingGate(opts.approvePairing ?? null, {
+  const pairing = new PairingGate(opts.showPairingCode ?? null, {
     timeoutMs: opts.pairingTimeoutMs,
     cooldownMs: opts.pairingCooldownMs,
+    code: opts.pairingCode,
     log,
   });
   const http = createServer();

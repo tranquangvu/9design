@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2Icon, PlugZapIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./components/ui/card";
@@ -36,8 +36,8 @@ export function Pairing({
               <PlugZapIcon className="size-4" /> Pair with the companion
             </CardTitle>
             <CardDescription>
-              Run <Code>9design token</Code> on this computer and paste the token it prints, or ask the companion again
-              and allow the connection there.
+              Run <Code>9design token</Code> on this computer and paste the token it prints, or get a pairing code from
+              the companion instead.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -55,7 +55,7 @@ export function Pairing({
               Connect
             </Button>
             <Button type="button" variant="outline" className="w-full" onClick={onPairAgain}>
-              Ask the companion again
+              Get a pairing code
             </Button>
           </CardFooter>
         </form>
@@ -64,26 +64,89 @@ export function Pairing({
   );
 }
 
-/** The companion asked the user (in its terminal or a dialog) whether to allow this plugin. */
-export function AwaitingApproval({ onPasteToken }: { onPasteToken: () => void }) {
+/** The companion shows a pairing code in its terminal (or a dialog): the user types it here. */
+export function EnterPairingCode({
+  codeLength,
+  attemptsLeft,
+  wrong,
+  onSubmit,
+  onNewCode,
+  onPasteToken,
+}: {
+  codeLength: number;
+  attemptsLeft: number;
+  wrong: boolean;
+  onSubmit: (code: string) => void;
+  onNewCode: () => void;
+  onPasteToken: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const [sent, setSent] = useState("");
+  // A wrong code clears the field for the next try.
+  useEffect(() => {
+    if (wrong) setValue("");
+  }, [wrong, attemptsLeft]);
+  const submit = (code: string) => {
+    if (code.length !== codeLength || code === sent) return;
+    setSent(code);
+    onSubmit(code);
+  };
   return (
     <div className="flex h-full items-center justify-center p-4">
       <Card className="w-full max-w-sm">
-        <CardHeader>
-          <Logo className="mb-2 size-10" />
-          <CardTitle className="flex items-center gap-2">
-            <ShieldCheckIcon className="size-4" /> Allow the connection
-          </CardTitle>
-          <CardDescription>
-            The companion is asking whether to let this plugin connect. Answer <Code>y</Code> in the terminal where{" "}
-            <Code>9design</Code> runs (or click Allow in the dialog that opened). You only do this once.
-          </CardDescription>
-        </CardHeader>
-        <CardFooter>
-          <Button variant="outline" className="w-full" onClick={onPasteToken}>
-            Paste a pairing token instead
-          </Button>
-        </CardFooter>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(value);
+          }}
+        >
+          <CardHeader>
+            <Logo className="mb-2 size-10" />
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheckIcon className="size-4" /> Enter the pairing code
+            </CardTitle>
+            <CardDescription>
+              The companion shows a {codeLength}-digit code in the terminal where <Code>9design</Code> runs (or in a
+              dialog on your Mac). Type it here. You only do this once.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <Input
+              value={value}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, codeLength);
+                setValue(digits);
+                if (digits.length === codeLength) submit(digits);
+              }}
+              placeholder={"0".repeat(codeLength)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              aria-label="Pairing code"
+              aria-invalid={wrong}
+              className="h-12 text-center font-mono text-2xl tracking-[0.5em]"
+            />
+            {wrong && (
+              <p className="text-sm text-destructive-foreground">
+                That code is not right. {attemptsLeft} {attemptsLeft === 1 ? "try" : "tries"} left.
+              </p>
+            )}
+          </CardContent>
+          <CardFooter className="flex flex-col gap-2">
+            <Button type="submit" className="w-full" disabled={value.length !== codeLength}>
+              Pair
+            </Button>
+            <div className="flex w-full gap-2">
+              <Button type="button" variant="outline" className="flex-1" onClick={onNewCode}>
+                New code
+              </Button>
+              <Button type="button" variant="outline" className="flex-1" onClick={onPasteToken}>
+                Paste a token
+              </Button>
+            </div>
+          </CardFooter>
+        </form>
       </Card>
     </div>
   );

@@ -33,7 +33,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
   > - **Edits, not just generation.** Select layers and ask for a change.
   > - **Your model, your keys.** Use your own Anthropic, OpenAI or Gemini API key or an OpenAI-compatible endpoint. Everything runs through a small companion app on your own computer; there is no 9design server or account.
   >
-  > **Setup:** install and start the companion (`npm i -g @9design/companion`, then `9design`), open the plugin and allow it in the terminal (answer `y`), then add a model.
+  > **Setup:** install and start the companion (`npm i -g @9design/companion`, then `9design`), open the plugin and type the pairing code the companion shows, then add a model.
 
 ### Choose some images
 
