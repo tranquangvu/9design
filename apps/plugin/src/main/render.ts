@@ -20,6 +20,7 @@ import { applyMode, usePage } from "./design";
 import { nodeImage, placeBeside } from "./canvas";
 import { fitSection, LINK_KEY, placeInSection } from "./flow";
 import { importLibraryComponent, LIB } from "./libraries";
+import { captureProto, restoreProto, type ProtoSnapshot } from "./keep-proto";
 import { setPaints } from "./tokens";
 
 /** Marks an image layer drawn as a gray placeholder because its image could not be downloaded. */
@@ -39,6 +40,8 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
 
   const created = new Map<string, SceneNode>();
   let root: SceneNode | null = null;
+  /** Prototype of the layers being replaced, put back once the new tree is final. */
+  let carried: ProtoSnapshot | null;
   try {
     // 1. Create every node and build the hierarchy.
     for (const spec of input.nodes) {
@@ -49,7 +52,8 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
     }
 
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
-    const replaced = await place(root!, input.replaceId, ctx, input.section, input.beside);
+    const { placement: replaced, proto } = await place(root!, input.replaceId, ctx, input.section, input.beside);
+    carried = proto;
     if (input.mode) await applyMode(root!, input.mode, ctx.warnings);
 
     // 3. Sizing only works once nodes are attached to their auto-layout parents.
@@ -73,6 +77,9 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
   // 4. Frames marked as components become main components; same-named ones become variants of a set.
   const components = await makeComponents(input.nodes, created, ctx);
   root = created.get(input.nodes.find((n) => !n.parent)!.id)!;
+
+  // The tree is final (components included): the replaced layers' interactions can point at it.
+  if (carried) await restoreProto(root, carried, ctx.warnings);
 
   // A section was fitted when the frame went in, before its auto layout settled on a size: fit it again,
   // so frames that hug their content do not stick out of it (or leave it far too tall).
@@ -480,7 +487,7 @@ async function place(
   ctx: Ctx,
   section?: string,
   beside?: RenderInput["beside"],
-): Promise<Replaced | null> {
+): Promise<{ placement: Replaced | null; proto: ProtoSnapshot | null }> {
   if (replaceId) {
     const old = await figma.getNodeByIdAsync(replaceId);
     if (old && old.type !== "DOCUMENT" && old.type !== "PAGE" && old.parent) {
@@ -495,13 +502,15 @@ async function place(
         x: oldScene.x,
         y: oldScene.y,
       };
+      // Before the old layers go: their interactions, flow marks and bound variables.
+      const proto = captureProto(oldScene);
       parent.insertChild(parent.children.indexOf(oldScene), root);
       if (!isAutoLayout(parent)) {
         root.x = oldScene.x;
         root.y = oldScene.y;
       }
       old.remove();
-      return isAutoLayout(parent) ? replaced : null;
+      return { placement: isAutoLayout(parent) ? replaced : null, proto };
     }
     ctx.warnings.push(`replaceId "${replaceId}" was not found; created a new design instead.`);
   }
@@ -517,7 +526,7 @@ async function place(
   } else if (anchor && "x" in anchor) placeBeside(root, anchor as SceneNode, beside!.side);
   else if (section) placeInSection(root, section);
   else placeNew(root);
-  return null;
+  return { placement: null, proto: null };
 }
 
 function inheritPlacement(root: SceneNode, r: Replaced, ctx: Ctx) {

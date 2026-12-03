@@ -156,6 +156,8 @@ Text that may wrap must use `width: "fill"` (or a number), which sets `textAutoR
 
 `get_selection` reports instances as `instance` nodes (with `componentId` and current `properties`, children omitted), image fills as a note, and nodes the DSL can't express as `{ "type": "unsupported", "figmaType": … }`.
 
+A replacement keeps the prototype of the layers it replaces ([`keep-proto.ts`](../apps/plugin/src/main/keep-proto.ts)): interactions, flow marks (`link`), variables bound to text or visibility, and the interactions **other** screens had into the replaced subtree, which are re-pointed at the new layers. Layers match by their place in the tree (index + name), a moved or renamed one by its path of names; what matches nothing is reported as a warning, so a restyle never silently unwires a flow.
+
 ## Spacing and radius variables
 
 When the file has `spacing/*`, `rounded/*` and `text/*` number variables (written by the design system), every `gap`, padding, corner radius and font size whose value equals one of them is bound to it. Projects with a design system also snap gaps and padding to the Tailwind spacing scale before rendering.

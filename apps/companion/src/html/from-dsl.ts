@@ -102,6 +102,7 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
     // Component internals, written back the way convert.ts reads them.
     if (n.visible === false) attrs["data-hidden"] = "";
     if (typeof n.toggle === "string") attrs["data-toggle"] = n.toggle;
+    if (typeof n.link === "string" && n.link) attrs["data-link"] = n.link;
     if (typeof n.swap === "string") attrs["data-swap"] = n.swap;
     const parentDir = parent?.layout ?? "vertical";
 
