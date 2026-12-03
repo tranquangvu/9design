@@ -150,7 +150,6 @@
 - **Library components:** instances from enabled team libraries (`importComponentByKeyAsync`)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Per-model tuning:** effort/reasoning settings per provider in the UI, a "best for design" hint from evals
-- **Second opinion:** ask another model to critique a screenshot of the current design
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
 - **Long-lived CLI processes** per session (Claude Code with stdin kept open, Codex app-server with token deltas) to avoid per-message startup
 - **Windows** `.cmd` shim handling for spawning `claude`

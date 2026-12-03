@@ -22,6 +22,7 @@ import {
 } from "./command-prompts";
 import type { Connection } from "./connection";
 import { quickTextSync } from "./edit-tracking";
+import { pickSecondOpinion } from "./second-opinion";
 import { usabilityTest, type Screen } from "./usability-test";
 import { endWith, errorText, type TurnEnd } from "./util";
 
@@ -186,6 +187,25 @@ const COMMANDS: Record<string, Handler> = {
     if (!targets.length) return fail(conn, "Select the frame to review, or design something first.");
     // The review starts once the command has returned (Connection.handle).
     conn.pendingReview = targets;
+    return endWith("command");
+  },
+
+  "/second-opinion": async (conn, c) => {
+    const ids = c.context.selection.map((n) => n.id).slice(0, 3);
+    const targets = ids.length ? ids : conn.renderedRoots.slice(-1);
+    if (!targets.length) return fail(conn, "Select the frame for a second opinion, or design something first.");
+    const current = c.model ?? conn.catalog.defaultModel(await conn.catalog.list());
+    const reviewer = pickSecondOpinion(await conn.catalog.list(), current, c.arg);
+    if (!reviewer)
+      return fail(
+        conn,
+        c.arg
+          ? `No model "${c.arg}" is set up. Add its key (or sign in to its CLI) under Models.`
+          : "A second opinion needs another model: add a key for another provider (or sign in to Codex / Claude Code) under Models.",
+      );
+    // The review starts once the command has returned (Connection.handle), with this reviewer and no fixes.
+    conn.pendingReview = targets;
+    conn.pendingSecondOpinion = reviewer;
     return endWith("command");
   },
 

@@ -83,6 +83,8 @@ export class ReviewRunner {
     maxFixes: number,
     /** The plan the design was built from: the reviewer checks its sections and checks. */
     plan?: PlanContext,
+    /** A second opinion: this model reviews (not the routine one), told it is an outside look. */
+    second?: { reviewer: ModelRef; label: string; note: string },
   ): Promise<Review | null> {
     let targets: ReviewTarget[];
     try {
@@ -111,8 +113,9 @@ export class ReviewRunner {
           reviewPrompt(review, targets, request, rubric, {
             placeholderPhotos,
             ...(plan ? { plan } : {}),
-          }),
+          }) + (second ? `\n\n${second.note}` : ""),
           model,
+          second,
         );
         this.conn.send(end);
         sessionId = this.conn.currentSessionId;
@@ -173,6 +176,7 @@ export class ReviewRunner {
     review: Review,
     prompt: string,
     model: ModelRef | null,
+    second?: { reviewer: ModelRef; label: string },
   ): Promise<TurnEnd> {
     this.submitted = null;
     this.turnActive = true;
@@ -183,9 +187,9 @@ export class ReviewRunner {
         prompt,
         this.conn.context,
         REVIEW_LOCAL_TOOLS,
-        await this.conn.routine(model),
+        second?.reviewer ?? (await this.conn.routine(model)),
         false,
-        { ephemeral: true, canvasTools: REVIEW_CANVAS_TOOLS, label: "Reviewer" },
+        { ephemeral: true, canvasTools: REVIEW_CANVAS_TOOLS, label: second?.label ?? "Reviewer" },
       );
     } finally {
       this.turnActive = false;

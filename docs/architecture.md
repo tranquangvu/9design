@@ -376,6 +376,7 @@ A design is reviewed by a reviewer that did not draw it, with evidence, a fixed 
    - Normal prompts: up to 2 fix rounds.
    - Flows: the first screen is reviewed (1 fix round) before the next is built, so later screens copy a reviewed design language; the others are reviewed together once all are built (1 fix round).
    - `/review` reviews the selection (or the last design) on demand.
+   - `/second-opinion [model]` runs the same reviewer turn on another model (`server/second-opinion.ts`): the one named, else the default model of a ready provider of another vendor (API keys before CLIs), else another model of the same vendor. Critique only (no fix rounds); the reviewer is told another model designed it, and the chat labels it "Second opinion · <model>".
    - Stop ends the loop.
    - The plugin shows a review card: score per round, issues with status, click an issue to select its layer.
 

@@ -9,6 +9,10 @@ export const COMMANDS: Command[] = [
   { name: "/init", help: "Inspect the file and write the project brief" },
   { name: "/review", help: "Review and polish the selection (or the last design)" },
   {
+    name: "/second-opinion",
+    help: "Ask another model (another vendor) to critique the selection; add a model name to pick one",
+  },
+  {
     name: "/responsive",
     help: "/responsive [mobile tablet desktop]: versions of the selection for other screens; /responsive sync: carry hand edits of one breakpoint to the others",
   },
