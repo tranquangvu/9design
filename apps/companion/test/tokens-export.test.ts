@@ -25,6 +25,22 @@ describe("tokens.css", () => {
     expect(css).toContain('--font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;');
     expect(css).toContain('--font-heading: "Playfair Display", ui-serif, Georgia, serif;');
   });
+
+  it("takes the generic fallback from the curated list, not from the family name", () => {
+    // "Newsreader" reads like neither, so guessing from the name used to fall back to a sans.
+    expect(tokensCss({ ...ds, headingFont: "Newsreader" })).toContain(
+      '--font-heading: "Newsreader", ui-serif, Georgia, serif;',
+    );
+    expect(tokensCss({ ...ds, font: "JetBrains Mono" })).toContain('--font-sans: "JetBrains Mono", ui-monospace,');
+    // Display faces have no generic of their own: sans is the safest stand-in.
+    expect(tokensCss({ ...ds, headingFont: "Bebas Neue" })).toContain(
+      '--font-heading: "Bebas Neue", ui-sans-serif, system-ui, sans-serif;',
+    );
+    // A font from the user's own file is still guessed at by name.
+    expect(tokensCss({ ...ds, headingFont: "Times New Roman" })).toContain(
+      '--font-heading: "Times New Roman", ui-serif, Georgia, serif;',
+    );
+  });
 });
 
 describe("tokens.json", () => {

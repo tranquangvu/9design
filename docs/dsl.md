@@ -14,6 +14,7 @@ Why flat (`id` + `parent`) instead of nested?
 - `parent` must reference a **frame defined earlier** in the list. Only frames have children.
 - Exactly **one root** (no `parent`) per call.
 - A failed render removes everything it created. Problems with individual properties become `warnings` instead of failing the call.
+- A field the schema does not know is ignored, and the result says so (`NOTE: these fields are not in the tool's schema…`): a misspelt property such as `size` for `fontSize` never silently changes the design.
 
 ## Colors and tokens
 

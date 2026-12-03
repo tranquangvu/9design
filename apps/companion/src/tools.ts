@@ -142,6 +142,7 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
   if (blocked) return { ok: false, error: blocked };
 
   ctx.onTool?.(name);
+  const dropped = droppedKeys(input, parsed.data);
   try {
     const result = local
       ? await (local.run as (input: unknown, c: LocalToolContext) => Promise<unknown>)(parsed.data, {
@@ -151,11 +152,52 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
       : forModel(name, parsed.data, await ctx.callTool(name as ToolName, parsed.data));
     if (isScreenshot(result))
       return { ok: true, text: result.text ?? `Screenshot ${result.width}x${result.height}px`, image: result };
-    return { ok: true, text: typeof result === "string" ? result : JSON.stringify(result) };
+    const text = typeof result === "string" ? result : JSON.stringify(result);
+    return { ok: true, text: dropped ? `${text}\n${dropped}` : text };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+const MAX_DROPPED = 6;
+
+/**
+ * Fields the input had and the schema does not. Zod drops unknown keys silently, so a misspelt
+ * property (`size` for `fontSize`) used to produce a design that was quietly wrong: the call
+ * succeeded, nothing warned, and the model had no way to see what was ignored. Rejecting the call
+ * would be worse — one typo would throw away a whole render — so the call goes through and the
+ * result says what was left out.
+ */
+export function droppedKeys(input: unknown, parsed: unknown): string | null {
+  const paths: string[] = [];
+  walkDropped(input, parsed, "", paths);
+  if (!paths.length) return null;
+  const shown = paths.slice(0, MAX_DROPPED).join(", ");
+  const rest = paths.length > MAX_DROPPED ? `, and ${paths.length - MAX_DROPPED} more` : "";
+  return `NOTE: these fields are not in the tool's schema and were ignored: ${shown}${rest}. Check the spelling against the tool's input schema.`;
+}
+
+function walkDropped(input: unknown, parsed: unknown, path: string, out: string[]): void {
+  if (out.length > MAX_DROPPED * 4) return;
+  if (Array.isArray(input)) {
+    if (!Array.isArray(parsed)) return;
+    for (let i = 0; i < input.length; i++) walkDropped(input[i], parsed[i], `${path}[${i}]`, out);
+    return;
+  }
+  if (!isPlainObject(input) || !isPlainObject(parsed)) return;
+  for (const [key, value] of Object.entries(input)) {
+    const where = path ? `${path}.${key}` : key;
+    // `undefined` is how a model writes "not set": the schema dropping it is not a mistake.
+    if (!(key in parsed)) {
+      if (value !== undefined) out.push(where);
+      continue;
+    }
+    walkDropped(value, parsed[key], where, out);
+  }
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function isScreenshot(value: unknown): value is ScreenshotResult {
   return typeof value === "object" && value !== null && (value as ScreenshotResult).kind === "image";

@@ -1,4 +1,4 @@
-import { resolveColors, TAILWIND_SPACING, THEME_TOKENS, type DesignSystem } from "@9design/shared";
+import { FONTS, resolveColors, TAILWIND_SPACING, THEME_TOKENS, type DesignSystem } from "@9design/shared";
 import { radiusScale } from "./design/system";
 
 /**
@@ -166,8 +166,16 @@ the system in 9design, not these files.
 
 const fontStack = (family: string) => `"${family}", ${FONT_FALLBACK[fontKind(family)] ?? FONT_FALLBACK.sans}`;
 
-/** Only what the fallback needs: the name itself says serif or mono often enough. */
+const CURATED_KIND = new Map(FONTS.map((f) => [f.family.toLowerCase(), f.kind]));
+
+/**
+ * Which generic family the CSS fallback should name, so a heading keeps its character when the
+ * webfont has not loaded. The curated list knows (Newsreader is a serif, Geist a sans); only a
+ * font the user brought from their own file falls back to guessing from its name.
+ */
 function fontKind(family: string): string {
+  const curated = CURATED_KIND.get(family.trim().toLowerCase());
+  if (curated) return curated === "display" ? "sans" : curated;
   if (/mono|code/i.test(family)) return "mono";
   if (/serif|georgia|times|playfair|merriweather|lora|garamond/i.test(family)) return "serif";
   return "sans";

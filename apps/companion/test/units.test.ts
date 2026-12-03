@@ -5,7 +5,7 @@ import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, wr
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
-import { forModel, jsonSchema } from "../src/tools";
+import { droppedKeys, forModel, jsonSchema } from "../src/tools";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
 import { describeEdits, trimSnapshot } from "../src/edits";
@@ -1037,5 +1037,34 @@ describe("Claude model names", async () => {
     expect(claudeModelLabel("claude-opus-7-0")).toBeUndefined();
     rememberClaudeModels([{ id: "claude-opus-7-0", label: "Opus 7" }]);
     expect(claudeModelLabel("claude-opus-7-0")).toBe("Opus 7");
+  });
+});
+
+describe("fields the schema does not have", () => {
+  const parse = (input: unknown) => droppedKeys(input, TOOL_INPUTS.render.parse(input));
+
+  it("names a misspelt property instead of letting the design be quietly wrong", () => {
+    const note = parse({
+      nodes: [
+        { id: "a", type: "frame", width: 100, height: 100 },
+        { id: "t", parent: "a", type: "text", text: "Hi", size: 32, weight: 700 },
+      ],
+    });
+
+    expect(note).toContain("nodes[1].size");
+    expect(note).toContain("nodes[1].weight");
+    expect(note).toContain("Check the spelling");
+  });
+
+  it("says nothing when every field is in the schema", () => {
+    expect(parse({ nodes: [{ id: "t", type: "text", text: "Hi", fontSize: 32, fontWeight: 700 }] })).toBeNull();
+    // A field the model wrote as undefined is not a mistake.
+    expect(parse({ nodes: [{ id: "a", type: "frame", gap: undefined }] })).toBeNull();
+  });
+
+  it("keeps the note short when a lot was ignored", () => {
+    const note = parse({ nodes: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, type: "frame", nope: 1 })) });
+
+    expect(note).toContain("and 6 more");
   });
 });
