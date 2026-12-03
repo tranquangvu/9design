@@ -3,7 +3,7 @@
 The renderer and every canvas tool run in Figma's sandbox, which unit tests cannot reach. Two layers of checking:
 
 1. **`/selftest`** (automatic). It runs every canvas tool on a scratch page in the open file and checks what Figma stored:
-   - render, render_html, update, screenshot, check_design (planted problems), duplicate, get_texts, annotate;
+   - render, render_html, update, screenshot, check_design (planted problems), duplicate, get_texts, find_layers ("make the header dark on every screen"), annotate;
    - prototype reactions, component variants with wire_states, Figma Motion, the audit, `figma://node` images, link_flow and organize.
 
    It reports pass, fail or skip per check. It removes the scratch page unless something failed. Run it after every plugin change and on new Figma versions.

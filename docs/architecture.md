@@ -67,6 +67,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `motion` | plugin | Figma Motion timelines (Beta API): keyframe tracks and Figma animation styles on layers (see [Motion](#motion)) |
 | `duplicate` | plugin | Copy a frame next to the original, optionally in another variable mode (dark mode checks, states, translations) |
 | `get_texts` | plugin | Every text layer of a frame in reading order (copy edits, translations) |
+| `find_layers` | plugin | Layers to change together across screens: like a given layer (same name and type, instances of the same component) or by name, type, text, component, fill; then one `update` changes them all |
 | `annotate` | plugin | Dev Mode annotations with categories (Behavior, Interaction, Accessibility, Content, Spec) and measured properties |
 | `organize` | plugin | Create and order pages, move top-level frames, rename layers |
 | `save_version` | plugin | A named version in the file's history |
