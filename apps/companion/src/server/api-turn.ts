@@ -1,3 +1,4 @@
+import { effortFor } from "../model-tuning";
 import type { ApiProviderId, ModelRef, ToolName, Usage } from "@9design/shared";
 
 import {
@@ -183,7 +184,8 @@ async function adapterBase(conn: Connection, provider: ApiProviderId, model: str
     apiKey: apiKey ?? "",
     ...(provider === "compatible" && conn.config.compatibleBaseUrl ? { baseUrl: conn.config.compatibleBaseUrl } : {}),
     model,
-    effort: conn.config.effort,
+    effort: effortFor(conn.config, { provider, model }) ?? conn.config.effort,
+    explicitEffort: effortFor(conn.config, { provider, model }),
     system,
   };
 }

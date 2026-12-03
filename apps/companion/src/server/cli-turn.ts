@@ -6,6 +6,7 @@ import { isApiProvider, type ToolName } from "@9design/shared";
 import { claudeProcesses, keepAliveEnabled } from "../cli/claude-process";
 import type { CliTurnResult } from "../cli/common";
 import { HOME } from "../config";
+import { effortFor } from "../model-tuning";
 import type { LocalToolName } from "../local-tools";
 import { buildCliSystem } from "../prompt";
 import { CLI_DRIVERS } from "../providers";
@@ -41,6 +42,7 @@ export async function runCliTurn(
   const systemPrompt = await buildCliSystem(conn.projectId);
   const mcpUrl = `http://127.0.0.1:${conn.port()}/mcp`;
   const model = thread.model !== "default" ? thread.model : undefined;
+  const effort = effortFor(conn.config, { provider: thread.provider, model: thread.model });
   const binding = (token: string) =>
     conn.hub.bindTurn(token, {
       connection: conn,
@@ -90,6 +92,7 @@ export async function runCliTurn(
           mcp: { url: mcpUrl, token },
           ...(thread.cliSessionId ? { resumeId: thread.cliSessionId } : {}),
           ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
           prompt: userText,
           signal,
           onText,

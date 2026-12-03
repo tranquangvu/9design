@@ -25,6 +25,7 @@ import {
 import { rememberClaudeModels } from "./claude-models";
 import { listGeminiModels, runGeminiTurn } from "./gemini";
 import { listOpenAIModels, runCompatibleTurn, runOpenAITurn } from "./openai";
+import { tuneProviders } from "../model-tuning";
 import type { ApiAdapter } from "./types";
 
 export const API_ADAPTERS: Record<ApiProviderId, ApiAdapter> = {
@@ -72,7 +73,7 @@ export class Catalog {
       Promise.all(API_PROVIDERS.map((id) => this.apiInfo(id, force))),
       Promise.all(CLI_PROVIDERS.map((id) => this.cliInfo(id, force))),
     ]);
-    return [...api, ...cli];
+    return tuneProviders(this.config, [...api, ...cli]);
   }
 
   /** The saved default if usable, else the first ready provider's default. */

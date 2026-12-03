@@ -42,6 +42,9 @@ export const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 export const sameModel = (a: ModelRef | null | undefined, b: ModelRef | null | undefined) =>
   !!a && !!b && a.provider === b.provider && a.model === b.model;
 
+/** How hard a model thinks before it answers (reasoning effort, thinking level). */
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ModelInfo {
   id: string;
   label: string;
@@ -49,6 +52,12 @@ export interface ModelInfo {
   note?: string;
   /** Input tokens the model accepts, when the provider reports it. */
   contextWindow?: number;
+  /** The effort the user chose for this model (none: the provider's default effort). */
+  effort?: Effort;
+  /** The user's own design eval (`9design eval`): average score in percent over its prompts. */
+  evalScore?: number;
+  /** The best eval score among the user's ready models. */
+  bestInEval?: boolean;
 }
 
 /** Local agent CLI as seen by the companion. Never includes account details. */
@@ -75,6 +84,9 @@ export interface ProviderInfo {
   defaultModel: string;
   /** The user may type any model id (the list is a suggestion). */
   customModels: boolean;
+  /** Effort levels this provider takes (none: not adjustable here), and the one used when a model has none. */
+  efforts?: Effort[];
+  defaultEffort?: Effort;
   /** OpenAI-compatible endpoint only. */
   baseUrl?: string;
   cli?: CliStatus;
@@ -414,6 +426,8 @@ export type ClientMessage =
   | { type: "set_budget"; usd: number | null }
   | { type: "set_figma_token"; token: string | null }
   | { type: "set_fast_model"; model: ModelRef | null }
+  /** Effort for one model; null goes back to the provider's default. */
+  | { type: "set_effort"; model: ModelRef; effort: Effort | null }
   | { type: "set_photo_key"; provider: PhotoProvider; key: string }
   | { type: "remove_photo_key"; provider: PhotoProvider }
   /** Save the design system; with apply, also write variables, text styles and a style guide page into the file. */

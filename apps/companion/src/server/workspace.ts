@@ -1,3 +1,4 @@
+import { setModelEffort } from "../model-tuning";
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
@@ -163,6 +164,17 @@ export async function handleSettingsMessage(conn: Connection, msg: ClientMessage
       }
       config.fastModel = msg.model ?? undefined;
       await saveConfig(config);
+      break;
+    case "set_effort":
+      try {
+        catalog.checkRef(msg.model);
+        setModelEffort(config, msg.model, msg.effort);
+      } catch (err) {
+        conn.send({ type: "error", message: errorMessage(err) });
+        return true;
+      }
+      await saveConfig(config);
+      await conn.sendProviders();
       break;
     case "set_auto_review":
       config.autoReview = msg.enabled === true;

@@ -19,6 +19,12 @@ Then pick the model in the picker under the chat input. The choice applies to th
 
 **Keys** are verified (by listing models) before they are saved, and stored in the OS keychain (fallback `config.json`, mode `0600`). Environment variables win: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `NINEDESIGN_COMPATIBLE_API_KEY`. OpenAI-compatible endpoints must use `https://`, except on `localhost`.
 
+## Thinking effort and your own eval
+
+Models → **Thinking effort** sets how hard each model thinks: Anthropic effort (low to max), OpenAI `reasoning_effort` (low, medium, high), Gemini's thinking level (low, high) and Codex's `model_reasoning_effort`. Higher effort designs more carefully and takes longer. Claude Code keeps its own setting.
+
+Run `9design eval --model <provider>/<model>` for the models you use: the picker then shows each model's score ("eval 82%") and marks the best one for design on your computer.
+
 ## Claude Code and Codex (your own plan)
 
 The companion runs the CLI you installed on your machine for each message, headless: `claude -p` (stream-json) or `codex exec --json`. Both are locked down the same way:
