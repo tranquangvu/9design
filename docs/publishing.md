@@ -55,6 +55,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 ### Add the final details
 
 - **Network access** shows as *Restricted network access* (two localhost entries). The manifest's `reasoning` explains them.
+- **Permissions:** `teamlibrary`, to read the variables of the team libraries enabled for a file, so designs bind to a team's own library tokens.
 - **Support contact:** the owner's choice.
 - **Comments:** the owner's choice.
 

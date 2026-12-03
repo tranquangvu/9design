@@ -1,5 +1,6 @@
 import { HEX_COLOR } from "@9design/shared/constants";
 import { solid } from "./color";
+import { importLibraryStyle, LIB, libraryVariable } from "./libraries";
 
 /**
  * Resolves "$name" color references to the file's local color variables or
@@ -40,6 +41,11 @@ export class Tokens {
       return { paints: p ? [p] : [] };
     }
     await this.loadColors();
+    // "$lib:<key>": a library paint style.
+    if (value.slice(1).startsWith(LIB)) {
+      const style = await importLibraryStyle(value.slice(1));
+      if (style?.type === "PAINT") return { styleId: style.id };
+    }
     const key = normalize(value.slice(1));
     // "$primary/10": the token at 10% (Tailwind's opacity modifier), unless a token is named that way.
     const modifier = /^(.+)\/(\d{1,3})$/.exec(key);
@@ -55,6 +61,19 @@ export class Tokens {
     }
     const style = this.paintStyles!.get(key);
     if (style) return { styleId: style.id };
+    // Not in the file: a variable of an enabled team library with that name, imported and bound.
+    const fromLibrary =
+      (await libraryVariable(key, "COLOR")) ??
+      (opacity !== undefined ? await libraryVariable(modifier![1]!, "COLOR") : undefined);
+    if (fromLibrary) {
+      const bound = figma.variables.setBoundVariableForPaint(
+        { type: "SOLID", color: { r: 0, g: 0, b: 0 } },
+        "color",
+        fromLibrary,
+      );
+      const exact = fromLibrary.name.toLowerCase() === key;
+      return { paints: [!exact && opacity !== undefined ? { ...bound, opacity } : bound] };
+    }
     warnings.push(
       `Unknown color token "${value}" on "${where}"; left unfilled. Use get_design_context for valid names.`,
     );
@@ -64,11 +83,19 @@ export class Tokens {
   private effectStyles?: Map<string, EffectStyle>;
 
   async effectStyle(name: string): Promise<EffectStyle | undefined> {
+    if (name.startsWith(LIB)) {
+      const style = await importLibraryStyle(name);
+      return style?.type === "EFFECT" ? (style as EffectStyle) : undefined;
+    }
     this.effectStyles ??= new Map((await figma.getLocalEffectStylesAsync()).map((s) => [normalize(s.name), s]));
     return this.effectStyles.get(normalize(name));
   }
 
   async textStyle(name: string): Promise<TextStyle | undefined> {
+    if (name.startsWith(LIB)) {
+      const style = await importLibraryStyle(name);
+      return style?.type === "TEXT" ? (style as TextStyle) : undefined;
+    }
     if (!this.textStyles) {
       const styles = await figma.getLocalTextStylesAsync();
       this.textStyles = new Map(styles.map((s) => [normalize(s.name), s]));

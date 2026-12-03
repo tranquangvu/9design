@@ -19,6 +19,7 @@ import {
 import { applyMode, usePage } from "./design";
 import { nodeImage, placeBeside } from "./canvas";
 import { fitSection, LINK_KEY, placeInSection } from "./flow";
+import { importLibraryComponent, LIB } from "./libraries";
 import { setPaints } from "./tokens";
 
 /** Marks an image layer drawn as a gray placeholder because its image could not be downloaded. */
@@ -358,10 +359,14 @@ async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
 }
 
 async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<SceneNode> {
-  const comp = await figma.getNodeByIdAsync(componentId);
   let main: ComponentNode | null = null;
-  if (comp?.type === "COMPONENT") main = comp;
-  else if (comp?.type === "COMPONENT_SET") main = comp.defaultVariant;
+  // A team library component ("lib:<key>"): imported by key, then used like a local one.
+  if (componentId.startsWith(LIB)) main = await importLibraryComponent(componentId);
+  else {
+    const comp = await figma.getNodeByIdAsync(componentId);
+    if (comp?.type === "COMPONENT") main = comp;
+    else if (comp?.type === "COMPONENT_SET") main = comp.defaultVariant;
+  }
   if (!main)
     throw new Error(`"${p.id}": componentId ${componentId} is not a component. Use ids from get_design_context.`);
   const inst = main.createInstance();

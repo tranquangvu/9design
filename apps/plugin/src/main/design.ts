@@ -1,6 +1,7 @@
 import type { ApplyDesignSystemInput, FileDesignSummary, SwapComponentsInput } from "@9design/shared";
 import { parseHex } from "./color";
 import { resolveFont } from "./fonts";
+import { libraryVariables } from "./libraries";
 
 /**
  * Writes a design system into the file: one variable collection (colors with a
@@ -246,8 +247,11 @@ export async function fileDesignSystem(): Promise<FileDesignSummary> {
     if (main?.remote) library.add(main.parent?.type === "COMPONENT_SET" ? main.parent.key : main.key);
   }
 
+  // Colors of the team libraries enabled for this file count too: a team that works from a library keeps it.
+  const libraryColors = (await libraryVariables()).filter((v) => v.type === "COLOR").length;
+
   return {
-    colors: variables.length + paints.length,
+    colors: variables.length + paints.length + libraryColors,
     textStyles: texts.length,
     components,
     libraryComponents: library.size,
