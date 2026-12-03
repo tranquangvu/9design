@@ -141,6 +141,12 @@ export function activityLabel(name: string, input?: unknown): string {
       return i.index ? `Looking at attachment ${i.index}` : "Looking at an attachment";
     case "read_attachment":
       return i.path ? `Reading ${i.path}` : "Reading an attached file";
+    case "read_data":
+      return i.path ? `Reading the data in ${i.path}` : "Reading the data";
+    case "save_brand_asset":
+      return i.delete
+        ? `Removing the brand asset "${i.name ?? ""}"`
+        : `Saving "${i.name ?? "the logo"}" as a brand asset`;
     case "brand_from_url":
       return host(i.url) ? `Reading the brand from ${host(i.url)}` : "Reading the brand from its website";
     case "browse_reference": {
@@ -324,6 +330,8 @@ const PHASES: Record<string, Phase> = {
   read_skill_file: "research",
   view_attachment: "research",
   read_attachment: "research",
+  read_data: "research",
+  save_brand_asset: "research",
   brand_from_url: "research",
   browse_reference: "research",
   plan_design: "plan",

@@ -25,6 +25,7 @@
         ├── learned-design-system.json  a design system learned from the file's screens (no system yet)
         ├── skills.json             skills switched off for this project
         ├── skills/<name>/SKILL.md  project-only skills
+        ├── assets/<name>.(svg|png|jpg|gif)  brand assets the user saved (logo, app icon), placed with <img src="asset:<name>">
         └── sessions/<sessionId>.json   title, timestamps, log (what the chat shows), threads (per model: transcript, context size, the summary a compacted thread starts from)
             sessions/blobs/<sha256>     large strings of the transcripts (screenshots, rendered HTML), stored once and referenced as "9design-blob:<sha256>"
             sessions/.index.json        session summaries by id, so the list does not open every session

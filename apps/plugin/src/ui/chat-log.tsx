@@ -43,6 +43,8 @@ import {
   WrenchIcon,
   type LucideIcon,
   ScanSearchIcon,
+  StampIcon,
+  Table2Icon,
 } from "lucide-react";
 import type { JobSummary } from "@9design/shared";
 import { foldRepeats, summarizeRun, type ToolLine } from "./activity";
@@ -463,6 +465,8 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   reply_comment: MessageSquareReplyIcon,
   view_attachment: ImageIcon,
   read_attachment: FileTextIcon,
+  read_data: Table2Icon,
+  save_brand_asset: StampIcon,
   brand_from_url: GlobeIcon,
   browse_reference: CompassIcon,
   set_design_system: PaintbrushIcon,

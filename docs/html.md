@@ -33,6 +33,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Images:** `<img src="https://…" class="h-64 w-full object-cover rounded-2xl">` becomes an `image` node, or a frame with an image fill when it has a border or shadow. CSS `background-image: url(https://…)` becomes an image fill.
 - **Fonts:** any Google Font by name. Defaults are Inter, Source Serif 4 and JetBrains Mono, which are all available in Figma.
 - **Layer names:** `data-name="Hero"`. Without it, semantic tags give names (Header, Navigation, Section, Button, Link, List, …).
+- **Brand assets:** `<img src="asset:logo" class="h-8 w-auto">` places a logo or brand image the user saved (`save_brand_asset`). SVGs become vector layers sized by the img's classes.
 - **Photos:** `<img data-photo="barista pouring latte art in a sunlit cafe, warm tones" class="h-80 w-full object-cover">`. The converter gives the image a marker URL (`https://photo.9design.invalid/<query>`) and reports the query with the laid-out size. `render_html` then searches Unsplash, then Pexels, with the user's key (`photos.ts`):
   - It picks the candidate closest in aspect ratio among the most relevant, without repeating a photo in one design.
   - It requests a 2× crop from the service's CDN, which `fetchImage` downloads.

@@ -21,6 +21,8 @@ import { shareBlocks } from "./design/shared";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./export-code";
 import { brandFromUrl } from "./brand";
+import { assetName, deleteBrandAsset, inlineBrandAssets, saveBrandAsset } from "./brand-assets";
+import { parseData } from "./data-files";
 import { chartHtml, ChartInput } from "./chart";
 import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
 import { groupOf, saveGroup } from "./responsive";
@@ -396,7 +398,9 @@ export const LOCAL_TOOLS = {
   render_html: define({
     description: RENDER_HTML_DESCRIPTION,
     schema: RenderHtmlSchema,
-    async run(input, ctx) {
+    async run(raw, ctx) {
+      // <img src="asset:logo">: the project's brand assets (SVGs inlined as vectors).
+      const input = { ...raw, html: await inlineBrandAssets(ctx.projectId, raw.html) };
       const flow = input.flowPage ? ctx.flow?.current() : null;
       const page = flow?.pages.find((p) => p.id === input.flowPage);
       const breakpoints = input.breakpoints ?? (page && !page.sourceId && !input.width ? flow?.breakpoints : undefined);
@@ -641,6 +645,60 @@ export const LOCAL_TOOLS = {
       const part = text.slice(start, start + READ_ATTACHMENT_CHARS);
       const next = start + part.length;
       return { path, text: part, ...(next < text.length ? { more: true, nextOffset: next, total: text.length } : {}) };
+    },
+  }),
+
+  read_data: define({
+    description:
+      "Read an attached CSV, TSV or JSON file as data: its columns (with kinds: number, date, url, …), the row count and the rows. Design tables, lists, cards and charts with these real rows, not invented ones. Long files come in pages: pass offset.",
+    schema: z.object({
+      path: z.string().min(1).max(300),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(200).optional().describe("Rows to return (default 50)"),
+    }),
+    async run({ path, offset = 0, limit = 50 }, ctx) {
+      const text = ctx.attachedFile?.(path);
+      if (text == null) throw new Error(`No attached file "${path}" in this conversation.`);
+      const table = parseData(path, text);
+      const rows = table.rows.slice(offset, offset + limit);
+      const next = offset + rows.length;
+      return {
+        path,
+        columns: table.columns,
+        kinds: table.kinds,
+        total: table.rows.length,
+        rows,
+        ...(next < table.rows.length ? { more: true, nextOffset: next } : {}),
+      };
+    },
+  }),
+
+  save_brand_asset: define({
+    description:
+      'Save the user\'s logo or another brand image for every design of this project: an attached image (index from 1; PNG, JPEG or GIF) or an attached SVG file (path). Then place it with <img src="asset:<name>"> in render_html. Saving under an existing name replaces it; delete: true removes it. Only when the user wants the image as part of their brand, not for a reference screenshot.',
+    schema: z.object({
+      name: z.string().min(1).max(40).describe("Short kebab-case name, e.g. 'logo', 'logo-white', 'app-icon'"),
+      attachment: z.number().int().min(1).max(8).optional(),
+      file: z.string().max(300).optional().describe("Path of an attached .svg file"),
+      delete: z.boolean().optional(),
+    }),
+    async run({ name, attachment, file, delete: remove }, ctx) {
+      if (remove) return { deleted: await deleteBrandAsset(ctx.projectId, assetName(name)) };
+      let saved;
+      if (file) {
+        const svg = ctx.attachedFile?.(file);
+        if (svg == null) throw new Error(`No attached file "${file}" in this conversation.`);
+        saved = await saveBrandAsset(ctx.projectId, name, { kind: "svg", svg });
+      } else if (attachment) {
+        const image = ctx.attachment?.(attachment);
+        if (!image) throw new Error(`No attachment ${attachment} in this conversation.`);
+        saved = await saveBrandAsset(ctx.projectId, name, {
+          kind: "image",
+          base64: image.base64,
+          mime: image.mediaType,
+        });
+      } else throw new Error("Pass attachment (an image) or file (an SVG).");
+      return { saved: saved.name, kind: saved.kind, use: `<img src="asset:${saved.name}" class="h-8 w-auto">` };
     },
   }),
 
@@ -890,6 +948,8 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "make_chart",
   "view_attachment",
   "read_attachment",
+  "read_data",
+  "save_brand_asset",
   "brand_from_url",
   "browse_reference",
   "set_design_system",
