@@ -47,6 +47,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Shared blocks:** `data-shared="Header"` on a block makes every copy an instance of one component (made the first time, kept on the Design System page, reused on later pages; see design-system.md).
 - **Design system:**
   - `data-fill`, `data-color` and `data-stroke` take a `$token`, which binds to the file's variables and styles.
+  - `data-grid-style` on a screen applies one of the file's layout grid styles (DSL `gridStyle`).
   - `<figma-instance component="<id>" props='{"Variant":"Primary"}'>` places a component instance.
 
 ## Layout conversion

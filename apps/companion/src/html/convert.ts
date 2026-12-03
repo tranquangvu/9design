@@ -191,6 +191,10 @@ class Converter {
     }
 
     root = { ...root, names: [name], abs: [...root.abs, ...fixed] };
+    // The screen's grid may sit on <body> when its only child became the screen.
+    const bodyGrid = body.a["data-grid-style"];
+    if (bodyGrid && root.el !== body && !root.el.a["data-grid-style"])
+      root = { ...root, el: { ...root.el, a: { ...root.el.a, "data-grid-style": bodyGrid } } };
     this.emitBox(root, null, {
       width: this.opts.width,
       height: this.opts.height ?? (root.autoH ? "hug" : r2(root.h)),
@@ -491,6 +495,8 @@ class Converter {
     Object.assign(out, { type: "frame", layout: layout?.dir ?? "none", width, height });
     applyVisual(out, vis);
     markComponent(out, el);
+    const grid = el.a["data-grid-style"]?.trim();
+    if (grid) out.gridStyle = grid.slice(0, 120);
     const shared = el.a["data-shared"]?.trim();
     if (shared) this.shared.push({ id: out.id as string, name: shared.slice(0, 80) });
     // A kit block that is no component: the model is told to mark it (unless a shared block holds it).

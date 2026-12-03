@@ -64,6 +64,7 @@ An auto-layout container by default.
 | `clip` | boolean | false | `clipsContent` |
 | `scroll` | `"none"` \| `"vertical"` \| `"horizontal"` \| `"both"` | none | `overflowDirection` (prototype scrolling; also clips) |
 | `effectStyle` | string | — | Local effect style by name (e.g. `"shadow/md"`), applied instead of `shadow` when the file has it |
+| `gridStyle` | string | — | Layout grid style by name (or a library's `lib:<key>`): the screen's column grid. `""` removes it |
 | `strokeInLayout` | boolean | false | `strokesIncludedInLayout` (CSS border-box: strokes take layout space) |
 | `component` | string | — | Make the frame a main component with this name. Frames with the same name in one render are combined into a component set (`combineAsVariants`) |
 | `variant` | string | — | The variant's properties, e.g. `"Variant=Outline, Size=Sm"` |

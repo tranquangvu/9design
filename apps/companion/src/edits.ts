@@ -29,6 +29,7 @@ const PROPS = [
   "textStyle",
   "shadow",
   "effectStyle",
+  "gridStyle",
   "layout",
 ];
 

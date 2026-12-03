@@ -40,7 +40,7 @@ export interface RawEl extends RawRect {
   t: "el";
   tag: string;
   s: RawStyle;
-  /** id, class, data-name, data-fill, data-color, data-stroke, data-text-style, component markers (data-component, data-variant, data-prop, data-hidden, data-toggle, data-swap, data-shared), alt, aria-label */
+  /** id, class, data-name, data-fill, data-color, data-stroke, data-text-style, data-grid-style, component markers (data-component, data-variant, data-prop, data-hidden, data-toggle, data-swap, data-shared), alt, aria-label */
   a: Record<string, string>;
   kids: RawNode[];
   /** Width/height follow content (width/height "auto"), measured by toggling the inline style. */
@@ -171,7 +171,7 @@ export const EXTRACT_SCRIPT = `(() => {
   const RUN = ${JSON.stringify(RUN_STYLES)};
   const SKIP = new Set(["script", "style", "link", "meta", "head", "title", "template", "noscript", "base"]);
   const LEAF = new Set(["img", "svg", "iconify-icon", "figma-instance", "input", "textarea", "select", "video", "canvas", "iframe", "picture"]);
-  const ATTRS = ["id", "class", "data-name", "data-fill", "data-color", "data-stroke", "data-text-style", "data-component", "data-variant", "data-prop", "data-link", "data-photo", "data-illustration", "data-hidden", "data-toggle", "data-swap", "data-shared", "alt", "aria-label"];
+  const ATTRS = ["id", "class", "data-name", "data-fill", "data-color", "data-stroke", "data-text-style", "data-grid-style", "data-component", "data-variant", "data-prop", "data-link", "data-photo", "data-illustration", "data-hidden", "data-toggle", "data-swap", "data-shared", "alt", "aria-label"];
   const sx = window.scrollX, sy = window.scrollY;
 
   const pick = (cs, keys) => { const o = {}; for (const k of keys) o[k] = cs.getPropertyValue(k); return o; };

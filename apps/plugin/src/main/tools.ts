@@ -187,6 +187,25 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
     colorVariables.push({ token: `$${v.name}`, color });
   }
 
+  // The file's own number scale: designs on these values bind to them (Tokens.number).
+  const numberVariables: { name: string; value?: number; scopes: string }[] = [];
+  for (const v of (await figma.variables.getLocalVariablesAsync("FLOAT")).slice(0, 150)) {
+    const collection = collections.get(v.variableCollectionId);
+    const raw = collection && v.valuesByMode[collection.defaultModeId];
+    numberVariables.push({
+      name: v.name,
+      value: typeof raw === "number" ? raw : undefined,
+      scopes: v.scopes.join(","),
+    });
+  }
+
+  const gridStyles = (await figma.getLocalGridStylesAsync()).slice(0, 40).map((s) => ({
+    name: s.name,
+    grids: s.layoutGrids
+      .map((g) => (g.pattern === "GRID" ? `grid ${g.sectionSize}` : `${g.count} ${g.pattern.toLowerCase()}`))
+      .join(" + "),
+  }));
+
   // Team libraries: variables of the enabled libraries, and library components the file already uses.
   const libVars = await libraryVariables();
   const libComponents = includeComponents ? await libraryComponentsInUse() : [];
@@ -209,10 +228,12 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
     colorVariables,
     paintStyles,
     textStyles,
+    ...(numberVariables.length ? { numberVariables } : {}),
+    ...(gridStyles.length ? { gridStyles } : {}),
     components: includeComponents ? await components() : undefined,
     ...(library ? { library } : {}),
     animationStyles: animationStyles(),
-    hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes. Team library tokens work the same way ($name); library components and styles use their "lib:<key>" id.',
+    hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes. Padding, gap, radius and font sizes equal to a numberVariables value bind to it; put a gridStyles name on screens (gridStyle). Team library tokens work the same way ($name); library components and styles use their "lib:<key>" id.',
   };
 }
 
