@@ -247,7 +247,23 @@ describe("pairing", () => {
       mcpUrl: expect.stringMatching(/^http:\/\/localhost:\d+\/mcp$/),
       defaultModel: { provider: "anthropic", model: "claude-opus-5-5" },
     });
-    expect(hello.providers.find((x) => x.id === "anthropic")).toMatchObject({ ready: true, status: "Key saved" });
+    // With a key, the models the API lists, a model newer than the built-in list included.
+    const anthropic = hello.providers.find((x) => x.id === "anthropic")!;
+    expect(anthropic).toMatchObject({ ready: true, status: "Key saved · 3 models" });
+    expect(anthropic.models.map((m) => m.id)).toEqual(["claude-opus-6-0", "claude-opus-5-5", "claude-sonnet-5-5"]);
+    expect(anthropic.models[0]).toMatchObject({ label: "Opus 6" });
+    expect(anthropic.models[1]).toMatchObject({ label: "Opus 5.5", note: "best quality" });
+    // Claude Code offers its aliases (they follow the newest models), then the exact models the key lists.
+    expect(hello.providers.find((x) => x.id === "claude-code")!.models.map((m) => m.id)).toEqual([
+      "default",
+      "opus",
+      "fable",
+      "sonnet",
+      "haiku",
+      "claude-opus-6-0",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ]);
     expect(hello.providers.find((x) => x.id === "openai")).toMatchObject({ ready: false });
     p.close();
   });
@@ -2776,7 +2792,7 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
       { role: "assistant", text: "Done: made a card.", model: "Claude Code" },
       { role: "summary", summary: expect.objectContaining({ status: "done" }) },
       { role: "user", text: "Make it blue" },
-      { role: "assistant", text: "Done: made a card.", model: "Sonnet 5.5" },
+      { role: "assistant", text: "Done: made a card.", model: "Sonnet" },
       { role: "user", text: "DRAW it for mobile" },
       { role: "tool", name: "render" },
       { role: "assistant", text: "Codex made it.", model: "Codex" },

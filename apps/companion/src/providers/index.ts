@@ -15,7 +15,14 @@ import { claudeCode } from "../cli/claude-code";
 import { codex } from "../cli/codex";
 import { findBinary, type CliDriver } from "../cli/common";
 import { removeKey, resolveKey, saveConfig, storeKey, type Config } from "../config";
-import { ANTHROPIC_MODELS, anthropicContextWindow, runAnthropicTurn, verifyAnthropicKey } from "./anthropic";
+import {
+  ANTHROPIC_MODELS,
+  anthropicContextWindow,
+  listAnthropicModels,
+  runAnthropicTurn,
+  verifyAnthropicKey,
+} from "./anthropic";
+import { rememberClaudeModels } from "./claude-models";
 import { listGeminiModels, runGeminiTurn } from "./gemini";
 import { listOpenAIModels, runCompatibleTurn, runOpenAITurn } from "./openai";
 import type { ApiAdapter } from "./types";
@@ -208,10 +215,17 @@ export class Catalog {
     const ready = id === "compatible" ? !!this.config.compatibleBaseUrl : !!key;
     const base = { id, label: API_LABELS[id], kind: "api" as const, ready, customModels: true };
     if (id === "anthropic") {
+      // With a key, the models the API lists (new ones included); without one, or if listing fails, the built-in list.
+      const live = ready ? await this.apiModels(id, key ?? "", force) : null;
+      const models = live?.models.length ? live.models : ANTHROPIC_MODELS;
       return {
         ...base,
-        status: ready ? "Key saved" : "No key",
-        models: ANTHROPIC_MODELS,
+        status: !ready
+          ? "No key"
+          : live?.error
+            ? "Key saved · couldn't list models"
+            : `Key saved · ${models.length} models`,
+        models,
         defaultModel: this.config.model,
       };
     }
@@ -237,20 +251,24 @@ export class Catalog {
     };
   }
 
-  private async apiModels(id: Exclude<ApiProviderId, "anthropic">, key: string, force: boolean): Promise<ModelCache> {
+  private async apiModels(id: ApiProviderId, key: string, force: boolean): Promise<ModelCache> {
     const hit = this.models.get(id);
     if (!force && hit && Date.now() - hit.at < MODELS_TTL_MS) return hit;
     try {
       const models =
-        id === "gemini"
-          ? await listGeminiModels(key)
-          : await listOpenAIModels(
-              key,
-              id === "compatible" ? this.config.compatibleBaseUrl : process.env.OPENAI_BASE_URL,
-              id === "openai",
-            );
+        id === "anthropic"
+          ? await listAnthropicModels(key, process.env.ANTHROPIC_BASE_URL)
+          : id === "gemini"
+            ? await listGeminiModels(key)
+            : await listOpenAIModels(
+                key,
+                id === "compatible" ? this.config.compatibleBaseUrl : process.env.OPENAI_BASE_URL,
+                id === "openai",
+              );
       const entry: ModelCache = { at: Date.now(), models };
       this.models.set(id, entry);
+      // Replies name a listed model by the API's own display name, also on Claude Code.
+      if (id === "anthropic") rememberClaudeModels(models);
       return entry;
     } catch (err) {
       // Keep the provider usable with a typed model id; retry the list in a minute.
@@ -262,6 +280,21 @@ export class Catalog {
       this.models.set(id, entry);
       return entry;
     }
+  }
+
+  /**
+   * The picker's list for a CLI. Claude Code's aliases follow the newest models by themselves; with an
+   * Anthropic key, the exact models the API lists come after them (Claude Code takes the same ids). Claude
+   * Code's own sign-in is never used to list them: 9design does not touch a CLI's credentials.
+   */
+  private async cliModels(id: CliProviderId, force: boolean): Promise<ModelInfo[]> {
+    const driver = CLI_DRIVERS[id];
+    if (id !== "claude-code") return driver.models;
+    const key = await resolveKey(this.config, "anthropic");
+    if (!key) return driver.models;
+    const live = await this.apiModels("anthropic", key, force);
+    const known = new Set(driver.models.map((m) => m.id));
+    return [...driver.models, ...live.models.filter((m) => !known.has(m.id))];
   }
 
   private async cliInfo(id: CliProviderId, force: boolean): Promise<ProviderInfo> {
@@ -278,7 +311,7 @@ export class Catalog {
       kind: "cli",
       ready: status.installed && status.loggedIn,
       status: text,
-      models: driver.models,
+      models: await this.cliModels(id, force),
       defaultModel: "default",
       customModels: true,
       cli: status,
