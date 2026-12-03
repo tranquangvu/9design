@@ -12,6 +12,7 @@ import {
 } from "../review";
 import type { PlanContext } from "../plan";
 import { groupOf } from "../responsive";
+import { responsiveNotes } from "./edit-tracking";
 import { loadSkills } from "../skills";
 import type { Connection } from "./connection";
 import { STOPPED, type TurnEnd } from "./util";
@@ -143,10 +144,15 @@ export class ReviewRunner {
         const references =
           (await this.conn.hasReferencesFor(this.conn.mobileDesign() ? "mobile" : "web")) &&
           (await loadSkills(this.conn.projectId)).some((s) => s.name === "design-references");
+        // The fix turn carries no selection, so it would not otherwise hear that these frames are
+        // widths of one responsive design. Without the shared source it patches each frame with
+        // `update`, the source keeps the problems the review just fixed, and the next change to the
+        // design redraws them from it.
+        const responsive = await responsiveNotes(this.conn.projectId, review.nodeIds);
         const fix = await this.conn.modelTurn(
           sessionId,
           `Fixing review issues · round ${review.round}`,
-          fixPrompt(review, { references }),
+          responsive ? `${responsive}\n\n${fixPrompt(review, { references })}` : fixPrompt(review, { references }),
           this.conn.context,
           DEFAULT_LOCAL_TOOLS,
           model,
