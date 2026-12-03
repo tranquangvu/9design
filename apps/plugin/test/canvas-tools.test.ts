@@ -1,0 +1,215 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { FindLayersInput, PrototypeInput, RenderInput, UpdateInput } from "@9design/shared";
+import { installFakeFigma, type Fake } from "./fake-figma";
+
+/**
+ * The canvas tools around the renderer: `find_layers` (change once, apply everywhere), `update`
+ * (property edits in place) and the prototype variables that carry a prototype's state.
+ */
+
+const fake = installFakeFigma();
+const { render } = await import("../src/main/render");
+const { findLayers } = await import("../src/main/find");
+const { update } = await import("../src/main/update");
+const { PrototypeVariables } = await import("../src/main/proto-vars");
+
+const screen = async (name: string, price: string): Promise<string> => {
+  const result = await render({
+    nodes: [
+      { id: "s", parent: null, name, type: "frame", layout: "vertical", width: 390, height: 844 },
+      { id: "p", parent: "s", name: "Price", type: "text", text: price },
+      { id: "t", parent: "s", name: "Tagline", type: "text", text: "Everything you need" },
+      { id: "b", parent: "s", name: "Primary button", type: "frame", layout: "horizontal", fill: "#2563EB" },
+    ],
+  } as RenderInput);
+  return result.rootId;
+};
+
+const names = (matches: { name: string }[]) => matches.map((m) => m.name).sort();
+
+beforeEach(() => fake.reset());
+
+describe("find_layers", () => {
+  it("finds the same layer on every screen of the page", async () => {
+    await screen("Pricing", "$12");
+    await screen("Checkout", "$12");
+
+    const found = await findLayers({ name: "Price" } as FindLayersInput);
+    expect(found.total).toBe(2);
+    expect(found.matches.map((m) => m.screen).sort()).toEqual(["Checkout", "Pricing"]);
+    expect(found.matches[0]!.text).toBe("$12");
+  });
+
+  it("matches names with a wildcard and narrows by type", async () => {
+    await screen("Pricing", "$12");
+
+    // The screen itself is a layer too: "Pricing" matches the pattern.
+    expect(names((await findLayers({ name: "P*" } as FindLayersInput)).matches)).toEqual([
+      "Price",
+      "Pricing",
+      "Primary button",
+    ]);
+    expect(names((await findLayers({ name: "P*", type: "text" } as FindLayersInput)).matches)).toEqual(["Price"]);
+  });
+
+  it("finds text by what it says, and layers by their fill", async () => {
+    await screen("Pricing", "$12");
+
+    expect(names((await findLayers({ text: "everything" } as FindLayersInput)).matches)).toEqual(["Tagline"]);
+    expect(names((await findLayers({ fill: "#2563EB" } as FindLayersInput)).matches)).toEqual(["Primary button"]);
+  });
+
+  it("searches only inside the frames it is given", async () => {
+    const pricing = await screen("Pricing", "$12");
+    await screen("Checkout", "$12");
+
+    const found = await findLayers({ name: "Price", within: [pricing] } as FindLayersInput);
+    expect(found.total).toBe(1);
+    expect(found.matches[0]!.screenId).toBe(pricing);
+  });
+
+  it("reports how many matched when the limit cuts the list", async () => {
+    await screen("Pricing", "$12");
+    await screen("Checkout", "$12");
+
+    const found = await findLayers({ name: "Price", limit: 1 } as FindLayersInput);
+    expect(found).toMatchObject({ total: 2, truncated: true });
+    expect(found.matches).toHaveLength(1);
+  });
+
+  it("refuses a `like` layer that is gone", async () => {
+    await expect(findLayers({ like: "9:999" } as FindLayersInput)).rejects.toThrow(/No layer/);
+  });
+});
+
+describe("update", () => {
+  it("changes only the properties it is given", async () => {
+    const root = await screen("Pricing", "$12");
+    const price = (fake.nodes.get(root) as unknown as Fake).children.find((c) => c.name === "Price") as Fake;
+
+    const result = await update({ changes: [{ id: price.id, set: { text: "$19", fontSize: 24 } }] } as UpdateInput);
+    expect(result.updated).toEqual([price.id]);
+    expect(price.characters).toBe("$19");
+    expect(price.fontSize).toBe(24);
+    expect(price.name).toBe("Price");
+  });
+
+  it("warns about text properties on a layer that holds no text, and about layers that are gone", async () => {
+    const root = await screen("Pricing", "$12");
+    const button = (fake.nodes.get(root) as unknown as Fake).children.find((c) => c.name === "Primary button") as Fake;
+
+    const result = await update({
+      changes: [
+        { id: button.id, set: { text: "Buy" } },
+        { id: "9:999", set: { text: "Buy" } },
+      ],
+    } as UpdateInput);
+    expect(result.warnings.join(" ")).toMatch(/Text properties/);
+    expect(result.warnings.join(" ")).toMatch(/9:999 not found/);
+  });
+
+  it("deletes the layers it is asked to", async () => {
+    const root = await screen("Pricing", "$12");
+    const tagline = (fake.nodes.get(root) as unknown as Fake).children.find((c) => c.name === "Tagline") as Fake;
+
+    const result = await update({ changes: [], delete: [tagline.id] } as UpdateInput);
+    expect(result.deleted).toEqual([tagline.id]);
+    expect(tagline.removed).toBe(true);
+  });
+});
+
+describe("prototype variables", () => {
+  const declare = async (list: NonNullable<PrototypeInput["variables"]>) => {
+    const warnings: string[] = [];
+    const vars = new PrototypeVariables(warnings);
+    await vars.declare(list);
+    return { vars, warnings };
+  };
+
+  it("creates the state in a collection of its own, hidden from the property pickers", async () => {
+    const { vars, warnings } = await declare([
+      { name: "cart", type: "number", value: 0 },
+      { name: "signed in", type: "boolean", value: false },
+    ]);
+
+    expect(warnings).toEqual([]);
+    const cart = await vars.get("cart");
+    expect(cart.resolvedType).toBe("FLOAT");
+    expect(cart.scopes).toEqual([]);
+    const collection = (await figma.variables.getLocalVariableCollectionsAsync())[0]!;
+    expect(collection.name).toBe("Prototype");
+    expect(collection.getPluginData("owner")).toBe("9design");
+  });
+
+  it("builds add, toggle and set actions against the right types", async () => {
+    const { vars } = await declare([
+      { name: "cart", type: "number", value: 0 },
+      { name: "open", type: "boolean", value: false },
+      { name: "plan", type: "string", value: "Free" },
+    ]);
+
+    const [add, toggle, to] = await vars.sets([
+      { variable: "cart", add: 1 },
+      { variable: "open", toggle: true },
+      { variable: "plan", to: "Pro" },
+    ]);
+    expect(add).toMatchObject({ type: "SET_VARIABLE", variableValue: { value: { expressionFunction: "ADDITION" } } });
+    expect(toggle).toMatchObject({ variableValue: { value: { expressionFunction: "NOT" } } });
+    expect(to).toMatchObject({ variableValue: { resolvedType: "STRING", value: "Pro" } });
+
+    await expect(vars.sets([{ variable: "plan", add: 1 }])).rejects.toThrow(/add needs a number/);
+    await expect(vars.sets([{ variable: "cart", toggle: true }])).rejects.toThrow(/toggle needs a boolean/);
+    await expect(vars.sets([{ variable: "nope", to: 1 }])).rejects.toThrow(/no variable "nope"/);
+  });
+
+  it("turns a condition into an expression on the variable", async () => {
+    const { vars } = await declare([{ name: "cart", type: "number", value: 0 }]);
+    const cart = await vars.get("cart");
+
+    expect(await vars.condition({ variable: "cart", op: ">", value: 0 })).toMatchObject({
+      type: "EXPRESSION",
+      resolvedType: "BOOLEAN",
+      value: {
+        expressionFunction: "GREATER_THAN",
+        expressionArguments: [{ value: { id: cart.id } }, { value: 0 }],
+      },
+    });
+  });
+
+  it("keeps a variable the file already has, and says why", async () => {
+    fake.variable("cart", "STRING");
+    const { vars, warnings } = await declare([{ name: "cart", type: "number", value: 0 }]);
+
+    expect(warnings.join(" ")).toMatch(/exists as STRING/);
+    expect((await vars.get("cart")).resolvedType).toBe("STRING");
+  });
+
+  it("switches to a mode the file has, and refuses one it does not", async () => {
+    const theme = fake.collection("Theme");
+    const dark = theme.addMode("Dark");
+    const { vars } = await declare([]);
+
+    expect(await vars.mode("dark")).toEqual({
+      type: "SET_VARIABLE_MODE",
+      variableCollectionId: theme.id,
+      variableModeId: dark,
+    });
+    await expect(vars.mode("Sepia")).rejects.toThrow(/no variable mode/);
+  });
+
+  it("binds a text layer to a variable and refuses a layer that cannot follow one", async () => {
+    const { vars } = await declare([
+      { name: "cart", type: "string", value: "0" },
+      { name: "open", type: "number", value: 1 },
+    ]);
+    const root = await screen("Pricing", "$12");
+    const price = (fake.nodes.get(root) as unknown as Fake).children.find((c) => c.name === "Price") as Fake;
+
+    await vars.bind({ nodeId: price.id, variable: "cart", property: "text" });
+    expect(price.boundVariables.characters).toMatchObject({ id: (await vars.get("cart")).id });
+
+    await expect(vars.bind({ nodeId: price.id, variable: "open", property: "visible" })).rejects.toThrow(
+      /visible needs a boolean/,
+    );
+  });
+});

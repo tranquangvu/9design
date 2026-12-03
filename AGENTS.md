@@ -87,7 +87,7 @@ Running the user's own Claude Code / Codex headless is a deliberate owner decisi
 - Load fonts before touching text (`resolveFont`, `loadNodeFonts`). Set `layoutSizing*` only after attaching to the auto-layout parent (`applyLayoutPlacement`).
 - Prefer warnings (`attempt` in `props.ts`) over exceptions for single properties.
 - Assign possibly bound paints with `setPaints` / `setRangePaints` and switch modes with `applyMode` (Figma otherwise resets bound paint opacity). The Motion API is Beta: guard it.
-- No automated tests: verify renderer changes in Figma desktop.
+- Tests run against a fake Figma (`apps/plugin/test/fake-figma.ts`): it models the tree, properties, plugin data, reactions, bound variables and the async lookups, never layout or text measurement. Cover renderer changes there (`renderer.test.ts`, `canvas-tools.test.ts`) and still check anything visual, and anything that depends on Figma's own layout or sizing, in Figma desktop.
 
 ### Plugin UI (`apps/plugin/src/ui`)
 - shadcn components (**Base UI** flavor, `render` prop, no Radix) and semantic Tailwind tokens; no hard-coded colors (except `logo.tsx`). New components come from shadcn's `registry/bases/base`, with `cn-*` classes replaced by utilities.
