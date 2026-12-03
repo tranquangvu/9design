@@ -49,6 +49,22 @@ describe("review prompt", () => {
     expect(reviewPrompt(review, [target], "a landing page", "rubric")).not.toMatch(/placeholders/);
   });
 
+  it("reviews every width of a responsive design, and asks for one issue per problem", () => {
+    const desktop = { id: "1:2", name: "Pricing", width: 1280, height: 900 };
+    const versions = [
+      desktop,
+      { id: "1:9", name: "Pricing · 768", width: 768, height: 1100, viewportOf: "Pricing" },
+      { id: "1:10", name: "Pricing · 390", width: 390, height: 1400, viewportOf: "Pricing" },
+    ];
+    const prompt = reviewPrompt(newReview(versions, 3), versions, "a pricing page", "rubric");
+
+    expect(prompt).toContain('the 390px version of "Pricing"');
+    expect(prompt).toMatch(/other widths \(768px, 390px\)/);
+    expect(prompt).toMatch(/File each problem once, naming the widths/);
+    // A single design says nothing about widths.
+    expect(reviewPrompt(newReview([desktop], 3), [desktop], "a pricing page", "rubric")).not.toMatch(/other widths/);
+  });
+
   it("checks the design against the plan it was built from", () => {
     const review = newReview([target], 3);
     const prompt = reviewPrompt(review, [target], "a home screen", "rubric", {

@@ -59,6 +59,8 @@ export interface ReviewTarget {
   name: string;
   width: number;
   height: number;
+  /** Set when this frame is another width of a target above it (a responsive group). */
+  viewportOf?: string;
 }
 
 export function newReview(targets: ReviewTarget[], maxRounds: number): Review {
@@ -123,6 +125,17 @@ export function openIssues(review: Review): ReviewIssue[] {
 const issueLine = (i: ReviewIssue, n: number) =>
   `${n}. [${i.severity}${i.criterion ? ` · ${i.criterion}` : ""}] ${i.problem}${i.nodeId ? ` (layer ${i.nodeId})` : ""} → ${i.fix}`;
 
+/**
+ * A responsive design is reviewed at every width it was drawn at. Narrow versions are where layouts
+ * actually break, and one issue reported three times would spend the fix rounds on the same thing.
+ */
+function viewportNote(targets: ReviewTarget[]): string {
+  const versions = targets.filter((t) => t.viewportOf);
+  if (!versions.length) return "";
+  const widths = [...new Set(versions.map((t) => `${t.width}px`))].join(", ");
+  return `\nThe same design is on the canvas at other widths (${widths}): screenshot and check_design every one of them. A layout only breaks at some widths (cramped columns, wrapped navigation, text over images, tap targets too small on a phone). File each problem once, naming the widths it shows at, and say in \`keep\` what holds up across widths.\n`;
+}
+
 /** The reviewer's prompt: what to review, the rubric, and in later rounds the issues to give verdicts on. */
 export function reviewPrompt(
   review: Review,
@@ -131,7 +144,13 @@ export function reviewPrompt(
   rubric: string,
   opts: { placeholderPhotos?: boolean; plan?: PlanContext } = {},
 ): string {
-  const what = targets.map((t) => `- "${t.name}" (id ${t.id}, ${t.width}×${t.height}px)`).join("\n");
+  const what = targets
+    .map(
+      (t) =>
+        `- "${t.name}" (id ${t.id}, ${t.width}×${t.height}px)` +
+        (t.viewportOf ? ` — the ${t.width}px version of "${t.viewportOf}"` : ""),
+    )
+    .join("\n");
   const plan = opts.plan ? planSection(opts.plan) : "";
   const previous = openIssues(review);
   const verdict = review.round > 1 && previous.length;
@@ -140,7 +159,7 @@ ${what}
 
 The user asked for: "${request.slice(0, 600)}"
 Check that the design covers what they asked for.
-${plan}${opts.placeholderPhotos ? "\nThe photos are random placeholders (no photo service is set up), so their subjects cannot match the content. Judge photo slots by size, crop, placement and contrast with text, not by what they show, and do not file issues about a photo's subject.\n" : ""}
+${viewportNote(targets)}${plan}${opts.placeholderPhotos ? "\nThe photos are random placeholders (no photo service is set up), so their subjects cannot match the content. Judge photo slots by size, crop, placement and contrast with text, not by what they show, and do not file issues about a photo's subject.\n" : ""}
 ${
   verdict
     ? `This is a verdict pass (round ${review.round}). The designer changed the canvas to fix these issues from the last round:

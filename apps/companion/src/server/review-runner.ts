@@ -11,6 +11,7 @@ import {
   type SubmitReviewInput,
 } from "../review";
 import type { PlanContext } from "../plan";
+import { groupOf } from "../responsive";
 import { loadSkills } from "../skills";
 import type { Connection } from "./connection";
 import { STOPPED, type TurnEnd } from "./util";
@@ -18,6 +19,8 @@ import { STOPPED, type TurnEnd } from "./util";
 /** The reviewer looks and measures; it cannot edit. */
 const REVIEW_CANVAS_TOOLS: ToolName[] = ["screenshot", "check_design", "get_design_context"];
 const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "read_skill_file"];
+/** Other breakpoints of the reviewed designs, on top of the (at most three) designs themselves. */
+const MAX_VIEWPORTS = 3;
 
 /**
  * Design review (docs/architecture.md#design-review): review → fix → re-review. The reviewer runs
@@ -157,8 +160,14 @@ export class ReviewRunner {
         }
 
         review.round++;
-        // Fixes may have replaced the frames; follow them.
+        // Fixes may have replaced the frames; follow them. A responsive fix redraws every width, so
+        // the other versions are looked up again instead of kept by id.
         targets = targets.map((t, i) => ({ ...t, id: review.nodeIds[i] ?? t.id }));
+        if (targets.some((t) => t.viewportOf)) {
+          targets = await this.targets(targets.flatMap((t) => (t.viewportOf ? [] : [t.id])));
+          review.nodeIds = targets.map((t) => t.id);
+          review.names = targets.map((t) => t.name);
+        }
       }
     } finally {
       this.running = false;
@@ -200,7 +209,10 @@ export class ReviewRunner {
     this.conn.send({ type: "review", review: this.review });
   }
 
-  /** The Figma frames to review: existing nodes, without ones nested in another target. */
+  /**
+   * The Figma frames to review: existing nodes, without ones nested in another target, plus the
+   * other widths of a responsive design (where layouts actually break).
+   */
   private async targets(ids: string[]): Promise<ReviewTarget[]> {
     const unique = [...new Set(ids)];
     const info = (await this.conn.callTool("node_info", { ids: unique }, "agent")) as {
@@ -208,6 +220,31 @@ export class ReviewRunner {
     };
     const found = info.nodes.filter((n) => n.width >= 40 && n.height >= 40);
     const foundIds = new Set(found.map((n) => n.id));
-    return found.filter((n) => !n.top || n.top === n.id || !foundIds.has(n.top)).slice(-3);
+    const primary = found.filter((n) => !n.top || n.top === n.id || !foundIds.has(n.top)).slice(-3);
+    return [...primary, ...(await this.otherViewports(primary))];
+  }
+
+  /** The same designs at their other breakpoints, newest first, at most MAX_VIEWPORTS of them. */
+  private async otherViewports(primary: ReviewTarget[]): Promise<ReviewTarget[]> {
+    const picked = new Set(primary.map((t) => t.id));
+    const wanted: { id: string; of: string }[] = [];
+    for (const target of primary) {
+      const group = await groupOf(this.conn.projectId, target.id);
+      if (!group) continue;
+      for (const id of Object.values(group.frames)) {
+        if (picked.has(id)) continue;
+        picked.add(id);
+        wanted.push({ id, of: target.name });
+      }
+    }
+    if (!wanted.length) return [];
+    const info = (await this.conn.callTool(
+      "node_info",
+      { ids: wanted.slice(0, MAX_VIEWPORTS).map((w) => w.id) },
+      "agent",
+    )) as { nodes: ReviewTarget[] };
+    return info.nodes
+      .filter((n) => n.width >= 40 && n.height >= 40)
+      .map((n) => ({ ...n, viewportOf: wanted.find((w) => w.id === n.id)?.of ?? primary[0]!.name }));
   }
 }
