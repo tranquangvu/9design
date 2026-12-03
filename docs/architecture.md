@@ -199,7 +199,7 @@ CLIs record the system prompt with their session, so brief/memory edits apply to
 | --- | --- | --- |
 | Model | per prompt; default `claude-opus-5-5` | Best design quality per cost. Users pay, so they choose. |
 | Thinking | `adaptive` | Thinking is always on for this model. Depth is controlled with `effort`. |
-| Effort | `high` (configurable, also used as OpenAI `reasoning_effort`) | Design plus self-review is agentic work. |
+| Effort | `high` (configurable, also used as OpenAI `reasoning_effort`; per model under Models → Thinking effort, `model-tuning.ts`) | Design plus self-review is agentic work. |
 | `max_tokens` | 64000 (streaming) | Large render calls shouldn't truncate. |
 | Fallbacks | `fallbacks: "default"` + beta `server-side-fallback-2026-07-01` | On a policy decline, the API retries on a default fallback model instead of failing the turn. |
 | Tool streaming | `eager_input_streaming: true` | Big render inputs stream without server buffering. Inputs are validated client-side with Zod. |

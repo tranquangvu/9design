@@ -2,14 +2,21 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_PORT, PHOTO_PROVIDERS, type ApiProviderId, type ModelRef, type PhotoProvider } from "@9design/shared";
+import {
+  DEFAULT_PORT,
+  PHOTO_PROVIDERS,
+  type ApiProviderId,
+  type Effort,
+  type ModelRef,
+  type PhotoProvider,
+} from "@9design/shared";
 import { deleteKeychain, readKeychain, writeKeychain } from "./secrets";
 
 /** Root of all local data. Override with NINEDESIGN_HOME (useful for tests). */
 export const HOME = process.env.NINEDESIGN_HOME ?? join(homedir(), ".9design");
 const CONFIG_PATH = join(HOME, "config.json");
 
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type { Effort } from "@9design/shared";
 
 export interface Config {
   /** Pairing token the plugin must present. Generated on first run. */
@@ -25,6 +32,8 @@ export interface Config {
   /** Legacy (v0.4): default Anthropic model, still used as the Anthropic default. */
   model: string;
   effort: Effort;
+  /** Effort per model ("provider/model"), set in the Models panel; overrides `effort`. */
+  modelEffort?: Record<string, Effort>;
   port: number;
   /** Review every new design (fresh-context reviewer, then fixes). Default on. */
   autoReview?: boolean;

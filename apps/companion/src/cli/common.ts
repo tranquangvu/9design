@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
-import type { CliProviderId, CliStatus, ModelInfo, Usage } from "@9design/shared";
+import type { CliProviderId, CliStatus, Effort, ModelInfo, Usage } from "@9design/shared";
 
 /**
  * Agent CLIs the user installed and signed in to themselves (Claude Code,
@@ -27,6 +27,8 @@ export interface CliTurnParams {
   resumeId?: string;
   /** Undefined = the CLI's default model. */
   model?: string;
+  /** Reasoning effort the user chose for this model (drivers with a public flag for it). */
+  effort?: Effort;
   prompt: string;
   signal: AbortSignal;
   onText(delta: string): void;

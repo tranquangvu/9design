@@ -37,7 +37,7 @@ const TOKEN_ENV = "NINEDESIGN_MCP_TOKEN";
 /** TOML basic string (JSON string escapes are valid TOML). */
 const toml = (s: string) => JSON.stringify(s);
 
-export function codexArgs(p: Pick<CliTurnParams, "systemPrompt" | "mcp" | "model" | "resumeId">): string[] {
+export function codexArgs(p: Pick<CliTurnParams, "systemPrompt" | "mcp" | "model" | "resumeId" | "effort">): string[] {
   const c = (kv: string) => ["-c", kv];
   const args = [
     "exec",
@@ -61,6 +61,7 @@ export function codexArgs(p: Pick<CliTurnParams, "systemPrompt" | "mcp" | "model
     );
   }
   if (p.model) args.push("-m", p.model);
+  if (p.effort) args.push(...c(`model_reasoning_effort="${p.effort}"`));
   // Flags go before the subcommand; "-" reads the prompt from stdin.
   if (p.resumeId) args.push("resume", p.resumeId);
   args.push("-");

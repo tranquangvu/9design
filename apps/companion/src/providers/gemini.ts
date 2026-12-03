@@ -1,5 +1,5 @@
-import { GoogleGenAI, type Content, type FunctionCall, type Part } from "@google/genai";
-import type { ModelInfo } from "@9design/shared";
+import { GoogleGenAI, ThinkingLevel, type Content, type FunctionCall, type Part } from "@google/genai";
+import type { Effort, ModelInfo } from "@9design/shared";
 import { executeTool, MAX_STEPS, zeroUsage, type ToolSpec } from "../tools";
 import { newestFirst } from "./openai";
 import type { ApiAdapter, TurnResult } from "./types";
@@ -23,6 +23,12 @@ const declarations = (tools: ToolSpec[]) => [
   },
 ];
 
+/** Gemini 3 takes a thinking level; Gemini 2.5 a token budget. */
+function thinkingFor(model: string, effort: Effort) {
+  if (/gemini-2\.5/.test(model)) return { thinkingBudget: effort === "low" ? 1024 : 24_576 };
+  return { thinkingLevel: effort === "low" ? ThinkingLevel.LOW : ThinkingLevel.HIGH };
+}
+
 export const runGeminiTurn: ApiAdapter = async (p) => {
   const ai = client(p.apiKey, p.baseUrl ?? process.env.NINEDESIGN_GEMINI_BASE_URL);
   const contents = p.messages as Content[];
@@ -33,6 +39,8 @@ export const runGeminiTurn: ApiAdapter = async (p) => {
     systemInstruction: [p.system.base, p.system.workspace].filter(Boolean).join("\n\n"),
     tools: declarations(p.tools),
     abortSignal: p.signal,
+    // Only an effort the user chose for this model: Gemini's own default thinking is dynamic.
+    ...(p.explicitEffort ? { thinkingConfig: thinkingFor(p.model, p.explicitEffort) } : {}),
   };
 
   contents.push({ role: "user", parts: [{ text: p.userText }] });

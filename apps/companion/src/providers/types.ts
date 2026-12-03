@@ -9,6 +9,8 @@ export interface ApiTurnParams {
   baseUrl?: string;
   model: string;
   effort: Effort;
+  /** The effort the user chose for this model, if any (adapters whose provider has its own default use only this). */
+  explicitEffort?: Effort | undefined;
   /** Stable base prompt and the workspace block (brief, memory, skills). Adapters cache them where they can. */
   system: { base: string; workspace: string };
   /**

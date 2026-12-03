@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2Icon, ImageIcon, KeyRoundIcon, RefreshCwIcon, TerminalIcon, XIcon } from "lucide-react";
-import type { ApiProviderId, ClientMessage, ModelRef, PhotoProvider, ProviderInfo, Workspace } from "@9design/shared";
+import type {
+  ApiProviderId,
+  ClientMessage,
+  Effort,
+  ModelRef,
+  PhotoProvider,
+  ProviderInfo,
+  Workspace,
+} from "@9design/shared";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -119,6 +127,7 @@ export function ModelsPanel({
           the companion to the provider.
         </p>
       </Section>
+      <TuningSection providers={providers} send={send} />
       {workspace && <SpendingSection workspace={workspace} providers={providers} send={send} />}
       {workspace && (
         <Section title="Figma comments">
@@ -168,6 +177,68 @@ export function ModelsPanel({
         </Section>
       )}
     </>
+  );
+}
+
+const EFFORT_LABELS: Record<Effort, string> = {
+  low: "Low · fastest",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra high",
+  max: "Max · slowest",
+};
+
+/** Per-model effort, and how each model did in the user's own design eval. */
+function TuningSection({ providers, send }: { providers: ProviderInfo[]; send: (msg: ClientMessage) => void }) {
+  const tunable = providers.filter((p) => p.ready && p.efforts?.length);
+  const first = tunable[0];
+  const [picked, setPicked] = useState<ModelRef | null>(null);
+  const value = picked ?? (first ? { provider: first.id, model: first.defaultModel } : null);
+  const provider = providers.find((p) => p.id === value?.provider);
+  const model = provider?.models.find((m) => m.id === value?.model);
+  if (!value || !provider?.efforts) return null;
+
+  return (
+    <Section title="Thinking effort">
+      <div className="flex flex-col gap-2 rounded-lg border p-3">
+        <div className="flex items-center gap-2">
+          <ModelPicker providers={tunable} value={value} onChange={setPicked} disabled={false} />
+          <Select
+            value={model?.effort ?? "default"}
+            onValueChange={(v) => {
+              if (typeof v !== "string") return;
+              send({ type: "set_effort", model: value, effort: v === "default" ? null : (v as Effort) });
+            }}
+          >
+            <SelectTrigger size="sm" className="min-w-0 flex-1" title="How hard this model thinks">
+              <SelectValue>
+                {(v: string | null) =>
+                  !v || v === "default"
+                    ? `Default${provider.defaultEffort ? ` (${EFFORT_LABELS[provider.defaultEffort].split(" ·")[0]})` : ""}`
+                    : EFFORT_LABELS[v as Effort]
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default">
+                Default{provider.defaultEffort ? ` (${EFFORT_LABELS[provider.defaultEffort].split(" ·")[0]})` : ""}
+              </SelectItem>
+              {provider.efforts.map((e) => (
+                <SelectItem key={e} value={e}>
+                  {EFFORT_LABELS[e]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {model?.evalScore !== undefined
+            ? `Scored ${model.evalScore}% in your design eval${model.bestInEval ? ", the best of your models" : ""}.`
+            : `No design eval for this model yet: run 9design eval --model ${value.provider}/${value.model} in a terminal to score it on your computer.`}{" "}
+          More effort designs more carefully and takes longer. Claude Code sets its own effort.
+        </p>
+      </div>
+    </Section>
   );
 }
 
@@ -526,6 +597,11 @@ export function ModelPicker({
               <SelectItem key={m.id} value={encode({ provider: p.id, model: m.id })}>
                 {m.label}
                 {m.note ? <span className="text-muted-foreground">· {m.note}</span> : null}
+                {m.evalScore !== undefined ? (
+                  <span className="text-muted-foreground">
+                    · eval {m.evalScore}%{m.bestInEval ? " · best for design" : ""}
+                  </span>
+                ) : null}
               </SelectItem>
             ))}
             {value && value.provider === p.id && !listed(p) && (
