@@ -3,6 +3,7 @@ import { nodeImage } from "./canvas";
 import { gradientPaint, parseHex, solid } from "./color";
 import { isItalic, loadFont, loadNodeFonts, resolveFont, weightOf } from "./fonts";
 import { applyColor, setPaints, setRangePaints, Tokens } from "./tokens";
+import { importLibraryComponent, LIB } from "./libraries";
 
 /**
  * Applying DSL properties to Figma nodes. Shared by render (new nodes,
@@ -372,7 +373,13 @@ export async function applyInstanceProps(inst: InstanceNode, p: Props, ctx: Ctx)
     await Promise.all(texts.map(loadNodeFonts));
     // A swapped-in icon comes in its own color: note each swappable slot's paint to put it back. The variant
     // decides that paint (an outline button's icon is not a filled one's), so it is set first.
-    const props = p.properties!;
+    const props = { ...p.properties! };
+    // A library component swapped in ("lib:<key>"): imported, then given by its id like a local one.
+    for (const [k, v] of Object.entries(props))
+      if (typeof v === "string" && v.startsWith(LIB)) {
+        const main = await importLibraryComponent(v);
+        if (main) props[k] = main.id;
+      }
     const swapped = new Set(Object.keys(props).filter((k) => inst.componentProperties[k]?.type === "INSTANCE_SWAP"));
     if (swapped.size) {
       const variants = Object.fromEntries(

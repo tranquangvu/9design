@@ -18,6 +18,7 @@ import {
 import { resolveAssets } from "../assets";
 import { replyToComment } from "../comments";
 import { compactLimit } from "../compaction";
+import { libraryCatalog } from "../library-catalog";
 import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
 import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
 import { browserSetup, onBrowserSetup } from "../html/browser";
@@ -70,7 +71,7 @@ import { ReviewRunner } from "./review-runner";
 import { jobSummary } from "./summary";
 import { ToolChannel } from "./tool-channel";
 import { availableUpdate } from "./update-check";
-import { endWith, errorMessage, log, modelLabel, type TurnEnd } from "./util";
+import { endWith, errorMessage, errorText, log, modelLabel, type TurnEnd } from "./util";
 import { buildWorkspace, handleSettingsMessage } from "./workspace";
 
 const AUTH_TIMEOUT_MS = 10_000;
@@ -834,6 +835,30 @@ export class Connection {
     return selectionSnapshot(this.agentCall, [id]);
   }
 
+  /**
+   * get_design_context lists the library components the file already uses; with the user's Figma token, the
+   * whole catalog of those libraries (every component and style) comes from Figma's REST API too.
+   */
+  private async withLibraryCatalog(result: unknown): Promise<unknown> {
+    const ctx = result as { library?: { components?: { id: string }[] } } | null;
+    const keys = (ctx?.library?.components ?? []).map((c) => c.id.replace(/^lib:/, ""));
+    if (!keys.length) return result;
+    const token = await resolveFigmaToken(this.config);
+    if (!token) {
+      return {
+        ...(result as object),
+        libraryNote:
+          "Only the library components this file already uses are listed. With a Figma token (Project panel) the whole library is listed.",
+      };
+    }
+    try {
+      const catalog = await libraryCatalog(token, keys);
+      return catalog ? { ...(result as object), libraryCatalog: catalog } : result;
+    } catch (err) {
+      return { ...(result as object), libraryNote: `The full library list is not available: ${errorText(err)}.` };
+    }
+  }
+
   /** Run a canvas tool in this plugin. Used by the built-in agent and by MCP clients. */
   async callTool(name: CanvasToolName, input: unknown, source: ToolSource): Promise<unknown> {
     const ds = DS_TOOLS.has(name) ? await loadDesignSystem(this.projectId) : null;
@@ -843,6 +868,7 @@ export class Connection {
     const result = await this.tools.call(name, input, assets, source);
 
     if (name === "get_selection") return this.withSelectionHtml(result, ds);
+    if (name === "get_design_context") return this.withLibraryCatalog(result);
     if (name === "render" && source === "agent") this.noteRender(input, result);
     // Edits in place (update, duplicate, annotate…) are part of the job too: the recap says what was edited.
     else if (source === "agent" && this.job && writesCanvas(name, input)) this.job.edits++;

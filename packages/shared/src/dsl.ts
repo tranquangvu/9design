@@ -282,7 +282,9 @@ export const ImageNode = z.object({
 export const InstanceNode = z.object({
   ...base,
   type: z.literal("instance"),
-  componentId: z.string().describe("id of a component or component set from get_design_context"),
+  componentId: z
+    .string()
+    .describe('id of a component or component set from get_design_context; a team library one is "lib:<key>"'),
   properties: z
     .record(z.string(), z.union([z.string(), z.boolean()]))
     .optional()

@@ -32,6 +32,7 @@ import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
 import { applyDesignSystem, fileDesignSystem, swapComponents } from "./design";
+import { libraryComponentsInUse, libraryVariables } from "./libraries";
 import { surveyDesigns } from "./survey";
 import { linkFlow } from "./flow";
 import { animationStyles, motion, prototype, wireStates } from "./motion";
@@ -186,13 +187,32 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
     colorVariables.push({ token: `$${v.name}`, color });
   }
 
+  // Team libraries: variables of the enabled libraries, and library components the file already uses.
+  const libVars = await libraryVariables();
+  const libComponents = includeComponents ? await libraryComponentsInUse() : [];
+  const library =
+    libVars.length || libComponents.length
+      ? {
+          colorVariables: libVars
+            .filter((v) => v.type === "COLOR")
+            .slice(0, 300)
+            .map((v) => ({ token: `$${v.name}`, library: v.library })),
+          numberVariables: libVars
+            .filter((v) => v.type === "FLOAT")
+            .slice(0, 150)
+            .map((v) => v.name),
+          components: libComponents,
+        }
+      : undefined;
+
   return {
     colorVariables,
     paintStyles,
     textStyles,
     components: includeComponents ? await components() : undefined,
+    ...(library ? { library } : {}),
     animationStyles: animationStyles(),
-    hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes.',
+    hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes. Team library tokens work the same way ($name); library components and styles use their "lib:<key>" id.',
   };
 }
 
