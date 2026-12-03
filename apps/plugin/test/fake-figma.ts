@@ -1,0 +1,523 @@
+/**
+ * A small in-memory Figma plugin API, enough of it to run the canvas code in vitest: the node tree,
+ * the properties the renderer writes, plugin data, reactions, bound variables, styles and the async
+ * lookups. The Figma sandbox has no test runner, so everything in `src/main` used to be verifiable
+ * only by hand in Figma desktop.
+ *
+ * It models bookkeeping, not Figma's engine: nothing here lays out auto layout, measures text or
+ * resolves `fill`/`hug` sizing. Tests assert what the code *wrote* (structure, properties,
+ * bindings, interactions), never a size Figma would have computed.
+ */
+
+let counter = 0;
+const nextId = () => `${++counter}:${counter}`;
+
+export const MIXED = Symbol("figma.mixed") as unknown as symbol;
+
+class FakeNode {
+  id = nextId();
+  name = "Node";
+  type = "FRAME";
+  parent: FakeNode | null = null;
+  removed = false;
+  visible = true;
+  locked = false;
+  opacity = 1;
+  blendMode = "PASS_THROUGH";
+  rotation = 0;
+  x = 0;
+  y = 0;
+  width = 100;
+  height = 100;
+  fills: unknown[] = [];
+  strokes: unknown[] = [];
+  strokeWeight: number | symbol = 1;
+  strokeAlign = "INSIDE";
+  strokeTopWeight = 1;
+  strokeRightWeight = 1;
+  strokeBottomWeight = 1;
+  strokeLeftWeight = 1;
+  dashPattern: number[] = [];
+  effects: unknown[] = [];
+  effectStyleId = "";
+  fillStyleId: string | symbol = "";
+  strokeStyleId = "";
+  cornerRadius: number | symbol = 0;
+  topLeftRadius = 0;
+  topRightRadius = 0;
+  bottomLeftRadius = 0;
+  bottomRightRadius = 0;
+  layoutPositioning = "AUTO";
+  layoutSizingHorizontal = "FIXED";
+  layoutSizingVertical = "FIXED";
+  layoutGrow = 0;
+  layoutAlign = "INHERIT";
+  reactions: unknown[] = [];
+  boundVariables: Record<string, { type: string; id: string }> = {};
+  componentPropertyReferences: Record<string, string> | null = null;
+  private data = new Map<string, string>();
+
+  constructor(type: string) {
+    this.type = type;
+  }
+
+  setPluginData(key: string, value: string) {
+    if (value) this.data.set(key, value);
+    else this.data.delete(key);
+  }
+  getPluginData(key: string) {
+    return this.data.get(key) ?? "";
+  }
+  setSharedPluginData(_ns: string, key: string, value: string) {
+    this.setPluginData(key, value);
+  }
+  getSharedPluginData(_ns: string, key: string) {
+    return this.getPluginData(key);
+  }
+  resize(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+  }
+  resizeWithoutConstraints(width: number, height: number) {
+    this.resize(width, height);
+  }
+  rescale(factor: number) {
+    this.resize(this.width * factor, this.height * factor);
+  }
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.removed = true;
+    for (const child of this.children) child.remove();
+  }
+  setReactionsAsync(reactions: unknown[]) {
+    this.reactions = reactions;
+    return Promise.resolve();
+  }
+  setBoundVariable(field: string, variable: { id: string } | null) {
+    if (variable) this.boundVariables[field] = { type: "VARIABLE_ALIAS", id: variable.id };
+    else delete this.boundVariables[field];
+  }
+  setExplicitVariableModeForCollection() {}
+
+  /** Containers override this; a leaf has no children, so `"children" in node` stays false for them. */
+  get children(): FakeNode[] {
+    return [];
+  }
+  set children(_value: FakeNode[]) {}
+}
+
+class FakeContainer extends FakeNode {
+  #children: FakeNode[] = [];
+  layoutMode = "NONE";
+  layoutWrap = "NO_WRAP";
+  itemSpacing = 0;
+  counterAxisSpacing: number | null = null;
+  primaryAxisAlignItems = "MIN";
+  counterAxisAlignItems = "MIN";
+  primaryAxisSizingMode = "FIXED";
+  counterAxisSizingMode = "FIXED";
+  paddingTop = 0;
+  paddingRight = 0;
+  paddingBottom = 0;
+  paddingLeft = 0;
+  clipsContent = true;
+  strokesIncludedInLayout = false;
+  overflowDirection = "NONE";
+  numberOfFixedChildren = 0;
+  itemReverseZIndex = false;
+  gridStyleId = "";
+
+  override get children(): FakeNode[] {
+    return this.#children;
+  }
+  override set children(value: FakeNode[]) {
+    this.#children = value;
+  }
+
+  appendChild(child: FakeNode) {
+    this.insertChild(this.#children.length, child);
+  }
+  insertChild(index: number, child: FakeNode) {
+    if (child.parent) child.parent.children = child.parent.children.filter((c) => c !== child);
+    this.#children.splice(Math.max(0, Math.min(index, this.#children.length)), 0, child);
+    child.parent = this;
+  }
+  findAll(predicate: (node: FakeNode) => boolean): FakeNode[] {
+    const out: FakeNode[] = [];
+    for (const child of this.#children) {
+      if (predicate(child)) out.push(child);
+      if ("findAll" in child) out.push(...(child as FakeContainer).findAll(predicate));
+    }
+    return out;
+  }
+  findOne(predicate: (node: FakeNode) => boolean): FakeNode | null {
+    return this.findAll(predicate)[0] ?? null;
+  }
+  findAllWithCriteria({ types }: { types?: string[] }): FakeNode[] {
+    return this.findAll((n) => !types || types.includes(n.type));
+  }
+  setGridStyleIdAsync(id: string) {
+    this.gridStyleId = id;
+    return Promise.resolve();
+  }
+}
+
+class FakeText extends FakeNode {
+  characters = "";
+  fontName: unknown = { family: "Inter", style: "Regular" };
+  fontSize: number | symbol = 16;
+  fontWeight: number | symbol = 400;
+  lineHeight: unknown = { unit: "AUTO" };
+  letterSpacing: unknown = { value: 0, unit: "PIXELS" };
+  textAlignHorizontal = "LEFT";
+  textAlignVertical = "TOP";
+  textAutoResize = "WIDTH_AND_HEIGHT";
+  textCase: string | symbol = "ORIGINAL";
+  textDecoration: string | symbol = "NONE";
+  textTruncation = "DISABLED";
+  maxLines: number | null = null;
+  paragraphSpacing = 0;
+  textStyleId: string | symbol = "";
+  hyperlink: unknown = null;
+
+  constructor() {
+    super("TEXT");
+  }
+
+  getRangeAllFontNames() {
+    return [this.fontName];
+  }
+  getRangeFontName() {
+    return this.fontName;
+  }
+  setRangeFontName() {}
+  setRangeFontSize() {}
+  setRangeFills() {}
+  setRangeFillStyleId() {}
+  setRangeTextDecoration() {}
+  setRangeTextCase() {}
+  setRangeLetterSpacing() {}
+  setRangeBoundVariable() {}
+  getRangeFills() {
+    return this.fills;
+  }
+  getStyledTextSegments() {
+    return [
+      {
+        characters: this.characters,
+        start: 0,
+        end: this.characters.length,
+        fontName: this.fontName,
+        fontSize: this.fontSize,
+        fills: this.fills,
+        textDecoration: this.textDecoration,
+        textCase: this.textCase,
+        letterSpacing: this.letterSpacing,
+        lineHeight: this.lineHeight,
+        fillStyleId: this.fillStyleId,
+        textStyleId: this.textStyleId,
+      },
+    ];
+  }
+  setTextStyleIdAsync(id: string) {
+    this.textStyleId = id;
+    return Promise.resolve();
+  }
+}
+
+class FakePage extends FakeContainer {
+  selection: FakeNode[] = [];
+  constructor(name = "Page 1") {
+    super("PAGE");
+    this.name = name;
+  }
+  loadAsync() {
+    return Promise.resolve();
+  }
+}
+
+interface FakeVariable {
+  id: string;
+  name: string;
+  resolvedType: string;
+  variableCollectionId: string;
+  scopes: string[];
+  valuesByMode: Record<string, unknown>;
+  setValueForMode(modeId: string, value: unknown): void;
+  setVariableCodeSyntax?(): void;
+  getPluginData(key: string): string;
+  setPluginData(key: string, value: string): void;
+  remove(): void;
+}
+
+interface FakeCollection {
+  id: string;
+  name: string;
+  modes: { modeId: string; name: string }[];
+  defaultModeId: string;
+  variableIds: string[];
+  getPluginData(key: string): string;
+  setPluginData(key: string, value: string): void;
+  addMode(name: string): string;
+  renameMode(modeId: string, name: string): void;
+  remove(): void;
+}
+
+export interface FakeFigma {
+  /** Every node ever created, by id. */
+  nodes: Map<string, FakeNode>;
+  page: FakePage;
+  frame(name: string, children?: FakeNode[]): FakeContainer;
+  text(name: string, characters: string): FakeText;
+  variable(name: string, type?: string): FakeVariable;
+  collection(name: string): FakeCollection;
+  textStyle(name: string): { id: string; name: string; fontName: unknown };
+  gridStyle(name: string): { id: string; name: string };
+  reset(): void;
+}
+
+/** Installs the fake as the global `figma` and returns handles for building a canvas in a test. */
+export function installFakeFigma(): FakeFigma {
+  const nodes = new Map<string, FakeNode>();
+  const register = <T extends FakeNode>(node: T): T => {
+    nodes.set(node.id, node);
+    return node;
+  };
+
+  const page = register(new FakePage()) as FakePage;
+  const pages: FakePage[] = [page];
+  /** Figma puts every node it creates on the current page until something re-parents it. */
+  const spawn = <T extends FakeNode>(node: T): T => {
+    page.appendChild(register(node));
+    return node;
+  };
+  const collections: FakeCollection[] = [];
+  const variables: FakeVariable[] = [];
+  const textStyles: { id: string; name: string; fontName: unknown }[] = [];
+  const paintStyles: { id: string; name: string; paints: unknown[] }[] = [];
+  const effectStyles: { id: string; name: string; effects: unknown[] }[] = [];
+  const gridStyles: { id: string; name: string }[] = [];
+  const storage = new Map<string, unknown>();
+
+  const styleById = (id: string) =>
+    [...textStyles, ...paintStyles, ...effectStyles, ...gridStyles].find((s) => s.id === id) ?? null;
+
+  const makeCollection = (name: string): FakeCollection => {
+    const data = new Map<string, string>();
+    const collection: FakeCollection = {
+      id: `VariableCollectionId:${nextId()}`,
+      name,
+      modes: [{ modeId: "mode-1", name: "Mode 1" }],
+      defaultModeId: "mode-1",
+      variableIds: [],
+      getPluginData: (key) => data.get(key) ?? "",
+      setPluginData: (key, value) => void data.set(key, value),
+      addMode(modeName) {
+        const modeId = `mode-${this.modes.length + 1}`;
+        this.modes.push({ modeId, name: modeName });
+        return modeId;
+      },
+      renameMode(modeId, modeName) {
+        const mode = this.modes.find((m) => m.modeId === modeId);
+        if (mode) mode.name = modeName;
+      },
+      remove() {
+        collections.splice(collections.indexOf(collection), 1);
+      },
+    };
+    collections.push(collection);
+    return collection;
+  };
+
+  const makeVariable = (name: string, collection: FakeCollection, type: string): FakeVariable => {
+    const data = new Map<string, string>();
+    const variable: FakeVariable = {
+      id: `VariableID:${nextId()}`,
+      name,
+      resolvedType: type,
+      variableCollectionId: collection.id,
+      scopes: ["ALL_SCOPES"],
+      valuesByMode: {},
+      setValueForMode(modeId, value) {
+        this.valuesByMode[modeId] = value;
+      },
+      setVariableCodeSyntax: () => {},
+      getPluginData: (key) => data.get(key) ?? "",
+      setPluginData: (key, value) => void data.set(key, value),
+      remove() {
+        variables.splice(variables.indexOf(variable), 1);
+      },
+    };
+    collection.variableIds.push(variable.id);
+    variables.push(variable);
+    return variable;
+  };
+
+  const figma = {
+    mixed: MIXED,
+    editorType: "figma",
+    fileKey: "test-file",
+    root: {
+      id: "0:0",
+      name: "Test file",
+      type: "DOCUMENT",
+      children: pages,
+      getPluginData: () => "",
+      setPluginData: () => {},
+      getSharedPluginData: () => "",
+      setSharedPluginData: () => {},
+      findAllWithCriteria: ({ types }: { types?: string[] }) =>
+        pages.flatMap((p) => p.findAll((n) => !types || types.includes(n.type))),
+    },
+    get currentPage() {
+      return page;
+    },
+    setCurrentPageAsync: () => Promise.resolve(),
+    loadAllPagesAsync: () => Promise.resolve(),
+    viewport: { center: { x: 0, y: 0 }, zoom: 1, scrollAndZoomIntoView: () => {} },
+    notify: () => ({ cancel: () => {} }),
+    on: () => {},
+    off: () => {},
+    closePlugin: () => {},
+    triggerUndo: () => {},
+    commitUndo: () => {},
+    ui: { postMessage: () => {}, resize: () => {}, onmessage: null },
+    clientStorage: {
+      getAsync: (key: string) => Promise.resolve(storage.get(key)),
+      setAsync: (key: string, value: unknown) => Promise.resolve(void storage.set(key, value)),
+    },
+
+    createFrame: () => spawn(new FakeContainer("FRAME")),
+    createComponent: () => spawn(new FakeContainer("COMPONENT")),
+    createText: () => spawn(new FakeText()),
+    createRectangle: () => spawn(new FakeNode("RECTANGLE")),
+    createEllipse: () => spawn(new FakeNode("ELLIPSE")),
+    createLine: () => spawn(new FakeNode("LINE")),
+    createVector: () => spawn(new FakeNode("VECTOR")),
+    createSection: () => spawn(new FakeContainer("SECTION")),
+    createSticky: () => spawn(new FakeText()),
+    createShapeWithText: () => spawn(new FakeContainer("SHAPE_WITH_TEXT")),
+    createConnector: () => spawn(new FakeNode("CONNECTOR")),
+    createSlide: () => spawn(new FakeContainer("SLIDE")),
+    createPage: () => {
+      const created = register(new FakePage(`Page ${pages.length + 1}`)) as FakePage;
+      pages.push(created);
+      return created;
+    },
+    createImage: (bytes: Uint8Array) => ({ hash: `image-${bytes.length}-${nextId()}` }),
+    createImageAsync: () =>
+      Promise.resolve({ hash: `image-${nextId()}`, getSizeAsync: () => ({ width: 1, height: 1 }) }),
+    createNodeFromSvg: (markup: string) => {
+      if (!markup.includes("<svg")) throw new Error("not an svg");
+      return register(new FakeContainer("FRAME"));
+    },
+    createComponentFromNode: (node: FakeNode) => {
+      const component = register(new FakeContainer("COMPONENT"));
+      component.name = node.name;
+      const parent = node.parent as FakeContainer | null;
+      if (parent) parent.insertChild(parent.children.indexOf(node), component);
+      for (const child of [...node.children]) component.appendChild(child);
+      Object.assign(component, { width: node.width, height: node.height });
+      node.remove();
+      return component;
+    },
+    combineAsVariants: (components: FakeNode[], parent: FakeContainer) => {
+      const set = register(new FakeContainer("COMPONENT_SET"));
+      parent.appendChild(set);
+      for (const c of components) set.appendChild(c);
+      return set;
+    },
+    group: (children: FakeNode[], parent: FakeContainer) => {
+      const group = register(new FakeContainer("GROUP"));
+      parent.appendChild(group);
+      for (const c of children) group.appendChild(c);
+      return group;
+    },
+
+    getNodeByIdAsync: (id: string) => {
+      const node = nodes.get(id);
+      return Promise.resolve(node && !node.removed ? node : null);
+    },
+    getStyleByIdAsync: (id: string) => Promise.resolve(styleById(id)),
+    getLocalTextStylesAsync: () => Promise.resolve(textStyles),
+    getLocalPaintStylesAsync: () => Promise.resolve(paintStyles),
+    getLocalEffectStylesAsync: () => Promise.resolve(effectStyles),
+    getLocalGridStylesAsync: () => Promise.resolve(gridStyles),
+    loadFontAsync: () => Promise.resolve(),
+    listAvailableFontsAsync: () =>
+      Promise.resolve(
+        ["Regular", "Medium", "Semi Bold", "Bold", "Italic"].map((style) => ({ fontName: { family: "Inter", style } })),
+      ),
+
+    variables: {
+      createVariableCollection: makeCollection,
+      createVariable: (name: string, collection: FakeCollection, type: string) => makeVariable(name, collection, type),
+      getLocalVariablesAsync: (type?: string) =>
+        Promise.resolve(type ? variables.filter((v) => v.resolvedType === type) : variables),
+      getLocalVariableCollectionsAsync: () => Promise.resolve(collections),
+      getVariableByIdAsync: (id: string) => Promise.resolve(variables.find((v) => v.id === id) ?? null),
+      getVariableCollectionByIdAsync: (id: string) => Promise.resolve(collections.find((c) => c.id === id) ?? null),
+      importVariableByKeyAsync: () => Promise.reject(new Error("no team library in tests")),
+      setBoundVariableForPaint: (paint: object, _field: string, variable: { id: string } | null) => ({
+        ...paint,
+        boundVariables: variable ? { color: { type: "VARIABLE_ALIAS", id: variable.id } } : {},
+      }),
+    },
+    teamLibrary: {
+      getAvailableLibraryVariableCollectionsAsync: () => Promise.resolve([]),
+      getVariablesInLibraryCollectionAsync: () => Promise.resolve([]),
+    },
+    importComponentByKeyAsync: () => Promise.reject(new Error("no team library in tests")),
+    importStyleByKeyAsync: () => Promise.reject(new Error("no team library in tests")),
+    base64Decode: (value: string) => Uint8Array.from(Buffer.from(value, "base64")),
+  };
+
+  (globalThis as unknown as { figma: unknown }).figma = figma;
+
+  const handle: FakeFigma = {
+    nodes,
+    page,
+    frame(name, children = []) {
+      const frame = register(new FakeContainer("FRAME"));
+      frame.name = name;
+      page.appendChild(frame);
+      for (const child of children) frame.appendChild(child);
+      return frame;
+    },
+    text(name, characters) {
+      const node = register(new FakeText());
+      node.name = name;
+      node.characters = characters;
+      return node;
+    },
+    variable(name, type = "FLOAT") {
+      const collection = collections[0] ?? makeCollection("Theme");
+      return makeVariable(name, collection, type);
+    },
+    collection: makeCollection,
+    textStyle(name) {
+      const style = { id: `S:text-${textStyles.length + 1}`, name, fontName: { family: "Inter", style: "Regular" } };
+      textStyles.push(style);
+      return style;
+    },
+    gridStyle(name) {
+      const style = { id: `S:grid-${gridStyles.length + 1}`, name };
+      gridStyles.push(style);
+      return style;
+    },
+    reset() {
+      page.children = [];
+      page.selection = [];
+      nodes.clear();
+      nodes.set(page.id, page);
+      collections.length = 0;
+      variables.length = 0;
+      textStyles.length = 0;
+      gridStyles.length = 0;
+    },
+  };
+  return handle;
+}
+
+/** A node as the tests read it back (the fake's classes are structural, not Figma's). */
+export type Fake = FakeNode & FakeContainer & FakeText;

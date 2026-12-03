@@ -98,6 +98,7 @@
 - Learning from the designer's edits; repeated frames → components
 - Team kit in the file, `/comments`, `/usability-test`
 - Update checks, onboarding checklist, publishing and privacy docs
+- Canvas code tested against a fake Figma (`apps/plugin/test/fake-figma.ts`): render, get_selection, update, find_layers, prototype variables and the prototype kept across a replace
 - Generated illustrations; FigJam boards and diagrams; Figma Slides
 - Not yet: code ↔ design sync (token export to repos, Code Connect) by the owner's choice
 
@@ -146,12 +147,9 @@
 - **Reference images in chat:** paste a screenshot or pick a frame as visual reference (Claude Code stream-json accepts image blocks)
 - **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
 - **Progressive rendering:** draw nodes while the render input streams (parse `input_json_delta` incrementally on the companion and send partial node batches)
-- **Renderer tests:** a mocked `figma` global to unit-test `render`/`update`/`serialize`
-- **Library components:** instances from enabled team libraries (`importComponentByKeyAsync`)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
-- **Per-model tuning:** effort/reasoning settings per provider in the UI, a "best for design" hint from evals
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
-- **Long-lived CLI processes** per session (Claude Code with stdin kept open, Codex app-server with token deltas) to avoid per-message startup
+- **Long-lived Codex process** per session (app-server with token deltas) to avoid per-message startup; Claude Code already stays warm
 - **Windows** `.cmd` shim handling for spawning `claude`
 - **Smaller UI bundle:** `zod/mini` in the plugin UI (zod is ~440 KB of the ~975 KB `ui.html`)
 
