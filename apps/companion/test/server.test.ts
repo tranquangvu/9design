@@ -338,6 +338,8 @@ describe("agent turn", () => {
       "make_chart",
       "view_attachment",
       "read_attachment",
+      "read_data",
+      "save_brand_asset",
       "brand_from_url",
       "browse_reference",
       "set_design_system",

@@ -1,3 +1,4 @@
+import { brandAssetsPrompt, listBrandAssets } from "./brand-assets";
 import { join } from "node:path";
 import type { PromptContext } from "@9design/shared";
 import { HOME, readOptional } from "./config";
@@ -144,6 +145,8 @@ export async function workspaceSections(projectId: string): Promise<string[]> {
   }
   const index = skillsIndex(skills);
   if (index) sections.push(index);
+  const assets = brandAssetsPrompt(await listBrandAssets(projectId));
+  if (assets) sections.push(assets);
   const references = referencesPrompt(await loadReferenceLinks());
   if (references) sections.push(references);
   return sections;

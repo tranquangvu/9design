@@ -10,6 +10,8 @@ import {
   type UpdateInput,
 } from "@9design/shared";
 
+import { ASSET_PREFIX, brandAssetImage } from "./brand-assets";
+
 /**
  * Downloads icons (Iconify) and images referenced by a render call, so the
  * plugin sandbox (which has no network) can embed them. Image URLs come from
@@ -91,6 +93,8 @@ export function cacheImage(url: string, asset: Asset) {
 }
 
 export async function fetchImage(url: string): Promise<Asset> {
+  // The project's own uploads (brand-assets.ts) come from disk, never the network.
+  if (url.startsWith(ASSET_PREFIX)) return brandAssetImage(url);
   const hit = imageCache.get(url);
   if (hit && Date.now() - hit.at < IMAGE_CACHE_MS) return hit.asset;
   const asset = await downloadImage(url);
