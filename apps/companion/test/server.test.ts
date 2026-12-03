@@ -1668,6 +1668,13 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
         };
       return { ok: true };
     });
+    // The design is one width of a responsive group: the fix round has to hear about its source.
+    await saveGroup("proj-review", {
+      name: "Pricing",
+      widths: [1440, 390],
+      frames: { "1440": "7:1", "390": "7:2" },
+      html: '<h1 class="text-4xl lg:text-7xl">Pricing</h1>',
+    });
     await p.pair("proj-review");
     p.send({ type: "set_auto_review", enabled: true });
     expect((await p.next("workspace")).workspace.autoReview).toBe(true);
@@ -1772,8 +1779,21 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     // The designer got the issues in its own thread.
     const fixReq = api.requests.find((r: any) => JSON.stringify(r.messages.at(-1)).includes("A design review of"));
     expect(JSON.stringify(fixReq.messages.at(-1))).toContain("Plan cards are 412 / 356px tall");
+    // Without the shared source the fixer patches each width by hand and the source keeps the
+    // problems the review just fixed.
+    expect(JSON.stringify(fixReq.messages.at(-1))).toContain('<responsive_source frame=\\"7:1\\">');
+    expect(JSON.stringify(fixReq.messages.at(-1))).toContain("breakpoints [1440, 390]");
     expect(fixReq.tools.some((t: any) => t.name === "render_html")).toBe(true);
-    expect(calls.map((c) => c.name)).toEqual(["render", "node_info", "check_design", "update"]);
+    // node_info twice per round: the reviewed frame, then the other width of its responsive group.
+    expect(calls.map((c) => c.name)).toEqual([
+      "render",
+      "node_info",
+      "node_info",
+      "check_design",
+      "update",
+      "node_info",
+      "node_info",
+    ]);
     p.send({ type: "set_auto_review", enabled: false }); // the config is shared with later tests
     expect((await p.next("workspace")).workspace.autoReview).toBe(false);
     p.close();
