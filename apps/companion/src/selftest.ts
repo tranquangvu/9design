@@ -261,6 +261,42 @@ export async function runSelfTest(
     return `stored: ${ta.type} duration ${ta.duration} (${ta.easing?.type}); after-delay timeout ${tb?.timeout}. Present it: A → B on click should take ~0.3s, B → A after ~1.5s.`;
   });
 
+  await check("prototype logic: variables, binding, set, if/else", async () => {
+    expect(a && b, "needs frames A and B");
+    const texts = (await call("get_texts", { nodeId: a })) as Any;
+    const label = texts.texts?.[0]?.id as string | undefined;
+    expect(label, "needs a text layer in A");
+    const r = (await call("prototype", {
+      variables: [
+        { name: "selftestCount", type: "number", value: 0 },
+        { name: "selftestOpen", type: "boolean", value: false },
+      ],
+      bind: [{ nodeId: label, property: "text", variable: "selftestCount" }],
+      interactions: [
+        {
+          nodeId: a,
+          trigger: "click",
+          action: "navigate",
+          targetId: b,
+          set: [
+            { variable: "selftestCount", add: 1 },
+            { variable: "selftestOpen", toggle: true },
+          ],
+          if: { variable: "selftestCount", op: "<", value: 3 },
+          else: { action: "none", set: [{ variable: "selftestCount", to: 0 }] },
+        },
+      ],
+      replace: true,
+    })) as Any;
+    expect(r.applied === 1 && !r.warnings.length, `applied ${r.applied}: ${r.warnings.join("; ")}`);
+    const ia = (await call("inspect_node", { id: a })) as Any;
+    const action = ia.reactions?.[0]?.actions?.[0];
+    expect(action?.type === "CONDITIONAL", `stored ${JSON.stringify(action)?.slice(0, 200)}`);
+    const blocks = action.conditionalBlocks as Any[];
+    expect(blocks.length === 2 && blocks[0].actions.length === 3, `blocks ${JSON.stringify(blocks).slice(0, 300)}`);
+    return 'stored: if selftestCount < 3 → +1, toggle, navigate; else reset. Present it: the first text of A shows the count. (Variables are in the "Prototype" collection.)';
+  });
+
   await check("components: variants + interactive states (wire_states)", async () => {
     const r = (await call("render", {
       ...at(),

@@ -41,6 +41,13 @@ export async function selftestCleanup({
       nodes++;
     }
   }
+  // The prototype-logic check's variables, and the Prototype collection if it holds nothing else.
+  for (const c of await figma.variables.getLocalVariableCollectionsAsync()) {
+    if (c.name !== "Prototype" || c.getPluginData("owner") !== "9design") continue;
+    const vars = await Promise.all(c.variableIds.map((id) => figma.variables.getVariableByIdAsync(id)));
+    for (const v of vars) if (v?.name.startsWith("selftest")) v.remove();
+    if (vars.every((v) => !v || v.name.startsWith("selftest"))) c.remove();
+  }
   const back = returnToPage ? figma.root.children.find((p) => p.name === returnToPage) : null;
   if (back) await figma.setCurrentPageAsync(back);
   const page = figma.root.children.find((p) => p.name === pageName);
