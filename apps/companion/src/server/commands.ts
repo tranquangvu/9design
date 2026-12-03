@@ -15,6 +15,7 @@ import {
   AUDIT_PROMPT,
   BRAND_PROMPT,
   COMMANDS_HELP,
+  COMPARE_PROMPT,
   EXPLORE_PROMPT,
   HANDOFF_PROMPT,
   ORGANIZE_PROMPT,
@@ -209,6 +210,42 @@ const COMMANDS: Record<string, Handler> = {
     return endWith("command");
   },
 
+  "/compare": async (conn, c) => {
+    const ids = c.context.selection.map((n) => n.id).slice(0, 1);
+    const target = ids[0] ?? conn.renderedRoots.at(-1);
+    if (!target) return fail(conn, "Select the frame to compare, or design something first.");
+    const words = c.arg.split(/\s+/).filter(Boolean);
+    const link = words.find((w) => /^(https?:\/\/|www\.)/i.test(w));
+    const attachments = conn.takeFreshAttachments();
+    let url: string | undefined;
+    if (link) {
+      const parsed = safeUrl(link);
+      // The reference browser only reaches public https sites; a local or staging build is compared from a screenshot.
+      if (!parsed || parsed.protocol !== "https:" || isLocalHost(parsed.hostname))
+        return fail(
+          conn,
+          "/compare opens public https pages only. For a local or private build, attach a screenshot of it and run /compare again.",
+        );
+      url = parsed.href;
+    } else if (!attachments)
+      return fail(conn, "Usage: /compare <https://your-product…> [match], or attach a screenshot of the product.");
+    const info = (await conn.callTool("node_info", { ids: [target] }, "agent")) as { nodes: { width: number }[] };
+    const width = Math.round(info.nodes[0]?.width ?? 1440);
+    const match = words.some((w) => /^(match|sync|update)$/i.test(w));
+    const extra = words.filter((w) => w !== link && !/^(match|sync|update)$/i.test(w)).join(" ");
+    return conn.modelTurn(
+      c.sessionId,
+      c.text,
+      COMPARE_PROMPT({ target: `(id ${target})`, ...(url ? { url } : {}), width, attachments, match, extra }),
+      c.context,
+      DEFAULT_LOCAL_TOOLS,
+      c.model,
+      false,
+      // Comparing existing work: no research cap on browsing.
+      { secondOpinion: true },
+    );
+  },
+
   "/remember": async (conn, c) => {
     if (!c.arg) return fail(conn, "Usage: /remember <something to keep in mind for this project>");
     await addMemory("project", conn.projectId, c.arg);
@@ -368,3 +405,16 @@ async function compact(conn: Connection, sessionId: string | null): Promise<Turn
   conn.notify("Started a fresh session with the conversation carried over (tool data dropped).");
   return endWith("command");
 }
+
+function safeUrl(text: string): URL | null {
+  try {
+    return new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+}
+
+const isLocalHost = (host: string) =>
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|0\.0\.0\.0)/.test(host) ||
+  host.endsWith(".local") ||
+  host.endsWith(".localhost");

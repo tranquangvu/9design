@@ -376,6 +376,7 @@ A design is reviewed by a reviewer that did not draw it, with evidence, a fixed 
    - Normal prompts: up to 2 fix rounds.
    - Flows: the first screen is reviewed (1 fix round) before the next is built, so later screens copy a reviewed design language; the others are reviewed together once all are built (1 fix round).
    - `/review` reviews the selection (or the last design) on demand.
+   - `/compare <url> [match]` (`COMPARE_PROMPT`): the selected design next to the live product. The URL counts as a site the user linked (it opens in the reference browser, public https only; local and private addresses are refused with a hint to attach a screenshot, which is compared instead). The turn has no browsing cap (existing work), opens the page at the design's width, reports differences block by block, and changes the canvas only with `match`.
    - `/second-opinion [model]` runs the same reviewer turn on another model (`server/second-opinion.ts`): the one named, else the default model of a ready provider of another vendor (API keys before CLIs), else another model of the same vendor. Critique only (no fix rounds); the reviewer is told another model designed it, and the chat labels it "Second opinion · <model>".
    - Stop ends the loop.
    - The plugin shows a review card: score per round, issues with status, click an issue to select its layer.

@@ -4,7 +4,7 @@
 
 /** Shown by /help and for an unknown command. */
 export const COMMANDS_HELP =
-  "/init (write the project brief), /review (review and polish the selection or the last design), /second-opinion [model] (another model critiques it), /responsive [mobile|tablet|desktop|sync], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /usability-test [task], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
+  "/init (write the project brief), /review (review and polish the selection or the last design), /second-opinion [model] (another model critiques it), /compare <url> [match] (compare with the live product), /responsive [mobile|tablet|desktop|sync], /states, /dark, /explore <what>, /audit, /handoff, /brand <url>, /translate <language>, /organize, /snapshot [title], /selftest, /kit [pull|push], /comments [file link], /usability-test [task], /compact (carry the conversation into a new session), /remember <text>, /clear, /help";
 
 export const STATES_PROMPT = (id: string, name: string) =>
   `Plan the states of the screen "${name}" (id ${id}): read it with get_selection, think about what this screen goes through for real users (first use / empty, loading, error, success or confirmation, long and short content, partial data, no permission, offline, a destructive action's confirm dialog), and call plan_variants with kind "states", sourceId "${id}" and only the states that matter for this screen (3-7). Each brief says exactly what changes. Leave dark mode out (the /dark command copies a frame into dark mode). Do not draw in this turn.`;
@@ -36,3 +36,27 @@ export const AUDIT_PROMPT = (scope: string, id?: string) =>
 
 export const EXPLORE_PROMPT = (what: string) =>
   `Explore design directions for ${what}. Call plan_variants with kind "directions" and 3 genuinely different directions (for example editorial vs. product-led vs. bold graphic), each with a concept brief: layout, typography, color use, imagery, mood, and what makes it distinct. Do not draw in this turn.`;
+
+/** /compare: the design next to the live product (a page the user linked, or a screenshot they attached). */
+export const COMPARE_PROMPT = (o: {
+  target: string;
+  url?: string;
+  width: number;
+  attachments: number;
+  match: boolean;
+  extra: string;
+}) =>
+  `Compare the design ${o.target} with the live product${o.url ? ` at ${o.url}` : " in the attached screenshot(s)"}.${o.extra ? ` The user adds: ${o.extra}.` : ""}
+1. Look at the design: screenshot it, and get_selection for its structure and copy.
+2. Look at the live product: ${
+    o.url
+      ? `browse_reference open ${o.url} with viewport ${o.width} (the design's width), scroll through the part that matches the design, and read its text. It is the user's own product: look, never sign in or fill forms.`
+      : `view_attachment ${Array.from({ length: o.attachments }, (_, i) => i + 1).join(", ")}.`
+  }
+3. Compare them block by block: sections present in one and not the other, order, layout, copy (exact wording, prices, labels), colors, type, spacing, components and their states, imagery. Ignore what only differs by real data (names, dates, counts) unless it changes the layout.
+4. Report a short table: block · design · live · which to keep (the live one is what ships; the design may be the newer intent). Then list the 3 most important differences.
+${
+  o.match
+    ? "5. Update the design to match the live product where they differ (update, or render_html with replaceId for a block that changed a lot), keeping the design system's tokens and components. Then screenshot to check."
+    : "5. Change nothing on the canvas. End by offering to update the design to match (the user can say so, or run /compare with 'match')."
+}`;

@@ -557,6 +557,13 @@ export class Connection {
   }
 
   /** One prompt on the chosen model. Every prompt may use another model; sessions keep one thread per model. */
+  /** The images attached to this prompt, if not yet shown to a model: the number of them (and they count as shown). */
+  takeFreshAttachments(): number {
+    const n = this.attachmentsFresh ? this.attachments.length : 0;
+    this.attachmentsFresh = false;
+    return n;
+  }
+
   async modelTurn(
     sessionId: string | null,
     displayText: string,

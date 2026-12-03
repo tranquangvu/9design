@@ -2047,6 +2047,34 @@ describe("commands and workspace", () => {
     p.close();
   });
 
+  it("/compare puts the design next to a live page the user linked, and refuses local addresses", async () => {
+    const p = new FakePlugin("null", (name) =>
+      name === "node_info" ? { nodes: [{ id: "1:1", width: 390, height: 844 }] } : {},
+    );
+    await p.pair("proj-compare");
+    const ask = (text: string) =>
+      p.send({
+        type: "prompt",
+        sessionId: null,
+        text,
+        model: null,
+        context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "1:1", name: "Pricing", type: "FRAME" }] },
+      });
+
+    ask("/compare http://localhost:3000/pricing");
+    expect((await p.next("error")).message).toMatch(/public https pages only/);
+    await p.next("turn_end");
+
+    api.script({ blocks: [{ type: "text", text: "Compared." }] });
+    ask("/compare https://acme.example/pricing check the plan cards");
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    const text = JSON.stringify(api.requests.at(-1)!.messages.at(-1).content);
+    expect(text).toContain("browse_reference open https://acme.example/pricing with viewport 390");
+    expect(text).toContain("The user adds: check the plan cards");
+    expect(text).toContain("Change nothing on the canvas");
+    p.close();
+  });
+
   it("keeps the user's reference links: the panel list, the system prompt, and what browse_reference may open", async () => {
     const p = new FakePlugin();
     await p.pair("proj-refs");
