@@ -20,6 +20,8 @@ import { resolveIconRefs } from "./design/icons";
 import { shareBlocks } from "./design/shared";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./export-code";
+import { codeConnectFile, pascal, tokensCss, tokensJson, tokensReadme } from "./tokens-export";
+import { projectFileKey } from "./comments";
 import { brandFromUrl } from "./brand";
 import { assetName, deleteBrandAsset, inlineBrandAssets, saveBrandAsset } from "./brand-assets";
 import { parseData } from "./data-files";
@@ -50,6 +52,8 @@ import { projectDir } from "./sessions";
 import { loadSkills, readSkillFile, skillBriefing } from "./skills";
 
 const READ_ATTACHMENT_CHARS = 40_000;
+/** Code Connect files per export: the file's own components, not every icon in it. */
+const MAX_CODE_CONNECT = 24;
 
 /** Projects that were told how to set the prototype device (once per companion run). */
 const deviceTipShown = new Set<string>();
@@ -537,6 +541,53 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  export_tokens: define({
+    description:
+      "Export the project's design system for a codebase: tokens.css (Tailwind CSS v4, light and dark), tokens.json (W3C design tokens for Style Dictionary or Tokens Studio), a Code Connect file per component of the Figma file, and a README on using them. Files go to the project's exports folder; returns their paths. Use it for developer handoff, after the design system is settled.",
+    schema: z.object({
+      codeConnect: z
+        .boolean()
+        .optional()
+        .describe("Also write a Code Connect file per component (default true; needs the Figma file link)"),
+    }),
+    async run({ codeConnect = true }, ctx) {
+      const ds = await loadDesignSystem(ctx.projectId);
+      if (!ds)
+        throw new Error("This project has no design system yet: set one up (set_design_system) before exporting it.");
+      const dir = join(projectDir(ctx.projectId), "exports", "tokens");
+      await mkdir(dir, { recursive: true });
+
+      const written: string[] = [];
+      const write = async (name: string, body: string) => {
+        await writeFile(join(dir, name), body);
+        written.push(name);
+      };
+      await write("tokens.css", tokensCss(ds.system));
+      await write("tokens.json", tokensJson(ds.system));
+
+      // Code Connect needs the file's key for the node urls: it comes from the link the user pasted.
+      const fileKey = await projectFileKey(ctx.projectId);
+      if (codeConnect && fileKey) {
+        const context = (await ctx.callTool("get_design_context", { includeComponents: true })) as {
+          components?: { id: string; name: string; properties?: Record<string, never> }[];
+        };
+        const sets = (context.components ?? []).filter((c) => c.name && c.id).slice(0, MAX_CODE_CONNECT);
+        for (const component of sets)
+          await write(`${pascal(component.name)}.figma.tsx`, codeConnectFile(component, fileKey));
+      }
+      await write("README.md", tokensReadme(written, fileKey));
+
+      ctx.notify(`Exported the design system to ${dir}`);
+      return {
+        dir,
+        files: written,
+        ...(codeConnect && !fileKey
+          ? { note: "Code Connect files need the Figma file's link: paste it once with /comments, then export again." }
+          : {}),
+      };
+    },
+  }),
+
   draw_diagram: define({
     description:
       "Draw a user-flow diagram or sitemap on the canvas: boxes for screens, decisions, start/end points and notes, connected by arrows, laid out automatically in layers (left to right or top to bottom). Labels stay editable. Use it before designing an app (the journey, the information architecture) or to document a flow.",
@@ -944,6 +995,7 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "plan_flow",
   "plan_variants",
   "export_code",
+  "export_tokens",
   "draw_diagram",
   "make_chart",
   "view_attachment",
