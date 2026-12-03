@@ -63,7 +63,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |
 | `check_design` | plugin | Measured design checks on the real Figma layout (see [Design review](#design-review)) |
-| `prototype` | plugin | Prototype interactions: triggers (click, hover, press, drag, after-delay, mouse, key), actions (navigate, overlay, swap, scroll-to, change-to, back, close, url) with Smart Animate / dissolve / directional transitions; scrolling frames; flow starting points (see [Motion](#motion)) |
+| `prototype` | plugin | Prototype interactions: triggers (click, hover, press, drag, after-delay, mouse, key), actions (navigate, overlay, swap, scroll-to, change-to, back, close, url, set-mode) with Smart Animate / dissolve / directional transitions; scrolling frames; flow starting points; logic with variables (`variables` in a "Prototype" collection 9design owns, scopes empty so they never bind as tokens; `bind` a text or visibility to one; `set` to/add/toggle on an interaction; `if`/`else` as a conditional action) (`proto-vars.ts`, see [Motion](#motion)) |
 | `motion` | plugin | Figma Motion timelines (Beta API): keyframe tracks and Figma animation styles on layers (see [Motion](#motion)) |
 | `duplicate` | plugin | Copy a frame next to the original, optionally in another variable mode (dark mode checks, states, translations) |
 | `get_texts` | plugin | Every text layer of a frame in reading order (copy edits, translations) |

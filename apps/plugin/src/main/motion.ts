@@ -1,5 +1,6 @@
 import type { MotionInput, PrototypeInput } from "@9design/shared";
 import { parseHex } from "./color";
+import { PrototypeVariables } from "./proto-vars";
 
 /**
  * Motion on the canvas, two ways:
@@ -148,48 +149,48 @@ export async function prototype(input: PrototypeInput) {
     if (s.overflow !== "none") f.clipsContent = true;
   }
 
+  // Variables first: interactions and bindings refer to them by name.
+  const vars = new PrototypeVariables(warnings);
+  try {
+    await vars.declare(input.variables ?? []);
+  } catch (err) {
+    warnings.push(`variables: ${err instanceof Error ? err.message : err}`);
+  }
+  for (const b of input.bind ?? []) {
+    try {
+      await vars.bind(b);
+    } catch (err) {
+      warnings.push(`bind ${b.property} on ${b.nodeId}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
   // Group by node: one setReactionsAsync per node.
   const byNode = new Map<string, { node: SceneNode & ReactionMixin; reactions: Reaction[] }>();
   for (const i of input.interactions) {
     try {
       const node = await figma.getNodeByIdAsync(i.nodeId);
       if (!node || !("setReactionsAsync" in node)) throw new Error(`${i.nodeId} cannot have interactions`);
-      let action: Action;
-      if (i.action === "back" || i.action === "close") action = { type: i.action === "back" ? "BACK" : "CLOSE" };
-      else if (i.action === "url") {
-        if (!i.url || !/^https?:\/\//.test(i.url)) throw new Error("url needs an http(s) url");
-        action = { type: "URL", url: i.url };
-      } else {
-        if (!i.targetId) throw new Error(`${i.action} needs targetId`);
-        let target = await figma.getNodeByIdAsync(i.targetId);
-        if (!target || target.type === "PAGE" || target.type === "DOCUMENT")
-          throw new Error(`target ${i.targetId} not found`);
-        // Navigate, overlay and swap land on top-level frames.
-        if ((i.action === "navigate" || i.action === "overlay" || i.action === "swap") && topFrame(target) !== target) {
-          const top = topFrame(target);
-          if (!top) throw new Error(`target ${i.targetId} is not on a page`);
-          warnings.push(`${i.action} target "${target.name}" is not a top-level frame; used "${top.name}".`);
-          target = top;
-        }
-        if (i.action === "navigate" && (i.animation?.type ?? "smart-animate") === "smart-animate") {
-          const from = topFrame(node);
-          // The target's names once, not once per layer of the source frame (each is a full tree walk).
-          const there = layerNames(target as SceneNode);
-          const shared = from ? [...layerNames(from)].filter((n) => there.has(n)).length : 0;
-          if (shared < 2)
-            warnings.push(
-              `Smart Animate "${node.name}" → "${target.name}": the frames share almost no layer names, so it will mostly cross-fade. Give animating layers the same names (data-name) in both frames.`,
-            );
-        }
-        action = {
-          type: "NODE",
-          destinationId: target.id,
-          navigation: NAVIGATION[i.action],
-          transition: transition(i.animation),
-          ...(i.action === "navigate" ? { resetScrollPosition: true } : {}),
-        };
+      const main = [...(await vars.sets(i.set)), ...(await actionFor(i, node, warnings, vars))];
+      let actions: Action[] = main;
+      if (i.if) {
+        const otherwise = i.else
+          ? [
+              ...(await vars.sets(i.else.set)),
+              ...(await actionFor({ ...i.else, animation: i.animation }, node, warnings, vars)),
+            ]
+          : [];
+        actions = [
+          {
+            type: "CONDITIONAL",
+            conditionalBlocks: [
+              { condition: await vars.condition(i.if), actions: main },
+              ...(otherwise.length ? [{ actions: otherwise }] : []),
+            ],
+          },
+        ];
       }
-      const reaction: Reaction = { trigger: trigger(i), actions: [action] };
+      if (!actions.length) throw new Error('nothing to do (action "none" without set)');
+      const reaction: Reaction = { trigger: trigger(i), actions };
       const entry = byNode.get(node.id);
       if (entry) entry.reactions.push(reaction);
       else byNode.set(node.id, { node: node as SceneNode & ReactionMixin, reactions: [reaction] });
@@ -223,6 +224,57 @@ export async function prototype(input: PrototypeInput) {
   }
 
   return { applied, warnings, hint: applied ? "Press Present (or the play button) in Figma to try it." : undefined };
+}
+
+type ActionSpec = Pick<PrototypeInput["interactions"][number], "action" | "targetId" | "url" | "mode" | "animation">;
+
+/** The navigation (or mode switch) part of an interaction; none for "none". */
+async function actionFor(
+  i: ActionSpec,
+  node: BaseNode,
+  warnings: string[],
+  vars: PrototypeVariables,
+): Promise<Action[]> {
+  if (i.action === "none") return [];
+  if (i.action === "set-mode") {
+    if (!i.mode) throw new Error("set-mode needs mode");
+    return [await vars.mode(i.mode)];
+  }
+  if (i.action === "back" || i.action === "close") return [{ type: i.action === "back" ? "BACK" : "CLOSE" }];
+  if (i.action === "url") {
+    if (!i.url || !/^https?:\/\//.test(i.url)) throw new Error("url needs an http(s) url");
+    return [{ type: "URL", url: i.url }];
+  }
+  if (!i.targetId) throw new Error(`${i.action} needs targetId`);
+  let target = await figma.getNodeByIdAsync(i.targetId);
+  if (!target || target.type === "PAGE" || target.type === "DOCUMENT")
+    throw new Error(`target ${i.targetId} not found`);
+  // Navigate, overlay and swap land on top-level frames.
+  if ((i.action === "navigate" || i.action === "overlay" || i.action === "swap") && topFrame(target) !== target) {
+    const top = topFrame(target);
+    if (!top) throw new Error(`target ${i.targetId} is not on a page`);
+    warnings.push(`${i.action} target "${target.name}" is not a top-level frame; used "${top.name}".`);
+    target = top;
+  }
+  if (i.action === "navigate" && (i.animation?.type ?? "smart-animate") === "smart-animate") {
+    const from = topFrame(node);
+    // The target's names once, not once per layer of the source frame (each is a full tree walk).
+    const there = layerNames(target as SceneNode);
+    const shared = from ? [...layerNames(from)].filter((n) => there.has(n)).length : 0;
+    if (shared < 2)
+      warnings.push(
+        `Smart Animate "${node.name}" → "${target.name}": the frames share almost no layer names, so it will mostly cross-fade. Give animating layers the same names (data-name) in both frames.`,
+      );
+  }
+  return [
+    {
+      type: "NODE",
+      destinationId: target.id,
+      navigation: NAVIGATION[i.action],
+      transition: transition(i.animation),
+      ...(i.action === "navigate" ? { resetScrollPosition: true } : {}),
+    },
+  ];
 }
 
 // ---------- Figma Motion (Beta) ----------

@@ -25,6 +25,16 @@ Smart Animate morphs layers that have the **same name and the same place in the 
 3. Wire the states with `prototype`: trigger on the element the user acts on (the button, the card), action `navigate` to the next state frame, animation smart-animate. Add the way back (another interaction on the second state, or `back`).
 4. Set `startFrames` so Present opens at the first state.
 
+## Prototypes with logic (variables)
+
+When the prototype must remember something, use variables instead of one frame per combination:
+- Declare the state in `prototype` `variables` (`cartCount` number 0, `isLoggedIn` boolean false, `plan` string "Pro").
+- `bind` layers to it: a badge text shows `cartCount` (`property: "text"`), a panel or an empty state is visible while a boolean is true (`property: "visible"`).
+- Change it on interactions with `set`: `add: 1` on "Add to cart", `toggle: true` on a switch or "Show more", `to: "Team"` on a plan card. `action: "none"` when nothing else happens.
+- Branch with `if` / `else`: "Checkout" navigates to Payment `if isLoggedIn == true`, else to Sign in; "Next" is allowed `if step < 3`.
+- Dark mode in the prototype: `action: "set-mode", mode: "Dark"` on a theme switch.
+Keep one frame per screen; the variables carry the state between them.
+
 ## Interactive components (hover, pressed)
 
 Make a component set with variants (render with `component` + `variant`, e.g. `State=Default` and `State=Hover`), same layer names in both. Then on the Default variant: trigger `hover`, action `change-to`, target the Hover variant, smart-animate 150ms ease-out. `hover` reverts automatically on mouse leave. Every instance of the component inherits it.

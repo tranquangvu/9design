@@ -492,6 +492,25 @@ const Easing = z
     "Easing: ease-out for things entering, ease-in for leaving, springs (gentle, quick, bouncy, slow) for playful UI",
   );
 
+const ProtoValue = z.union([z.boolean(), z.number(), z.string().max(200)]);
+
+/** A change to a prototype variable when an interaction fires. */
+const VariableSet = z.object({
+  variable: z.string().max(60).describe("Variable name (from variables, or one the file has)"),
+  to: ProtoValue.optional().describe("Set to this value"),
+  add: z.number().optional().describe("Number variables: add this (negative subtracts), e.g. a cart count"),
+  toggle: z.boolean().optional().describe("Boolean variables: flip it (true/false)"),
+});
+
+/** The second branch of a conditional interaction (no nesting). */
+const ElseAction = z.object({
+  action: z.enum(["navigate", "overlay", "swap", "scroll-to", "change-to", "back", "close", "url", "set-mode", "none"]),
+  targetId: z.string().optional(),
+  url: z.string().max(500).optional(),
+  mode: z.string().max(60).optional(),
+  set: z.array(VariableSet).max(5).optional(),
+});
+
 export const PrototypeInput = z.object({
   interactions: z
     .array(
@@ -522,7 +541,26 @@ export const PrototypeInput = z.object({
           .max(20)
           .optional()
           .describe("trigger key: a key name like 'ArrowRight', 'Enter', 'Escape' or a single character"),
-        action: z.enum(["navigate", "overlay", "swap", "scroll-to", "change-to", "back", "close", "url"]),
+        action: z
+          .enum(["navigate", "overlay", "swap", "scroll-to", "change-to", "back", "close", "url", "set-mode", "none"])
+          .describe(
+            "set-mode: switch a variable mode (e.g. 'Dark') in the prototype; none: only change variables (set)",
+          ),
+        mode: z.string().max(60).optional().describe("set-mode: the mode name, e.g. 'Dark'"),
+        set: z
+          .array(VariableSet)
+          .max(5)
+          .optional()
+          .describe("Change prototype variables when it fires (before the action): counters, toggles, selections"),
+        if: z
+          .object({
+            variable: z.string().max(60),
+            op: z.enum(["==", "!=", ">", "<", ">=", "<="]),
+            value: ProtoValue,
+          })
+          .optional()
+          .describe("Only when this holds (set and action); otherwise else runs"),
+        else: ElseAction.optional(),
         targetId: z
           .string()
           .optional()
@@ -561,6 +599,32 @@ export const PrototypeInput = z.object({
     .max(100)
     .default([]),
   replace: z.boolean().default(true).describe("Replace each node's existing interactions (default) or add to them"),
+  variables: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(60),
+        type: z.enum(["boolean", "number", "string"]),
+        value: ProtoValue.describe("Starting value"),
+      }),
+    )
+    .max(30)
+    .optional()
+    .describe(
+      "Prototype state as Figma variables (collection 'Prototype'), created or reset: isLoggedIn, cartCount, selectedPlan…",
+    ),
+  bind: z
+    .array(
+      z.object({
+        nodeId: z.string(),
+        property: z
+          .enum(["text", "visible"])
+          .describe("text: a text layer shows the variable; visible: shown while true"),
+        variable: z.string().max(60),
+      }),
+    )
+    .max(60)
+    .optional()
+    .describe("Layers that follow a variable: a badge showing cartCount, a panel visible while isOpen"),
   startFrames: z
     .array(z.object({ frameId: z.string(), name: z.string().min(1).max(100) }))
     .max(10)
