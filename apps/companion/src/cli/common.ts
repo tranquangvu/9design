@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { CliProviderId, CliStatus, Effort, ModelInfo, Usage } from "@9design/shared";
+import { launchSpec } from "./launcher";
 
 /**
  * Agent CLIs the user installed and signed in to themselves (Claude Code,
@@ -71,7 +72,7 @@ export async function findBinary(driver: Pick<CliDriver, "binNames" | "binEnv">)
   const candidates = fromEnv ? [fromEnv] : dirs.flatMap((d) => driver.binNames.map((n) => join(d, n)));
   for (const path of candidates) {
     try {
-      await access(path, constants.X_OK);
+      await access(path, process.platform === "win32" ? constants.F_OK : constants.X_OK);
       return path;
     } catch {
       // keep looking
@@ -86,8 +87,13 @@ export function runQuiet(
   timeoutMs = 10_000,
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024, env: childEnv() }, (err, stdout, stderr) =>
-      resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) }),
+    void launchSpec(bin).then(({ file, prefix }) =>
+      execFile(
+        file,
+        [...prefix, ...args],
+        { timeout: timeoutMs, maxBuffer: 1024 * 1024, env: childEnv() },
+        (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) }),
+      ),
     );
   });
 }
@@ -103,13 +109,18 @@ export async function probeVersion(bin: string): Promise<CliStatus> {
  * Spawn a CLI, write stdin, and feed each stdout line (JSONL) to onLine.
  * Abort kills the process.
  */
-export function spawnJsonl(
+export async function spawnJsonl(
   bin: string,
   args: string[],
   opts: { cwd: string; env?: NodeJS.ProcessEnv; stdin?: string; signal: AbortSignal; onLine(value: unknown): void },
 ): Promise<{ code: number | null; stderr: string; aborted: boolean; spawnError?: string }> {
+  const { file, prefix } = await launchSpec(bin);
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"], env: opts.env ?? childEnv() });
+    const child = spawn(file, [...prefix, ...args], {
+      cwd: opts.cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: opts.env ?? childEnv(),
+    });
     let stderr = "";
     let aborted = false;
     let spawnError: string | undefined;

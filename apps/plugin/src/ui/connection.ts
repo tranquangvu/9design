@@ -1,4 +1,4 @@
-import { DEFAULT_PORT, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "@9design/shared";
+import { DEFAULT_PORT, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "@9design/shared/protocol";
 
 export type ConnStatus = "connecting" | "open" | "pairing" | "authed" | "offline" | "unauthorized";
 

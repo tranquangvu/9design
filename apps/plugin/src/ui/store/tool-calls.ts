@@ -1,4 +1,5 @@
-import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS, type AssetMap, type CanvasToolName, type ToolName } from "@9design/shared";
+import { isCanvasTool, type AssetMap } from "@9design/shared/constants";
+import type { CanvasToolName } from "@9design/shared";
 import { activityDetail, activityLabel, isHiddenTool } from "../activity";
 import type { HandlerContext } from "./context";
 
@@ -14,16 +15,21 @@ export interface ToolCall {
 export function runToolCall(ctx: HandlerContext, { callId, name, input, assets }: ToolCall) {
   showStep(ctx, callId, name, input);
 
-  // Models can stream truncated or invented input: only a valid call reaches the canvas.
-  const schema = TOOL_INPUTS[name as ToolName] ?? INTERNAL_TOOL_INPUTS[name as keyof typeof INTERNAL_TOOL_INPUTS];
-  const parsed = schema?.safeParse(input);
-  if (!parsed?.success) {
+  // The companion validates every tool input against the DSL schemas before it sends the call
+  // (executeTool, and the MCP server's own schemas), so the UI only checks that the tool exists and
+  // that the input is an object: parsing it again here would mean bundling Zod into the plugin.
+  const problem = !isCanvasTool(name)
+    ? `Unknown tool ${name}`
+    : !input || typeof input !== "object" || Array.isArray(input)
+      ? `${name}: input must be an object`
+      : null;
+  if (problem) {
     ctx.feed.setToolState(callId, "error");
-    ctx.send({ type: "tool_result", callId, ok: false, error: parsed ? parsed.error.message : `Unknown tool ${name}` });
+    ctx.send({ type: "tool_result", callId, ok: false, error: problem });
     return;
   }
 
-  ctx.toMain({ type: "run_tool", callId, name: name as CanvasToolName, input: parsed.data, assets });
+  ctx.toMain({ type: "run_tool", callId, name: name as CanvasToolName, input, assets });
 }
 
 /** A running step in the chat, or one more check on the /selftest progress line. */

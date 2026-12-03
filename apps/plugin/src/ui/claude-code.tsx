@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { claudeMcpAddCommand } from "@9design/shared";
+import { claudeMcpAddCommand } from "@9design/shared/protocol";
 import { Button } from "./components/ui/button";
 
 /** Copyable `claude mcp add` command for driving 9design from a Claude Code terminal. */

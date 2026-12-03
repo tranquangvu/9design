@@ -180,7 +180,7 @@ async function probe(bin: string) {
 export const claudeCode: CliDriver = {
   id: "claude-code",
   label: LABEL,
-  binNames: process.platform === "win32" ? ["claude.exe"] : ["claude"],
+  binNames: process.platform === "win32" ? ["claude.cmd", "claude.exe", "claude"] : ["claude"],
   binEnv: "NINEDESIGN_CLAUDE_BIN",
   installHint: "Install Claude Code: claude.com/claude-code",
   loginHint: LOGIN_HINT,

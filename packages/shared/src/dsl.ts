@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HEX_COLOR } from "./constants";
+import type { INTERNAL_TOOL_NAMES, TOOL_NAMES } from "./constants";
 
 /**
  * 9design DSL — a flat, Figma-auto-layout-shaped description of a design.
@@ -1041,6 +1042,15 @@ export const TOOL_INPUTS = {
 export type ToolName = keyof typeof TOOL_INPUTS;
 /** Everything the plugin can execute: model tools plus internal ones. */
 export type CanvasToolName = ToolName | InternalToolName;
+
+/**
+ * The Zod-free name lists the plugin UI uses (`constants.ts`) must name exactly these tools: this
+ * stops compiling if a tool is added on one side only (`dsl.test.ts` checks it at runtime too).
+ */
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Assert<T extends true> = T;
+type _ToolNamesMatch = Assert<Same<ToolName, (typeof TOOL_NAMES)[number]>>;
+type _InternalToolNamesMatch = Assert<Same<InternalToolName, (typeof INTERNAL_TOOL_NAMES)[number]>>;
 
 // ---------- tool results ----------
 

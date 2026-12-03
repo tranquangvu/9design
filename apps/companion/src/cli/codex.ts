@@ -155,7 +155,7 @@ async function probe(bin: string) {
 export const codex: CliDriver = {
   id: "codex",
   label: LABEL,
-  binNames: process.platform === "win32" ? ["codex.exe"] : ["codex"],
+  binNames: process.platform === "win32" ? ["codex.cmd", "codex.exe", "codex"] : ["codex"],
   binEnv: "NINEDESIGN_CODEX_BIN",
   installHint: "Install Codex: npm install -g @openai/codex",
   loginHint: LOGIN_HINT,

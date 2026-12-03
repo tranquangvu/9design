@@ -98,6 +98,8 @@
 - Learning from the designer's edits; repeated frames → components
 - Team kit in the file, `/comments`, `/usability-test`
 - Update checks, onboarding checklist, publishing and privacy docs
+- Windows: the CLIs' npm `.cmd` shims are found and run as their own entry script (no shell, so arguments with quotes and newlines survive). Untested on Windows by the owner
+- Plugin UI without Zod (445 KB of the bundle): the companion validates every tool input against the DSL schemas, so the UI only checks the tool name and that the input is an object
 - Canvas code tested against a fake Figma (`apps/plugin/test/fake-figma.ts`): render, get_selection, update, find_layers, prototype variables and the prototype kept across a replace
 - Generated illustrations; FigJam boards and diagrams; Figma Slides
 - Design system for a codebase (`export_tokens`, `/handoff`): Tailwind v4 `tokens.css` in both modes, W3C `tokens.json`, and a Code Connect file per component with its variants mapped to props. The files are written to the project's exports folder; copying them into a repository stays the user's move
@@ -148,8 +150,6 @@
 - **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
-- **Windows** `.cmd` shim handling for spawning `claude`
-- **Smaller UI bundle:** `zod/mini` in the plugin UI (zod is ~440 KB of the ~975 KB `ui.html`)
 
 ## Known limitations
 

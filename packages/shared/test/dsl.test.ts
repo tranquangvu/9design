@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DslNode, RenderInput, TOOL_INPUTS, UpdateInput } from "../src";
+import { DslNode, INTERNAL_TOOL_INPUTS, RenderInput, TOOL_INPUTS, UpdateInput } from "../src";
+import { INTERNAL_TOOL_NAMES, isCanvasTool, TOOL_NAMES } from "../src/constants";
 
 describe("DSL schema", () => {
   it("accepts hex colors and $tokens", () => {
@@ -161,5 +162,20 @@ describe("motion tools", () => {
     expect(
       TOOL_INPUTS.motion.safeParse({ tracks: [{ nodeId: "1:2", property: "opacity", keyframes: [] }] }).success,
     ).toBe(false);
+  });
+});
+
+describe("tool names without the schemas", () => {
+  it("names exactly the canvas tools, so the plugin UI needs no Zod", () => {
+    const sorted = (names: readonly string[]) => [...names].sort();
+    expect(sorted(TOOL_NAMES)).toEqual(sorted(Object.keys(TOOL_INPUTS)));
+    expect(sorted(INTERNAL_TOOL_NAMES)).toEqual(sorted(Object.keys(INTERNAL_TOOL_INPUTS)));
+  });
+
+  it("knows a canvas tool from anything else", () => {
+    expect(isCanvasTool("render")).toBe(true);
+    expect(isCanvasTool("nodes_exist")).toBe(true);
+    expect(isCanvasTool("render_html")).toBe(false); // a companion tool, never run on the canvas
+    expect(isCanvasTool("")).toBe(false);
   });
 });
