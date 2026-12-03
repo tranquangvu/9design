@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
 import { TOOL_INPUTS, type ScreenshotResult, type ToolName, type ToolSource } from "@9design/shared";
-import { forModel, jsonSchema, PLUGIN_TOOL_DESCRIPTIONS } from "./tools";
+import { droppedKeys, forModel, jsonSchema, PLUGIN_TOOL_DESCRIPTIONS } from "./tools";
 import type { Config } from "./config";
 import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./local-tools";
 import { MCP_INSTRUCTIONS, workspaceSections } from "./prompt";
@@ -102,6 +102,10 @@ export async function handleMcpRequest(
     return reply(res, 400, err instanceof Error ? err.message : "Bad request");
   }
 
+  // The SDK validates arguments before a handler sees them, which also strips the keys the schema
+  // does not know. Keep the ones the client actually sent, so the result can say what was ignored.
+  const rawArgs = callArguments(body);
+
   // Stateless: a fresh server + transport per request (no session state to leak or expire).
   const server = buildServer(
     turn
@@ -112,12 +116,14 @@ export async function handleMcpRequest(
           ...(turn.canvasTools ? { canvasTools: turn.canvasTools } : {}),
           instructions: BASE_SYSTEM_NOTE,
           onTool: turn.onTool,
+          rawArgs,
         }
       : {
           resolve: () => requirePlugin(hub),
           source: "mcp",
           localTools: DEFAULT_MCP_LOCAL_TOOLS,
           instructions: MCP_INSTRUCTIONS,
+          rawArgs,
         },
   );
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -136,6 +142,15 @@ interface Routing {
   canvasTools?: readonly ToolName[];
   instructions: string;
   onTool?: (name: string) => void;
+  /** The arguments as the client wrote them, before the SDK validated them away. */
+  rawArgs?: unknown;
+}
+
+/** The `arguments` of a single tools/call request; undefined for anything else (a batch included). */
+function callArguments(body: unknown): unknown {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  const { method, params } = body as { method?: unknown; params?: { arguments?: unknown } };
+  return method === "tools/call" ? params?.arguments : undefined;
 }
 
 /** External clients (the user's Claude Code terminal) get every local tool, including the /init one. */
@@ -143,7 +158,7 @@ const DEFAULT_MCP_LOCAL_TOOLS = Object.keys(LOCAL_TOOLS) as LocalToolName[];
 /** Turn-scoped clients already got the full 9design system prompt from the companion. */
 const BASE_SYSTEM_NOTE = "Tools for the 9design Figma canvas. Follow the system prompt.";
 
-function buildServer({ resolve, source, localTools, canvasTools, instructions, onTool }: Routing): McpServer {
+function buildServer({ resolve, source, localTools, canvasTools, instructions, onTool, rawArgs }: Routing): McpServer {
   const server = new McpServer({ name: "9design", version: VERSION }, { instructions });
   // What tools/list sends: the same JSON Schema as the built-in agent's (shared parts in $defs), not the
   // SDK's own inlined conversion, which repeats the DSL's node properties for every node type.
@@ -172,7 +187,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
           const c = resolve();
           refuseBlocked(c, source, name, args);
           onTool?.(name);
-          return toResult(forModel(name, args, await c.callTool(name, args, source)));
+          return toResult(forModel(name, args, await c.callTool(name, args, source)), droppedKeys(rawArgs, args));
         }),
     );
   }
@@ -213,7 +228,7 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
         refuseBlocked(c, source, name, args, ctx);
         onTool?.(name);
         const run = t.run as (input: unknown, ctx: LocalToolContext) => Promise<unknown>;
-        return toResult(await run(args, ctx));
+        return toResult(await run(args, ctx), droppedKeys(rawArgs, args));
       }),
     );
   }
@@ -261,7 +276,7 @@ async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult>
 
 const text = (t: string): CallToolResult => ({ content: [{ type: "text", text: t }] });
 
-function toResult(result: unknown): CallToolResult {
+function toResult(result: unknown, note?: string | null): CallToolResult {
   if (typeof result === "object" && result !== null && (result as ScreenshotResult).kind === "image") {
     const shot = result as ScreenshotResult;
     return {
@@ -271,7 +286,8 @@ function toResult(result: unknown): CallToolResult {
       ],
     };
   }
-  return text(typeof result === "string" ? result : JSON.stringify(result));
+  const body = typeof result === "string" ? result : JSON.stringify(result);
+  return text(note ? `${body}\n${note}` : body);
 }
 
 function bearer(header: string | undefined): string | undefined {
