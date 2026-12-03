@@ -64,6 +64,7 @@ const READ_ONLY = new Set([
   "get_page_overview",
   "check_design",
   "get_texts",
+  "find_layers",
   "node_info",
   "nodes_exist",
   "file_design_system",

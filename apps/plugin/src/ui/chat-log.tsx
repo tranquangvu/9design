@@ -42,6 +42,7 @@ import {
   WorkflowIcon,
   WrenchIcon,
   type LucideIcon,
+  ScanSearchIcon,
 } from "lucide-react";
 import type { JobSummary } from "@9design/shared";
 import { foldRepeats, summarizeRun, type ToolLine } from "./activity";
@@ -432,6 +433,7 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   screenshot: RadarIcon,
   check_design: SquareMousePointerIcon,
   get_texts: TypeIcon,
+  find_layers: ScanSearchIcon,
   get_design_context: PaintbrushIcon,
   apply_design_system: PaintbrushIcon,
   get_page_overview: LayoutGridIcon,

@@ -79,6 +79,8 @@ export function activityLabel(name: string, input?: unknown): string {
       return "Checking spacing, contrast and text";
     case "get_texts":
       return "Reading the copy";
+    case "find_layers":
+      return "Finding the same layers on every screen";
     case "get_design_context":
       return "Reading the design system";
     case "get_page_overview":
@@ -246,7 +248,14 @@ const DONE: Record<string, [one: string, many: (n: number) => string]> = {
   sticky_notes: ["added sticky notes", () => "added sticky notes"],
   figjam_diagram: ["drew a diagram", (n) => `drew ${n} diagrams`],
 };
-const READS = new Set(["get_selection", "get_texts", "get_design_context", "get_page_overview", "load_skill"]);
+const READS = new Set([
+  "get_selection",
+  "get_texts",
+  "find_layers",
+  "get_design_context",
+  "get_page_overview",
+  "load_skill",
+]);
 
 /** One line for a run of steps: "Drew 3 designs, checked the design 2×, read the file". */
 export function summarizeRun(names: string[]): string {
@@ -307,6 +316,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
 const PHASES: Record<string, Phase> = {
   get_selection: "research",
   get_texts: "research",
+  find_layers: "research",
   get_design_context: "research",
   get_page_overview: "research",
   get_project_context: "research",

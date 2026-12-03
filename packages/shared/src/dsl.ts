@@ -406,6 +406,43 @@ export const UpdateInput = z.object({
 });
 export type UpdateInput = z.infer<typeof UpdateInput>;
 
+/** Layers to change together: "on every screen", "all the primary buttons", "every price". */
+export const FindLayersInput = z.object({
+  like: z
+    .string()
+    .optional()
+    .describe(
+      "Figma id of a layer: find the layers like it on the other screens (same name and type; instances of the same component)",
+    ),
+  name: z
+    .string()
+    .max(100)
+    .optional()
+    .describe("Layer name, case-insensitive; * matches anything ('Header', 'Price*')"),
+  type: z.enum(["frame", "text", "instance", "rectangle", "ellipse", "vector", "component", "group"]).optional(),
+  text: z.string().max(200).optional().describe("Text layers whose text contains this (case-insensitive)"),
+  component: z.string().max(100).optional().describe("Instances of the component (set) with this name"),
+  fill: z.string().max(80).optional().describe("Layers filled with this color (#RRGGBB) or bound to this $token"),
+  within: z
+    .array(z.string())
+    .max(60)
+    .optional()
+    .describe("Only inside these frames (Figma ids). Default: every screen of the current page"),
+  allPages: z.boolean().optional().describe("Search every page of the file, not just the current one"),
+  limit: z.number().int().min(1).max(500).optional().describe("Most matches to return (default 200)"),
+});
+export type FindLayersInput = z.infer<typeof FindLayersInput>;
+
+export interface FoundLayer {
+  id: string;
+  name: string;
+  type: string;
+  /** The screen (top-level frame) it is on. */
+  screen: string;
+  screenId: string;
+  text?: string;
+}
+
 export const GetSelectionInput = z.object({
   ids: z
     .array(z.string())
@@ -934,6 +971,7 @@ export const TOOL_INPUTS = {
   audit_design_system: AuditInput,
   componentize: ComponentizeInput,
   sticky_notes: StickyNotesInput,
+  find_layers: FindLayersInput,
 } as const;
 
 export type ToolName = keyof typeof TOOL_INPUTS;

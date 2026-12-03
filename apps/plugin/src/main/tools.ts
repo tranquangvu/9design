@@ -8,6 +8,7 @@ import type {
   CheckDesignInput,
   GetSelectionInput,
   DuplicateInput,
+  FindLayersInput,
   GetTextsInput,
   OrganizeInput,
   SaveVersionInput,
@@ -31,6 +32,7 @@ import { figjamDiagram, stickyNotes } from "./figjam";
 import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
+import { findLayers } from "./find";
 import { applyDesignSystem, fileDesignSystem, swapComponents } from "./design";
 import { libraryComponentsInUse, libraryVariables } from "./libraries";
 import { surveyDesigns } from "./survey";
@@ -69,6 +71,8 @@ export async function runTool(name: CanvasToolName, input: unknown, assets: Asse
       return duplicate(input as DuplicateInput);
     case "get_texts":
       return getTexts(input as GetTextsInput);
+    case "find_layers":
+      return findLayers(input as FindLayersInput);
     case "annotate":
       return annotate(input as AnnotateInput);
     case "organize":

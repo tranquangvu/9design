@@ -33,6 +33,8 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     "Animate layers on a Figma Motion timeline (Beta): keyframe tracks (opacity, x, y, scale, rotation, width, height, radius, fill, gap) with easing, and Figma animation styles (names from get_design_context's animationStyles). For entrances, loaders, hero and micro-animations inside one frame. Use prototype for transitions between screens or states.",
   duplicate:
     "Copy a frame next to the original, optionally in another variable mode (e.g. 'Dark' to check dark mode). Returns the copy's id: then edit it with update (states, variants, translations).",
+  find_layers:
+    "Find layers to change together across screens: like a given layer (same name and type, or instances of the same component), or by name, type, text, component or fill. Returns ids with their screen. Then change them all in one update call (one entry per id). For a change on every screen (the header, every price, all primary buttons), prefer this over editing screen by screen; when the layers are instances, editing their main component changes them all.",
   get_texts:
     "List every text layer inside a frame in reading order (Figma id, text). For copy edits, UX writing and translations: change texts with update.",
   annotate:
