@@ -26,11 +26,17 @@ Usage:
   9design service install [--dry-run]  Start the companion at login (macOS)
   9design service uninstall            Remove the login item
   9design doctor                       Check everything 9design depends on (browser, models, port, keys, version)
+  9design --version                    Print the version
   9design help                         Show this help
 
 Data directory: ${HOME}`;
 
 const [command = "start", ...args] = process.argv.slice(2);
+// Before the config: printing the version touches nothing on disk.
+if (command === "--version" || command === "-v" || command === "version") {
+  console.log(VERSION);
+  process.exit(0);
+}
 const config = await loadConfig();
 
 switch (command) {
