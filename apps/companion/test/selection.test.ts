@@ -77,6 +77,7 @@ const selection = [
     width: "fill",
     height: 40,
     fill: "$color/brand/500",
+    link: "home",
   },
 ];
 
@@ -98,6 +99,10 @@ describe("selection → HTML (for editing in the format models write best)", () 
     expect(html).toContain('class="self-stretch text-sm text-[#6B7280]"');
     expect(html).toContain('<span class="font-bold">Unlimited</span> projects and priority support.');
     expect(html).toContain('data-fill="$color/brand/500"');
+  });
+
+  it("keeps the prototype link of an edited layer, so the flow survives the round trip", () => {
+    expect(html).toContain('data-link="home"');
   });
 
   it("writes theme tokens with an opacity modifier back as the Tailwind class", () => {

@@ -1,4 +1,5 @@
 import { gradientSpec, toHex, type GradientSpec } from "./color";
+import { LINK_KEY } from "./flow";
 import { isItalic, weightOf } from "./fonts";
 
 /**
@@ -78,6 +79,9 @@ async function toDsl(node: SceneNode, parent: string | null, names: Names): Prom
   // Inside a main component: the properties that show/hide this layer or swap it (read back as written).
   const refs = "componentPropertyReferences" in node ? node.componentPropertyReferences : null;
   if (refs?.visible) base.toggle = refs.visible.split("#")[0];
+  // The flow page this layer navigates to, so an edited screen is sent back still wired.
+  const link = node.getPluginData(LINK_KEY);
+  if (link) base.link = link;
   if (refs?.mainComponent && node.type === "INSTANCE") base.swap = refs.mainComponent.split("#")[0];
   const parentNode = node.parent;
   const absolute = "layoutPositioning" in node && node.layoutPositioning === "ABSOLUTE";
