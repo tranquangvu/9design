@@ -5,7 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./constants": "./src/constants.ts"
+    "./constants": "./src/constants.ts",
+    "./design": "./src/design.ts",
+    "./themes": "./src/themes.ts",
+    "./protocol": "./src/protocol.ts",
+    "./oklch": "./src/oklch.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

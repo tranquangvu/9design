@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AlertTriangleIcon, InfoIcon, RotateCcwIcon } from "lucide-react";
 import {
-  ACCENT_COLORS,
   ACCENT_IDS,
-  BASE_COLORS,
   BASE_COLOR_IDS,
   DEFAULT_DESIGN_SYSTEM,
   FONTS,
@@ -12,16 +10,14 @@ import {
   RADII,
   STYLE_PRESETS,
   contrastIssues,
-  isHex,
-  isHex6,
   radiusPx,
   resolveColors,
-  type ClientMessage,
   type DesignSystem,
   type DesignSystemState,
-  type ThemeColors,
-  type ThemeToken,
-} from "@9design/shared";
+} from "@9design/shared/design";
+import { ACCENT_COLORS, BASE_COLORS, type ThemeColors, type ThemeToken } from "@9design/shared/themes";
+import { isHex, isHex6 } from "@9design/shared/oklch";
+import type { ClientMessage } from "@9design/shared/protocol";
 import { Alert, AlertDescription } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";

@@ -7,6 +7,7 @@ import { HOME, writePrivate } from "../config";
 import { zeroUsage } from "../tools";
 import { claudeArgs, claudeLine, type ClaudeLineState } from "./claude-code";
 import { MCP_SERVER_NAME, childEnv, noResultError, type CliTurnResult } from "./common";
+import { launchSpec } from "./launcher";
 
 /**
  * A Claude Code process kept alive between the turns of one chat (`claude -p` in stream-json
@@ -113,7 +114,12 @@ export class ClaudeProcess {
       sessionId: this.sessionId,
       resume: !!this.spec.resumeId,
     });
-    const child = spawn(this.spec.bin, args, { cwd: this.spec.cwd, stdio: ["pipe", "pipe", "pipe"], env: childEnv() });
+    const { file, prefix } = await launchSpec(this.spec.bin);
+    const child = spawn(file, [...prefix, ...args], {
+      cwd: this.spec.cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: childEnv(),
+    });
     this.child = child;
     child.stderr.on("data", (d: Buffer) => {
       this.stderr = (this.stderr + d.toString()).slice(-4000);

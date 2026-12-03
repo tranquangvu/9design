@@ -96,15 +96,35 @@ describe("tool calls", () => {
     expect(sent).toContainEqual({ type: "tool_result", callId: "c1", ok: true, result: { nodes: [] } });
   });
 
-  it("refuses invalid input and unknown tools without reaching the canvas", () => {
+  it("refuses unknown tools and input that is not an object, without reaching the canvas", () => {
     const { server, sent, toMain, state } = setup();
-    server({ type: "tool_call", callId: "c1", name: "get_selection", input: { ids: "x" }, source: "agent" });
+    server({ type: "tool_call", callId: "c1", name: "get_selection", input: [1, 2], source: "agent" });
     server({ type: "tool_call", callId: "c2", name: "no_such_tool", input: {}, source: "agent" });
 
     expect(toMain.filter((m) => m.type === "run_tool")).toEqual([]);
     expect(state().items).toMatchObject([{ state: "error" }, { state: "error" }]);
     expect(sent).toContainEqual({ type: "tool_result", callId: "c2", ok: false, error: "Unknown tool no_such_tool" });
-    expect(sent.find((m) => m.type === "tool_result" && m.callId === "c1")).toMatchObject({ ok: false });
+    expect(sent).toContainEqual({
+      type: "tool_result",
+      callId: "c1",
+      ok: false,
+      error: "get_selection: input must be an object",
+    });
+  });
+
+  it("leaves the properties of a tool's input to the companion's schemas", () => {
+    // The companion validates every input against the DSL schemas before it sends the call, so the
+    // UI no longer parses it again (that meant bundling Zod, 445 KB, into the plugin).
+    const { server, toMain } = setup();
+    server({ type: "tool_call", callId: "c1", name: "get_selection", input: { ids: "x" }, source: "agent" });
+
+    expect(toMain).toContainEqual({
+      type: "run_tool",
+      callId: "c1",
+      name: "get_selection",
+      input: { ids: "x" },
+      assets: {},
+    });
   });
 
   it("keeps bookkeeping tools out of the chat", () => {
