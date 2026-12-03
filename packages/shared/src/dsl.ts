@@ -166,6 +166,13 @@ const frameProps = {
     .max(80)
     .optional()
     .describe("Name of a local effect style (e.g. 'shadow/md'); applied instead of shadow when the file has it"),
+  gridStyle: z
+    .string()
+    .max(120)
+    .optional()
+    .describe(
+      "Layout grid style of the file (a name from get_design_context gridStyles, or a library's 'lib:<key>'): the screen's column grid. Empty string removes it",
+    ),
   component: z
     .string()
     .min(1)

@@ -24,7 +24,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   screenshot:
     "Render a PNG of a Figma node (default: the last rendered design, else the selection) so you can visually check the result.",
   get_design_context:
-    'List the file\'s design system: color variables and styles (as $tokens), text styles and components with their properties, and the team libraries it uses (library: their variables, which work as $name, and the library components the file already has; libraryCatalog: every component and style of those libraries when a Figma token is set). Library components and styles are placed by their "lib:<key>" id (instance componentId, textStyle, $lib:<key> for a paint style).',
+    "List the file's design system: color variables and styles (as $tokens), text styles, number variables (the file's spacing/radius scale) and layout grid styles, components with their properties, and the team libraries it uses (library: their variables, which work as $name, and the library components the file already has; libraryCatalog: every component and style of those libraries when a Figma token is set). Library components and styles are placed by their \"lib:<key>\" id (instance componentId, textStyle, $lib:<key> for a paint style).",
   get_page_overview:
     "List the file's pages and their top-level frames (names, ids, sizes). Cheap overview of the whole file.",
   prototype:

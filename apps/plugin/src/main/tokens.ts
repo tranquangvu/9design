@@ -10,20 +10,23 @@ export class Tokens {
   private variables?: Map<string, Variable>;
   private paintStyles?: Map<string, PaintStyle>;
   private textStyles?: Map<string, TextStyle>;
-  private numbers?: { name: string; value: number; variable: Variable }[];
+  private numbers?: { name: string; value: number; scopes: VariableScope[]; variable: Variable }[];
 
-  /** A FLOAT variable named `<prefix>…` (e.g. "spacing/4") whose default value equals value. */
-  async number(prefix: string, value: number): Promise<Variable | undefined> {
-    if (!this.numbers) {
-      this.numbers = [];
-      const collections = new Map((await figma.variables.getLocalVariableCollectionsAsync()).map((c) => [c.id, c]));
-      for (const v of await figma.variables.getLocalVariablesAsync("FLOAT")) {
-        const c = collections.get(v.variableCollectionId);
-        const raw = c ? v.valuesByMode[c.defaultModeId] : undefined;
-        if (typeof raw === "number") this.numbers.push({ name: v.name, value: raw, variable: v });
-      }
-    }
-    return this.numbers.find((n) => n.name.startsWith(prefix) && Math.abs(n.value - value) < 0.01)?.variable;
+  /**
+   * The FLOAT variable to bind a spacing, radius or font size to. 9design's own names come first
+   * ("spacing/4", "rounded/md", "text-sm/…"); otherwise the file's own variable of that value, chosen by
+   * its scopes (GAP, CORNER_RADIUS, FONT_SIZE) or, for variables open to every field, by its name. So a
+   * file that calls its scale "space/16" or "radius/card" gets designs bound to that scale.
+   */
+  async number(kind: NumberKind, value: number): Promise<Variable | undefined> {
+    if (!this.numbers) this.numbers = await loadNumbers();
+    const same = this.numbers.filter((n) => Math.abs(n.value - value) < 0.01);
+    const rule = NUMBER_KINDS[kind];
+    return (
+      same.find((n) => n.name.startsWith(rule.prefix)) ??
+      same.find((n) => n.scopes.some((s) => rule.scopes.includes(s))) ??
+      same.find((n) => n.scopes.includes("ALL_SCOPES") && rule.names.test(n.name))
+    )?.variable;
   }
 
   private async loadColors() {
@@ -80,6 +83,18 @@ export class Tokens {
     return { paints: [] };
   }
 
+  private gridStyles?: Map<string, GridStyle>;
+
+  /** A layout grid style by name (or a library's "lib:<key>"). */
+  async gridStyle(name: string): Promise<GridStyle | undefined> {
+    if (name.startsWith(LIB)) {
+      const style = await importLibraryStyle(name);
+      return style?.type === "GRID" ? (style as GridStyle) : undefined;
+    }
+    this.gridStyles ??= new Map((await figma.getLocalGridStylesAsync()).map((s) => [normalize(s.name), s]));
+    return this.gridStyles.get(normalize(name));
+  }
+
   private effectStyles?: Map<string, EffectStyle>;
 
   async effectStyle(name: string): Promise<EffectStyle | undefined> {
@@ -105,6 +120,37 @@ export class Tokens {
 }
 
 const normalize = (name: string) => name.trim().toLowerCase();
+
+export type NumberKind = "spacing" | "radius" | "fontSize";
+
+const NUMBER_KINDS: Record<NumberKind, { prefix: string; scopes: VariableScope[]; names: RegExp }> = {
+  spacing: { prefix: "spacing/", scopes: ["GAP"], names: /spac|space|gap|gutter|padding|inset|margin/i },
+  radius: { prefix: "rounded/", scopes: ["CORNER_RADIUS"], names: /radius|rounded|corner|round/i },
+  fontSize: { prefix: "text/", scopes: ["FONT_SIZE"], names: /font|text|size|type/i },
+};
+
+/** The file's local FLOAT variables with their default values (aliases followed a few steps). */
+async function loadNumbers() {
+  const out: { name: string; value: number; scopes: VariableScope[]; variable: Variable }[] = [];
+  const collections = new Map((await figma.variables.getLocalVariableCollectionsAsync()).map((c) => [c.id, c]));
+  const variables = await figma.variables.getLocalVariablesAsync("FLOAT");
+  const byId = new Map(variables.map((v) => [v.id, v]));
+  const valueOf = async (v: Variable, depth: number): Promise<number | undefined> => {
+    const c = collections.get(v.variableCollectionId);
+    const raw = c ? v.valuesByMode[c.defaultModeId] : undefined;
+    if (typeof raw === "number") return raw;
+    if (depth < 3 && raw && typeof raw === "object" && "type" in raw && raw.type === "VARIABLE_ALIAS") {
+      const target = byId.get(raw.id) ?? (await figma.variables.getVariableByIdAsync(raw.id));
+      return target ? valueOf(target, depth + 1) : undefined;
+    }
+    return undefined;
+  };
+  for (const v of variables) {
+    const value = await valueOf(v, 0);
+    if (value !== undefined) out.push({ name: v.name, value, scopes: v.scopes, variable: v });
+  }
+  return out;
+}
 
 /** Apply a color value to fills or strokes, binding tokens when possible. */
 export async function applyColor(

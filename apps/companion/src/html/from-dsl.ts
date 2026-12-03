@@ -230,6 +230,7 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
         if (scroll) cls.push(scroll);
         else if (n.clip) cls.push("overflow-hidden");
         if (n.note) attrs["data-note"] = n.note;
+        if (typeof n.gridStyle === "string" && n.gridStyle) attrs["data-grid-style"] = n.gridStyle;
         const inner = kids.map((k) => render(k, n, depth + 1)).join("\n");
         return inner ? `${pad}${open("div")}\n${inner}\n${pad}</div>` : `${pad}${open("div")}</div>`;
       }

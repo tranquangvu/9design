@@ -138,6 +138,10 @@ async function toDsl(node: SceneNode, parent: string | null, names: Names): Prom
         const style = await names.style(f.effectStyleId);
         if (style) out.effectStyle = style;
       }
+      if (typeof f.gridStyleId === "string" && f.gridStyleId) {
+        const style = await names.style(f.gridStyleId);
+        if (style) out.gridStyle = style;
+      }
       return out;
     }
     case "GROUP":

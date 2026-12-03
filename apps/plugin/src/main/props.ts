@@ -95,7 +95,7 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
   await attempt(ctx, `${label} strokes in layout`, () => {
     if (p.strokeInLayout !== undefined && f.layoutMode !== "NONE") f.strokesIncludedInLayout = p.strokeInLayout;
   });
-  // Spacing and radius that match the file's spacing/* and radius/* variables are bound to them.
+  // Spacing and radius bind to the file's number variables of the same value (its own scale first).
   await attempt(ctx, `${label} spacing variables`, () => bindNumbers(f, p, ctx));
   await attempt(ctx, `${label} clip`, () => {
     if (p.clip !== undefined) f.clipsContent = p.clip;
@@ -110,6 +110,13 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     if (p.scroll !== "none") f.clipsContent = true;
   });
   await attempt(ctx, `${label} effects`, () => applyEffects(f, p, ctx, label));
+  await attempt(ctx, `${label} layout grid`, async () => {
+    if (p.gridStyle === undefined) return;
+    if (!p.gridStyle) return f.setGridStyleIdAsync("");
+    const style = await ctx.tokens.gridStyle(p.gridStyle);
+    if (style) await f.setGridStyleIdAsync(style.id);
+    else ctx.warnings.push(`${label}: no layout grid style "${p.gridStyle}" in this file`);
+  });
 }
 
 /** Fills for frames and shapes: a color (tokens bind to variables/styles), a gradient, an image or a list (bottom to top). */
@@ -243,13 +250,13 @@ async function bindNumbers(f: FrameNode | ComponentNode | InstanceNode, p: Props
     fields.push("paddingTop", "paddingRight", "paddingBottom", "paddingLeft");
   for (const field of fields) {
     const value = (f as unknown as Record<string, number>)[field]!;
-    const v = value > 0 ? await ctx.tokens.number("spacing/", value) : undefined;
+    const v = value > 0 ? await ctx.tokens.number("spacing", value) : undefined;
     if (v) f.setBoundVariable(field, v);
   }
   if (p.radius !== undefined) {
     for (const field of RADIUS_FIELDS) {
       const value = f[field];
-      const v = value > 0 ? await ctx.tokens.number("rounded/", value) : undefined;
+      const v = value > 0 ? await ctx.tokens.number("radius", value) : undefined;
       if (v) f.setBoundVariable(field, v);
     }
   }
@@ -304,7 +311,7 @@ export async function applyText(t: TextNode, p: Props, ctx: Ctx, isNew: boolean)
     if (p.lineHeight !== undefined) t.lineHeight = { value: p.lineHeight, unit: "PIXELS" };
     // A font size on the Tailwind scale binds to its text/* variable.
     if (p.fontSize !== undefined && !p.textStyle) {
-      const v = await ctx.tokens.number("text/", p.fontSize);
+      const v = await ctx.tokens.number("fontSize", p.fontSize);
       if (v) t.setBoundVariable("fontSize", v);
     }
     if (p.letterSpacing !== undefined) t.letterSpacing = { value: p.letterSpacing, unit: "PIXELS" };

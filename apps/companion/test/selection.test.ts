@@ -134,7 +134,7 @@ describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → ca
 
   it("comes back unchanged when the model edits nothing", async () => {
     const ds = DEFAULT_DESIGN_SYSTEM;
-    const card = `<div class="flex w-[420px] flex-col gap-6 rounded-xl bg-card p-6 shadow-sm ring-1 ring-foreground/10" data-name="Pricing card">
+    const card = `<div class="flex w-[420px] flex-col gap-6 rounded-xl bg-card p-6 shadow-sm ring-1 ring-foreground/10" data-name="Pricing card" data-grid-style="Grid/4 columns">
       <div class="flex items-center justify-between"><h3 class="text-xl font-semibold">Pro</h3><span class="ds-badge ds-badge-secondary">Popular</span></div>
       <p class="text-sm text-muted-foreground">Everything in Free, plus <strong class="text-foreground">unlimited</strong> projects.</p>
       <div class="flex items-baseline gap-1"><span class="text-4xl font-bold tracking-tight">$12</span><span class="text-sm text-muted-foreground">/ month</span></div>
@@ -156,11 +156,13 @@ describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → ca
           n.textStyle,
           n.text,
           n.effectStyle,
+          n.gridStyle,
           n.stroke?.align,
           JSON.stringify(n.spans),
         ].join("|"),
       );
     expect(sig(second.nodes)).toEqual(sig(first.nodes));
+    expect(first.nodes[0]).toMatchObject({ gridStyle: "Grid/4 columns" });
   });
 
   it("keeps scrolling regions and fixed layers", async () => {
