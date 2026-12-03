@@ -9,6 +9,7 @@
 //   Prompt containing "DRAW" → calls mcp__9design__render once before answering
 //   Prompt containing "HANG" → waits until killed (tests abort)
 import { appendFileSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
 const out = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
@@ -36,50 +37,50 @@ if (args[0] === "auth" && args[1] === "status") {
   process.exit(loggedOut ? 1 : 0);
 }
 
-const stdin = readFileSync(0, "utf8")
-  .trim()
-  .split("\n")
-  .filter(Boolean)
-  .map((l) => JSON.parse(l));
-const prompt = stdin[0]?.message?.content?.[0]?.text ?? "";
 const systemPath = flag("--system-prompt-file");
 const mcpPath = flag("--mcp-config");
 const sessionId = flag("--session-id") ?? flag("--resume");
 
-if (process.env.FAKE_CLAUDE_LOG) {
-  appendFileSync(
-    process.env.FAKE_CLAUDE_LOG,
-    JSON.stringify({
-      args,
-      prompt,
-      cwd: process.cwd(),
-      sawApiKey: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"].some((k) => k in process.env),
-      system: systemPath ? readFileSync(systemPath, "utf8") : null,
-      mcp: mcpPath ? JSON.parse(readFileSync(mcpPath, "utf8")) : null,
-    }) + "\n",
-  );
+// One user message per stdin line, answered in turn, like Claude Code's stream-json input:
+// a one-shot run closes stdin after its message, a warm process keeps it open.
+let first = true;
+for await (const line of createInterface({ input: process.stdin })) {
+  if (!line.trim()) continue;
+  const prompt = JSON.parse(line).message?.content?.[0]?.text ?? "";
+  if (process.env.FAKE_CLAUDE_LOG) {
+    appendFileSync(
+      process.env.FAKE_CLAUDE_LOG,
+      JSON.stringify({
+        args,
+        prompt,
+        pid: process.pid,
+        cwd: process.cwd(),
+        sawApiKey: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"].some((k) => k in process.env),
+        system: systemPath ? readFileSync(systemPath, "utf8") : null,
+        mcp: mcpPath ? JSON.parse(readFileSync(mcpPath, "utf8")) : null,
+      }) + "\n",
+    );
+  }
+
+  if (loggedOut) {
+    out({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "Not logged in · Please run /login",
+      session_id: sessionId,
+    });
+    process.exit(1);
+  }
+
+  if (first) out({ type: "system", subtype: "init", session_id: sessionId, tools: [], mcp_servers: [] });
+  first = false;
+
+  if (prompt.includes("HANG")) await new Promise(() => setInterval(() => {}, 1000));
+  await main(prompt);
 }
 
-if (loggedOut) {
-  out({
-    type: "result",
-    subtype: "success",
-    is_error: true,
-    result: "Not logged in · Please run /login",
-    session_id: sessionId,
-  });
-  process.exit(1);
-}
-
-out({ type: "system", subtype: "init", session_id: sessionId, tools: [], mcp_servers: [] });
-
-if (prompt.includes("HANG")) {
-  setInterval(() => {}, 1000);
-} else {
-  await main();
-}
-
-async function main() {
+async function main(prompt) {
   if (prompt.includes("DRAW")) {
     out({
       type: "assistant",

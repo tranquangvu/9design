@@ -14,7 +14,7 @@
 ├── MEMORY.md                       what the agent remembered about you
 ├── skills/<name>/SKILL.md          your skills, available in every project
 ├── companion.log                   when installed as a login item
-├── run/<uuid>/                     per-turn files for CLI providers (0600, deleted after each turn)
+├── run/<uuid>/                     CLI run files (0600, deleted after each turn, or when a warm Claude Code exits)
 ├── browsers/                       Chrome Headless Shell, only on a computer without Chrome, Edge or Brave
 └── projects/
     └── <projectId>/

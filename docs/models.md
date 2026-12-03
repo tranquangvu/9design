@@ -24,7 +24,7 @@ Then pick the model in the picker under the chat input. The choice applies to th
 The companion runs the CLI you installed on your machine for each message, headless: `claude -p` (stream-json) or `codex exec --json`. Both are locked down the same way:
 
 - No built-in tools: no shell, no file editing, no web. Claude Code: `--tools ""`, `--permission-mode dontAsk`. Codex: `features.shell_tool=false`, read-only sandbox, approval policy `never`, `--ignore-user-config`.
-- Only 9design's MCP server, with a token that works for that one turn and only reaches the plugin that sent the message. Codex reads the token from an environment variable.
+- Only 9design's MCP server, with a token that works only while a message is being answered and only reaches the plugin that sent it. Claude Code stays running between the messages of a chat (faster replies); it exits after 10 idle minutes. Codex reads the token from an environment variable.
 - 9design's own prompt, brief, memory and skills index. Claude Code: `--system-prompt-file`. Codex: developer instructions.
 - API keys held by the companion are removed from the CLI's environment, so the turn runs on your plan.
 

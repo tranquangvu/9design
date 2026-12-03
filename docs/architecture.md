@@ -163,7 +163,7 @@ For each prompt to Claude Code or Codex the companion:
           --system-prompt-file <run>.system.md --mcp-config <run>.mcp.json --allowedTools mcp__9design
           [--model <claudeCodeModel>] (--session-id <session id> | --resume <session id>)
    ```
-   with the MCP config and system prompt as `0600` files. The prompt goes to stdin as one stream-json user message. Codex:
+   with the MCP config and system prompt as `0600` files. The prompt goes to stdin as one stream-json user message. **Claude Code stays warm** (`cli/claude-process.ts`): stdin stays open, and the chat's next prompt is written to the same process as another stream-json message, which skips start-up, the MCP handshake and loading the session (seconds per prompt). The process keeps its MCP token, but the token is bound only while one of its turns runs. A different system prompt (the workspace changed), model or project starts a new process that `--resume`s the session; an idle process exits after 10 minutes, at most 3 stay warm, and abort kills it (the next prompt resumes). Its run directory is removed when it exits. `NINEDESIGN_CLI_KEEPALIVE=off` runs one process per prompt. Codex:
    ```
    codex exec --json --ignore-user-config --skip-git-repo-check --sandbox read-only
               -c approval_policy="never" -c features.shell_tool=false -c features.view_image=false -c web_search="disabled"

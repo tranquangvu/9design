@@ -12,6 +12,8 @@ export default defineConfig({
       // Never run the real CLIs from tests. Tests that need them point these at test/fake-*.mjs.
       NINEDESIGN_CLAUDE_BIN: join(tmpdir(), "9design-no-claude"),
       NINEDESIGN_CODEX_BIN: join(tmpdir(), "9design-no-codex"),
+      // One Claude Code process per turn (the fake CLI's log counts runs) unless a test keeps it warm.
+      NINEDESIGN_CLI_KEEPALIVE: "off",
       // render_html tests use the local Chrome when there is one, without fetching Google Fonts.
       NINEDESIGN_HTML_FONTS: "off",
       // No automatic design review unless a test turns it on (set_auto_review).
@@ -30,6 +32,8 @@ export default defineConfig({
       NINEDESIGN_AUTO_DESIGN_SYSTEM: "off",
       // Never download Chrome Headless Shell in tests (render tests use a local browser or are skipped).
       NINEDESIGN_AUTO_BROWSER: "off",
+      // No Chrome launched ahead of a turn's first render (tests that render launch it themselves).
+      NINEDESIGN_BROWSER_PREWARM: "off",
       // Icons are never fetched from Iconify in tests (a closed local port); tests that need icons serve their own.
       NINEDESIGN_ICONIFY_URL: "http://127.0.0.1:9",
     },
