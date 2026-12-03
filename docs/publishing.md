@@ -4,6 +4,10 @@ Figma shows a development plugin (imported from `manifest.json`) with a placehol
 
 Publishing is done by the owner, from the Figma desktop app, with two-factor authentication on the Figma account. On the Starter and Professional plans a plugin can only be published to the Community (public, reviewed by Figma; the review can take up to two weeks). Sharing privately inside an organization needs the Organization or Enterprise plan.
 
+## Release check
+
+Run `pnpm release:check` before every release. It builds everything, then checks what would ship: the companion's version (package.json, `src/version.ts` and `9design --version` agree), the npm tarball (bundle, license notices, skills, README, LICENSE, CREDITS; no sources, tests, source maps or secrets; size), the plugin build (Zod-free `code.js` without `fetch`, network access only to localhost, the publish dialog's icon and cover). It ends with what still needs you: today, creating the npm organization and putting Figma's plugin id in the manifest.
+
 ## Before publishing: blockers
 
 1. **People must be able to install the companion.** The plugin does nothing without the companion on `localhost:7777`, and Figma's reviewers test the plugin. The companion is published to npm as `@9design/companion` (`npm i -g @9design/companion`, then `9design`); the package is ready (see [Publishing the companion to npm](#publishing-the-companion-to-npm)) but not published yet.
@@ -80,4 +84,4 @@ npm login
 pnpm --filter @9design/companion publish --access public
 ```
 
-`pnpm publish` (unlike `npm publish`) refuses a dirty working tree and checks the branch; run it on `main` after committing. Later releases: bump `version` in `apps/companion/package.json` and `apps/companion/src/version.ts`, commit, publish again.
+`pnpm publish` (unlike `npm publish`) refuses a dirty working tree and checks the branch; run it on `main` after committing. Later releases: bump `version` in `apps/companion/package.json` and `apps/companion/src/version.ts`, add the release to `CHANGELOG.md`, run `pnpm release:check`, commit, publish again.
