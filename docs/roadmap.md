@@ -149,11 +149,12 @@
 - **Progressive rendering:** draw nodes while the render input streams (parse `input_json_delta` incrementally on the companion and send partial node batches)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
-- **Long-lived Codex process** per session (app-server with token deltas) to avoid per-message startup; Claude Code already stays warm
 - **Windows** `.cmd` shim handling for spawning `claude`
 - **Smaller UI bundle:** `zod/mini` in the plugin UI (zod is ~440 KB of the ~975 KB `ui.html`)
 
 ## Known limitations
+
+- **Codex starts a process per prompt**, unlike Claude Code, which stays warm between the turns of a chat. `codex exec` is one-shot by design, and OpenAI's own `@openai/codex-sdk` (0.173.0) — whose `Thread` looks like consecutive turns — spawns `codex exec --experimental-json … resume <thread>` on every `run()`, so it keeps no process either. `codex app-server` exists but its JSON-RPC protocol is neither public nor stable, and the CLI policy (AGENTS.md) is to run the user's binary with public flags only. Revisit when Codex ships a documented long-lived interface.
 
 - Only one running turn per plugin connection.
 - `fill` on the primary axis of a `hug` parent depends on Figma's resolution behaviour. Such cases surface as warnings.
