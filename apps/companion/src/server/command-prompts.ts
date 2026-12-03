@@ -26,7 +26,7 @@ export const HANDOFF_PROMPT = (targets: string, extra: string) =>
 1. save_version "Before handoff".
 2. audit_design_system with fix: true on each screen, and fix what it reports that is clearly drift.
 3. annotate each screen for Dev Mode: behavior of interactive elements (what happens on click, hover, validation), states and where they are, responsive rules, content rules (limits, truncation), and accessibility (focus order, labels for icon buttons, alt text). Use categories Behavior, Interaction, Accessibility, Content; add measured properties (width, padding, itemSpacing, fills, textStyleId) on key layers.
-4. export_code (react) for each screen.
+4. export_code (react) for each screen, and export_tokens once (tokens.css, tokens.json and Code Connect files for the components).
 5. Build a spec page with render_html on the page "Handoff": per screen, its image (<img src="figma://node/<id>">), the components and tokens it uses, interactions, states and notes; then the export file paths.
 6. save_version "Handoff".
 Finish with a short summary of what a developer needs to know.`;

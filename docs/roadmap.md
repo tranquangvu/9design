@@ -100,7 +100,7 @@
 - Update checks, onboarding checklist, publishing and privacy docs
 - Canvas code tested against a fake Figma (`apps/plugin/test/fake-figma.ts`): render, get_selection, update, find_layers, prototype variables and the prototype kept across a replace
 - Generated illustrations; FigJam boards and diagrams; Figma Slides
-- Not yet: code ↔ design sync (token export to repos, Code Connect) by the owner's choice
+- Design system for a codebase (`export_tokens`, `/handoff`): Tailwind v4 `tokens.css` in both modes, W3C `tokens.json`, and a Code Connect file per component with its variants mapped to props. The files are written to the project's exports folder; copying them into a repository stays the user's move
 
 ## A whole product ✅
 

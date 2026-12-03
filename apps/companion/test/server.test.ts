@@ -334,6 +334,7 @@ describe("agent turn", () => {
       "plan_flow",
       "plan_variants",
       "export_code",
+      "export_tokens",
       "draw_diagram",
       "make_chart",
       "view_attachment",

@@ -131,6 +131,8 @@ export function activityLabel(name: string, input?: unknown): string {
       return "Planning variations";
     case "export_code":
       return i.format === "html" ? "Exporting HTML" : i.format === "react" ? "Exporting React code" : "Exporting code";
+    case "export_tokens":
+      return "Exporting the design tokens";
     case "draw_diagram":
       return i.title ? `Drawing the "${i.title}" diagram` : "Drawing a diagram";
     case "make_chart":
