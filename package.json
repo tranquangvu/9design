@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
+    "bench:convert": "tsx scripts/bench-convert.ts",
     "release:check": "node scripts/release-check.mjs"
   },
   "packageManager": "pnpm@10.14.0",

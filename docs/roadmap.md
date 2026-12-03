@@ -146,7 +146,6 @@
 - **Design evals:** a fixed prompt set rendered through the plugin, screenshots scored against a rubric, to measure prompt, skill and converter changes
 - **Reference images in chat:** paste a screenshot or pick a frame as visual reference (Claude Code stream-json accepts image blocks)
 - **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
-- **Progressive rendering:** draw nodes while the render input streams (parse `input_json_delta` incrementally on the companion and send partial node batches)
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
 - **Windows** `.cmd` shim handling for spawning `claude`
@@ -154,6 +153,7 @@
 
 ## Known limitations
 
+- **Progressive rendering is not worth it** (measured with `pnpm bench:convert`): converting a five-section landing page takes ~60 ms per width once Chrome is up, and the cold start (~500 ms) is already paid while the model thinks (`BrowserPool.warm`). Drawing nodes while the render input still streams would hide tens of milliseconds, against a streaming JSON parser, partial-render semantics in the plugin and a protocol change. A design turn's wall clock is model tokens, not conversion.
 - **Codex starts a process per prompt**, unlike Claude Code, which stays warm between the turns of a chat. `codex exec` is one-shot by design, and OpenAI's own `@openai/codex-sdk` (0.173.0) — whose `Thread` looks like consecutive turns — spawns `codex exec --experimental-json … resume <thread>` on every `run()`, so it keeps no process either. `codex app-server` exists but its JSON-RPC protocol is neither public nor stable, and the CLI policy (AGENTS.md) is to run the user's binary with public flags only. Revisit when Codex ships a documented long-lived interface.
 
 - Only one running turn per plugin connection.
