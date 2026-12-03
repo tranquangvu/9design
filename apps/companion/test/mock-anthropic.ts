@@ -39,6 +39,28 @@ export async function startMockAnthropic(): Promise<MockAnthropic> {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
+      // The model list (models.list): a newer model than the built-in list knows, then the known ones.
+      if (req.method === "GET" && req.url?.split("?")[0] === "/v1/models") {
+        res.writeHead(200, { "content-type": "application/json" });
+        const model = (id: string, display_name: string) => ({
+          id,
+          display_name,
+          type: "model",
+          created_at: "2026-12-01T00:00:00Z",
+        });
+        return res.end(
+          JSON.stringify({
+            data: [
+              model("claude-opus-6-0", "Claude Opus 6"),
+              model("claude-opus-5-5", "Claude Opus 5.5"),
+              model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+            ],
+            has_more: false,
+            first_id: "claude-opus-6-0",
+            last_id: "claude-sonnet-5-5",
+          }),
+        );
+      }
       if (req.method === "GET" && req.url?.startsWith("/v1/models/")) {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(

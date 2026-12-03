@@ -4,14 +4,16 @@ Open **Models** in the plugin (or the setup screen on first run) and connect any
 
 | Provider | Needs | Models |
 | --- | --- | --- |
-| Anthropic API | API key | Opus 5.5, Fable 5.2, Sonnet 5.5, Haiku 5.5, or any id |
+| Anthropic API | API key | listed from your account (new models as soon as Anthropic ships them; the built-in list if listing fails), or any id |
 | OpenAI API | API key | listed from your account, or any id |
 | Gemini API | API key ([AI Studio](https://aistudio.google.com/apikey)) | listed from your account, or any id |
 | OpenAI-compatible | base URL + key (optional for local servers) | listed from the endpoint, or any id |
-| Claude Code | installed and signed in (`claude`, `/login`) | default, opus, fable, sonnet, haiku, or any id. Uses your Claude plan |
+| Claude Code | installed and signed in (`claude`, `/login`) | default, then the aliases opus, fable, sonnet, haiku (Claude Code moves each to the newest model of its line), then, with an Anthropic API key, the exact models it lists; or any id. Uses your Claude plan |
 | Codex | installed and signed in (`codex login`) | default, or any id. Uses your ChatGPT plan |
 
 Then pick the model in the picker under the chat input. The choice applies to the next prompt and is remembered as the default. Use **Other … model** to type any model id.
+
+**New models without an update.** Claude Code has no command that lists models, and 9design never uses its sign-in for anything but running it, so the Claude Code picker offers its aliases: `--model opus` always runs the newest Opus (Claude Code's own advice, "Use an alias for the latest model"). Replies on an alias are named by the line ("Opus"). With an Anthropic API key, the key lists the exact models (`models.list` in the official SDK, cached for a while) for both the Anthropic API and Claude Code, named by the API ("Opus 5.5"). Without a routine model, reviews and routine jobs run on the newest Sonnet: Claude Code's `sonnet` alias, or the newest Sonnet the key lists.
 
 **Switching models mid-session.** Each model keeps its own native thread inside the session (full API transcript, or the CLI's own session). When you come back to a model, it gets a short recap of the turns it missed (user and assistant messages, not tool payloads). The canvas is the shared source of truth, and every model can re-read it with `get_selection` and `screenshot`. A good pattern: draft with a strong model, iterate with a fast one, ask another model for a second opinion.
 

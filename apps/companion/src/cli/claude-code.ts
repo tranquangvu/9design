@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { writePrivate } from "../config";
-import { ANTHROPIC_MODELS } from "../providers/claude-models";
+import { CLAUDE_CODE_MODELS } from "../providers/claude-models";
 import { zeroUsage } from "../tools";
 import {
   DEFAULT_MODEL,
@@ -168,8 +168,9 @@ export const claudeCode: CliDriver = {
   loginHint: LOGIN_HINT,
   models: [
     DEFAULT_MODEL,
-    // Full ids, so the picker and the chat name the exact model (Claude Code also accepts its aliases).
-    ...ANTHROPIC_MODELS,
+    // Aliases: Claude Code moves each to the newest model of its line, so new models need no update here.
+    // With an Anthropic key, the catalog adds the exact models the API lists.
+    ...CLAUDE_CODE_MODELS,
   ],
   probe,
   run,

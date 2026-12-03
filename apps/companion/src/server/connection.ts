@@ -736,9 +736,16 @@ export class Connection {
     // No routine model chosen: reviews and routine jobs leave Claude's top models for Sonnet, which checks
     // and adapts just as well at a fraction of the cost (and of a subscription's limits). Builds keep the
     // model the user picked.
-    if (model && (model.provider === "anthropic" || model.provider === "claude-code") && HEAVY_CLAUDE.test(model.model))
-      return { provider: model.provider, model: "claude-sonnet-5-5" };
-    return model;
+    if (
+      !model ||
+      (model.provider !== "anthropic" && model.provider !== "claude-code") ||
+      !HEAVY_CLAUDE.test(model.model)
+    )
+      return model;
+    // Claude Code's alias follows the newest Sonnet; on the API, the newest Sonnet the key lists.
+    if (model.provider === "claude-code") return { provider: "claude-code", model: "sonnet" };
+    const listed = (await this.catalog.list()).find((p) => p.id === "anthropic")?.models ?? [];
+    return { provider: "anthropic", model: listed.find((m) => /sonnet/.test(m.id))?.id ?? "claude-sonnet-5-5" };
   }
 
   /** Plans wait for the user's approval before they are built. Default on; tests turn it off (NINEDESIGN_APPROVE_PLANS=off). */

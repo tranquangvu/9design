@@ -1028,3 +1028,14 @@ describe("token diet", () => {
     expect(JSON.stringify(render).length / 4).toBeLessThan(5_000);
   });
 });
+
+describe("Claude model names", async () => {
+  const { claudeModelLabel, rememberClaudeModels } = await import("../src/providers/claude-models");
+  it("names aliases by their line, known ids by version, and listed models by the API's name", () => {
+    expect(claudeModelLabel("opus")).toBe("Opus");
+    expect(claudeModelLabel("claude-sonnet-5-5")).toBe("Sonnet 5.5");
+    expect(claudeModelLabel("claude-opus-7-0")).toBeUndefined();
+    rememberClaudeModels([{ id: "claude-opus-7-0", label: "Opus 7" }]);
+    expect(claudeModelLabel("claude-opus-7-0")).toBe("Opus 7");
+  });
+});

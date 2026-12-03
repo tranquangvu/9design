@@ -7,7 +7,8 @@ import type {
   BetaToolResultBlockParam,
   BetaToolUseBlock,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import type { Usage } from "@9design/shared";
+import type { ModelInfo, Usage } from "@9design/shared";
+import { ANTHROPIC_MODELS } from "./claude-models";
 import { executeTool, MAX_STEPS, zeroUsage, type ToolSpec } from "../tools";
 import type { ApiAdapter, TurnResult } from "./types";
 
@@ -133,6 +134,24 @@ export async function anthropicContextWindow(
   const client = new Anthropic({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}), maxRetries: 0, timeout: 8_000 });
   const info = await client.models.retrieve(model);
   return typeof info.max_input_tokens === "number" && info.max_input_tokens > 0 ? info.max_input_tokens : undefined;
+}
+
+/**
+ * The Claude models the key can use, newest first, as the API lists them (models.list): new models appear
+ * here as soon as Anthropic ships them. Notes come from the built-in list where it knows the model.
+ */
+export async function listAnthropicModels(apiKey: string, baseUrl?: string): Promise<ModelInfo[]> {
+  const client = new Anthropic({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}), maxRetries: 0, timeout: 8_000 });
+  const out: ModelInfo[] = [];
+  for await (const m of client.models.list({ limit: 100 })) {
+    if (!m.id.startsWith("claude-")) continue;
+    const note = ANTHROPIC_MODELS.find((k) => k.id === m.id)?.note;
+    // "Claude Opus 5.5" → "Opus 5.5": the provider already says Claude.
+    const label = (m.display_name || m.id).replace(/^Claude\s+/i, "");
+    out.push({ id: m.id, label, ...(note ? { note } : {}) });
+    if (out.length >= 40) break;
+  }
+  return out;
 }
 
 export async function verifyAnthropicKey(apiKey: string, model: string, baseUrl?: string): Promise<void> {
