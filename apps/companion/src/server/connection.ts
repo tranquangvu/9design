@@ -21,7 +21,7 @@ import { compactLimit } from "../compaction";
 import { libraryCatalog } from "../library-catalog";
 import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
 import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
-import { browserSetup, onBrowserSetup } from "../html/browser";
+import { browserPool, browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
 import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
 import { planContext, writesCanvas } from "../plan";
@@ -608,6 +608,7 @@ export class Connection {
         }
       : null;
     let end = endWith("error");
+    browserPool.warm();
     try {
       const result = api
         ? await runApiTurn(this, api)

@@ -76,6 +76,48 @@ interface StreamLine {
   };
 }
 
+export interface ClaudeLineState {
+  result: CliTurnResult;
+  /** Claude Code started the session (system init). */
+  started: boolean;
+  gotResult: boolean;
+}
+
+/** One stream-json line of a turn: text and stream events out, usage and outcome into state. */
+export function claudeLine(
+  value: unknown,
+  state: ClaudeLineState,
+  p: { onText(delta: string): void; onStreamEvent?(event: unknown): void },
+) {
+  const ev = value as StreamLine;
+  if (ev.parent_tool_use_id) return;
+  if (ev.type === "stream_event") p.onStreamEvent?.(ev.event);
+  if (ev.type === "system" && ev.subtype === "init") state.started = true;
+  else if (
+    ev.type === "stream_event" &&
+    ev.event?.type === "content_block_delta" &&
+    ev.event.delta?.type === "text_delta" &&
+    ev.event.delta.text
+  ) {
+    p.onText(ev.event.delta.text);
+  } else if (ev.type === "result") {
+    state.gotResult = true;
+    const { result } = state;
+    const u = ev.usage ?? {};
+    result.usage = {
+      inputTokens: u.input_tokens ?? 0,
+      outputTokens: u.output_tokens ?? 0,
+      cacheReadTokens: u.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+    };
+    if (ev.is_error) {
+      const text = (ev.result ?? "").trim();
+      result.error = loginError(LABEL, LOGIN_HINT, text) ?? `${LABEL}: ${clip(text) || ev.subtype || "error"}`;
+    } else if (ev.subtype === "error_max_turns") result.stopReason = "max_steps";
+    else result.stopReason = ev.stop_reason === "refusal" ? "refusal" : "end_turn";
+  }
+}
+
 async function run(bin: string, p: CliTurnParams): Promise<CliTurnResult> {
   const systemPromptPath = join(p.runDir, "system.md");
   await writePrivate(systemPromptPath, p.systemPrompt);
@@ -92,9 +134,12 @@ async function run(bin: string, p: CliTurnParams): Promise<CliTurnResult> {
     );
   }
   const sessionId = p.resumeId ?? randomUUID();
-  const result: CliTurnResult = { stopReason: "error", usage: zeroUsage() };
-  let started = false;
-  let gotResult = false;
+  const state: ClaudeLineState = {
+    result: { stopReason: "error", usage: zeroUsage() },
+    started: false,
+    gotResult: false,
+  };
+  const { result } = state;
 
   const exit = await spawnJsonl(
     bin,
@@ -105,41 +150,14 @@ async function run(bin: string, p: CliTurnParams): Promise<CliTurnResult> {
       // One user message per process; closing stdin lets Claude Code exit after the turn.
       stdin:
         JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: p.prompt }] } }) + "\n",
-      onLine(value) {
-        const ev = value as StreamLine;
-        if (ev.parent_tool_use_id) return;
-        if (ev.type === "stream_event") p.onStreamEvent?.(ev.event);
-        if (ev.type === "system" && ev.subtype === "init") started = true;
-        else if (
-          ev.type === "stream_event" &&
-          ev.event?.type === "content_block_delta" &&
-          ev.event.delta?.type === "text_delta" &&
-          ev.event.delta.text
-        ) {
-          p.onText(ev.event.delta.text);
-        } else if (ev.type === "result") {
-          gotResult = true;
-          const u = ev.usage ?? {};
-          result.usage = {
-            inputTokens: u.input_tokens ?? 0,
-            outputTokens: u.output_tokens ?? 0,
-            cacheReadTokens: u.cache_read_input_tokens ?? 0,
-            cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
-          };
-          if (ev.is_error) {
-            const text = (ev.result ?? "").trim();
-            result.error = loginError(LABEL, LOGIN_HINT, text) ?? `${LABEL}: ${clip(text) || ev.subtype || "error"}`;
-          } else if (ev.subtype === "error_max_turns") result.stopReason = "max_steps";
-          else result.stopReason = ev.stop_reason === "refusal" ? "refusal" : "end_turn";
-        }
-      },
+      onLine: (value) => claudeLine(value, state, p),
     },
   );
 
-  if (started) result.sessionId = sessionId;
+  if (state.started) result.sessionId = sessionId;
   if (exit.aborted) return { ...result, stopReason: "aborted", error: undefined };
   if (exit.spawnError) result.error = `Could not start ${LABEL}: ${exit.spawnError}`;
-  else if (!gotResult && !result.error) result.error = noResultError(LABEL, exit.code, exit.stderr);
+  else if (!state.gotResult && !result.error) result.error = noResultError(LABEL, exit.code, exit.stderr);
   return result;
 }
 

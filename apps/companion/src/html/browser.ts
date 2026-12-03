@@ -197,6 +197,28 @@ class BrowserPool {
   private idle?: NodeJS.Timeout;
   private open = 0;
 
+  /**
+   * Starts the browser while the model is still thinking, so the turn's first render does not wait
+   * for Chrome to launch. Only a browser already on this computer: never a download.
+   */
+  warm() {
+    if (this.browser || this.open || process.env.NINEDESIGN_BROWSER_PREWARM === "off") return;
+    void findBrowser().then((found) => {
+      if (!found || this.browser) return;
+      const launching = (this.browser = this.launch());
+      launching.then(
+        () => {
+          if (this.open) return;
+          clearTimeout(this.idle);
+          this.idle = setTimeout(() => void this.close(), IDLE_MS).unref();
+        },
+        () => {
+          if (this.browser === launching) this.browser = undefined;
+        },
+      );
+    });
+  }
+
   async page(): Promise<{ page: Page; release: () => Promise<void> }> {
     clearTimeout(this.idle);
     this.open++;

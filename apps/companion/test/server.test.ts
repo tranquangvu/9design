@@ -1,3 +1,4 @@
+import { claudeProcesses } from "../src/cli/claude-process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -2804,6 +2805,52 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     await p.next("turn_end");
     expect(runs(codexLog)[1].args.slice(-3)).toEqual(["resume", "thread-abc", "-"]);
     p.close();
+  });
+
+  it("keeps Claude Code warm between the turns of a chat", async () => {
+    process.env.NINEDESIGN_CLI_KEEPALIVE = "on";
+    try {
+      const calls: string[] = [];
+      const p = await plugin((name, _i, source) => (calls.push(`${name}:${source}`), { rootId: "9:9" }));
+      const before = runs().length;
+      p.prompt("DRAW a card", null, CC);
+      expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+      const { session } = await p.next("session");
+      const first = runs()[before];
+
+      // Between turns the process lives on, but its MCP token opens nothing.
+      const server9 = first.mcp.mcpServers["9design"];
+      const idle = await fetch(server9.url, {
+        method: "POST",
+        headers: {
+          authorization: server9.headers.Authorization,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(idle.status).toBe(401);
+
+      // The next prompt goes to the same process, and its token works again for that turn.
+      p.prompt("DRAW it in blue", session.id, CC);
+      expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+      const second = runs()[before + 1];
+      expect(second.pid).toBe(first.pid);
+      expect(second.prompt).toContain("DRAW it in blue");
+      expect(calls).toEqual(["render:agent", "render:agent"]);
+
+      // Another model needs another process, which resumes the session.
+      p.prompt("Smaller", session.id, { provider: "claude-code", model: "sonnet" });
+      await p.next("turn_end");
+      const third = runs()[before + 2];
+      expect(third.pid).not.toBe(first.pid);
+      const firstId = first.args[first.args.indexOf("--session-id") + 1];
+      expect(third.args[third.args.indexOf("--resume") + 1]).toBe(firstId);
+      p.close();
+    } finally {
+      delete process.env.NINEDESIGN_CLI_KEEPALIVE;
+      claudeProcesses.closeAll();
+    }
   });
 
   it("stops the CLI when the user aborts", async () => {

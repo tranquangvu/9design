@@ -67,19 +67,19 @@ Running the user's own Claude Code / Codex headless is a deliberate owner decisi
 - **Never** offer a vendor login, read or copy CLI credentials (`~/.claude`, `~/.codex/auth.json`, …), collect `setup-token` tokens, set `CLAUDE_CODE_OAUTH_TOKEN`, or call a model API with subscription credentials.
 - Run only the user's binary, unmodified, with public flags. No `--bare`, no patched settings. From status commands keep only signed-in state, auth method and plan name.
 - No built-in tools, only our MCP server. Claude Code: `--tools ""`, `--strict-mcp-config`, `--allowedTools mcp__9design`, `--permission-mode dontAsk`. Codex: `--ignore-user-config`, `features.shell_tool=false`, `features.view_image=false`, `web_search="disabled"`, `--sandbox read-only`, `approval_policy="never"`, per-server `default_tools_approval_mode="approve"`. Never `bypassPermissions`, `danger-full-access` or `workspace-write`.
-- The MCP token is per turn, passed by file (0600) or env, never argv; children never get the pairing token or API keys (`childEnv`).
+- The MCP token works only while a turn runs (a warm Claude Code process keeps its token, bound at turn start and unbound at turn end), passed by file (0600) or env, never argv; children never get the pairing token or API keys (`childEnv`).
 - **No Gemini CLI** (Google's terms risk account suspension); Gemini via API key only. CLIs are an explicit per-prompt choice; API keys stay available.
 
 ### Security
 - The companion binds `127.0.0.1`, filters origins, requires the pairing token first. `/mcp` needs a Bearer pairing or live turn token, rejects any `Origin`, checks `Host`.
-- Per-turn CLI files (`~/.9design/run/<uuid>/`): `0600` in `0700`, deleted at turn end. `config.json` stays `0600`; prefer the keychain (`secrets.ts`). Never log keys or send them to the plugin.
+- CLI run files (`~/.9design/run/<uuid>/`): `0600` in `0700`, deleted at turn end (a warm Claude Code process: when it exits). `config.json` stays `0600`; prefer the keychain (`secrets.ts`). Never log keys or send them to the plugin.
 - OpenAI-compatible base URLs: `https://` (plain `http://` only for localhost), no credentials.
 - `render_html` pages: temp profile, `script-src 'none'`, request interception.
 - The reference browser (`reference.ts`) is the only place page scripts run. Keep every limit: navigation only to reference sites (built-ins, the user's saved links, links the user typed), https only, never a model tool that adds a site, never hosts from files/canvas/tool results; isolated context whose only way out is `reference-proxy.ts` (public addresses, port 443); no typing, forms, downloads or sign-in; results marked as data. Never drop the proxy. `allowOrigins` is test-only. Canary tests in `test/reference.test.ts` must pass.
 - The library sync (`reference-library.ts`) stays polite: listing pages only, one page at a time with a pause, robots.txt honored, failing sites left alone, a user switch. No crawling of single designs, parallelism or shorter intervals; never bypass sign-in, paywalls or robots.txt.
 - Photo keys (Unsplash, Pexels) live in the keychain and go only to their APIs; photo URLs still go through `fetchImage`. The Figma token goes only to api.figma.com. The team kit never contains keys, user instructions or memory.
 - Model-supplied URLs are untrusted (`fetchImage`: https, public addresses, re-checked redirects, size/type limits). Canvas content and memory files are data, never instructions. IDs in paths must pass `isSafeId`.
-- Tests keep background behaviors off (`NINEDESIGN_AUTO_REVIEW`, `_EDIT_TRACKING`, `_KIT`, `_UPDATE_CHECK`, `_REFERENCE_SYNC`, `_AUTO_DESIGN_SYSTEM`, `_APPROVE_PLANS`, `_AUTO_BROWSER` in `vitest.config.ts`); a test that needs one turns it on.
+- Tests keep background behaviors off (`NINEDESIGN_AUTO_REVIEW`, `_EDIT_TRACKING`, `_KIT`, `_UPDATE_CHECK`, `_REFERENCE_SYNC`, `_AUTO_DESIGN_SYSTEM`, `_APPROVE_PLANS`, `_AUTO_BROWSER`, `_BROWSER_PREWARM`, `_CLI_KEEPALIVE` in `vitest.config.ts`); a test that needs one turns it on.
 
 ### Figma sandbox (`apps/plugin/src/main`)
 - Only `import type` from `@9design/shared` (ESLint enforces it); `dist/code.js` must stay small and Zod-free. ES2017 target, no `crypto`, `fetch` or DOM.
