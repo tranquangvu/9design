@@ -362,6 +362,7 @@ A design is reviewed by a reviewer that did not draw it, with evidence, a fixed 
    Rule ids follow Impeccable's detector names where the meaning matches. Line breaks have no Figma API, so `render_html` measures them in Chrome: `lineChecks` lists stragglers and unbalanced headings.
 2. **Reviewer turn.** After a design turn that rendered something, when auto review is on (the Review switch, `Config.autoReview`, default on), `ReviewRunner.run` (`server/review-runner.ts`) runs the reviewer:
    - It uses the same model in a fresh, unsaved thread. It gets no conversation and no recap, just "fresh eyes".
+   - It reviews at most three designs, plus the other widths of a responsive design (`groupOf`, `responsive.json`): a layout breaks at the narrow end, and the reviewer is told to screenshot every width and file each problem once, naming the widths it shows at. After a fix round, those versions are looked up again, since a responsive fix redraws every width with new ids.
    - Its canvas tools are read-only: `screenshot`, `check_design` and `get_design_context`. API adapters get a filtered tool list (`toolSpecs(local, canvas)`) and `executeTool` rejects anything else. CLIs get an MCP server that only registers those tools.
    - Its prompt carries the `design-review` skill, a built-in skill that users can override with their own copy. The rubric:
      - look first, then measure;
