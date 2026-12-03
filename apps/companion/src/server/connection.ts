@@ -21,6 +21,7 @@ import { compactLimit } from "../compaction";
 import { libraryCatalog } from "../library-catalog";
 import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
 import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
+import { SECOND_OPINION_NOTE } from "./second-opinion";
 import { browserPool, browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
 import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
@@ -132,6 +133,8 @@ export class Connection {
   currentSessionId: string | null = null;
   /** Set by /review: what to review once the command returns. */
   pendingReview: string[] | null = null;
+  /** /second-opinion: the review after the command is done by this model, critique only. */
+  pendingSecondOpinion: ModelRef | null = null;
   /** Set while a /comments turn runs: replies go to this file. */
   commentsFileKey: string | null = null;
   /** Set while a usability test turn runs. */
@@ -423,6 +426,7 @@ export class Connection {
       return this.send({ type: "error", message: "The agent is still working. Press Stop first." });
 
     this.pendingReview = null;
+    this.pendingSecondOpinion = null;
     this.renderedRoots = [];
     this.promptText = msg.text;
     // A new session (/clear, New, the first prompt) starts empty: nothing attached to the last one carries over.
@@ -461,8 +465,16 @@ export class Connection {
       return this.endJob(finished ? "done" : end.stopReason === "aborted" ? "stopped" : "failed");
     } else if (this.pendingReview) {
       const ids = this.pendingReview;
+      const second = this.pendingSecondOpinion;
       this.pendingReview = null;
-      await this.reviews.run(msg.sessionId, ids, msg.text, model, 2);
+      this.pendingSecondOpinion = null;
+      if (second)
+        await this.reviews.run(msg.sessionId, ids, msg.text, model, 0, undefined, {
+          reviewer: second,
+          label: "Second opinion",
+          note: SECOND_OPINION_NOTE,
+        });
+      else await this.reviews.run(msg.sessionId, ids, msg.text, model, 2);
     } else if (finished && this.autoReview() && this.renderedRoots.length) {
       const plan = this.plans.forReview();
       await this.reviews.run(
