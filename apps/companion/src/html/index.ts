@@ -1,6 +1,8 @@
 import { RenderInput, type DslNode } from "@9design/shared";
 import { z } from "zod";
 import { snapshot } from "./browser";
+import { colorHex } from "./color";
+import { cssVarNames } from "./convert-binder";
 import { convert, type ConvertOptions, type ConvertResult } from "./convert";
 import { tailwindCss } from "./tailwind";
 
@@ -57,13 +59,26 @@ export async function htmlToDsl(opts: HtmlToDslOptions): Promise<HtmlToDslResult
   const { html, blocks } = splitTailwindBlocks(opts.html);
   const css = await tailwindCss(html, opts.design ? [opts.design.css, ...blocks] : blocks);
   const viewportHeight = opts.height ?? (opts.width < 600 ? 844 : 900);
-  const snap = await snapshot(buildDocument(html, css), { width: opts.width, height: viewportHeight }, opts.signal);
+  // The file's token names, so the page can be asked for a CSS variable named after each of them.
+  const wanted = Object.keys(opts.design?.tokens ?? {}).map((t) => [t, cssVarNames(t)] as [string, string[]]);
+  const snap = await snapshot(
+    buildDocument(html, css),
+    { width: opts.width, height: viewportHeight },
+    opts.signal,
+    wanted,
+  );
+  const cssVars: Record<string, string> = {};
+  for (const [token, value] of Object.entries(snap.vars)) {
+    const hex = colorHex(value);
+    if (hex) cssVars[token] = hex;
+  }
   const { css: _css, ...binding } = opts.design ?? { css: "" };
   const result = convert(snap.root, {
     width: opts.width,
     ...(opts.height ? { height: opts.height } : {}),
     ...(opts.name ? { name: opts.name } : {}),
     ...binding,
+    ...(Object.keys(cssVars).length ? { cssVars } : {}),
   });
   // The converter's output must be valid render input; a failure here is a converter bug, not the model's.
   const checked = RenderInput.safeParse({ nodes: result.nodes });

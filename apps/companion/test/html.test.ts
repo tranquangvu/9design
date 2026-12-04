@@ -5,6 +5,7 @@ import { RenderInput } from "@9design/shared";
 import { browserPool, findBrowser, previewHtml } from "../src/html/browser";
 import { colorHex, parseColor, toHex } from "../src/html/color";
 import { convert, buildText } from "../src/html/convert";
+import { Binder, cssVarNames } from "../src/html/convert-binder";
 import { parseBackgroundImage, parseShadows, primaryFamily } from "../src/html/css";
 import type { RawEl, RawNode, RawRun } from "../src/html/extract";
 import { buildDocument, htmlToDsl, splitTailwindBlocks } from "../src/html";
@@ -28,6 +29,30 @@ describe("html: CSS colors", () => {
     expect(colorHex("rgba(0, 0, 0, 0)")).toBeNull();
     expect(colorHex("transparent")).toBeNull();
     expect(parseColor("var(--x)")).toBeNull();
+  });
+});
+
+describe("html: CSS variables → file tokens", () => {
+  it("names every variable a token could be written as", () => {
+    expect(cssVarNames("primary")).toEqual(["--primary", "--color-primary"]);
+    // A nested token binds by its full path and by its last segment.
+    expect(cssVarNames("color/brand/primary")).toEqual([
+      "--brand-primary",
+      "--color-brand-primary",
+      "--primary",
+      "--color-primary",
+    ]);
+  });
+
+  it("binds a color to the token its variable is named after, and keeps an exact match first", () => {
+    const binder = new Binder({ brand: "#1D4ED8", primary: "#111111" }, {}, { brand: "#FF0055", primary: "#222222" });
+    // The variable's own color binds by name, even though the token's value has drifted away from it.
+    expect(binder.bind("#FF0055", "fill")).toBe("$brand");
+    expect(binder.bind("#FF005580", "fill")).toBe("$brand/50");
+    // The token's own color still wins: nothing about this changed.
+    expect(binder.bind("#1D4ED8", "fill")).toBe("$brand");
+    expect(binder.bind("#111111", "text")).toBe("$primary");
+    expect(binder.bind("#00FF00", "fill")).toBe("#00FF00");
   });
 });
 
@@ -703,6 +728,17 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
       "Read more \u2192",
     );
     expect(warnings).toContain("::before/::after with counter() or attr() content is not converted");
+  });
+
+  it("binds a color written as a CSS variable to the file token of that name", async () => {
+    // The designer edited the brand color in Figma, so the file's token and the page's variable differ.
+    const html = `<div class="h-20 w-40 bg-[var(--brand)]"></div>`;
+    const { nodes } = await htmlToDsl({
+      html,
+      width: 400,
+      design: { css: ":root { --brand: #FF0055 }", tokens: { brand: "#1D4ED8" } },
+    });
+    expect(nodes.find((n: any) => n.width === 160)).toMatchObject({ fill: "$brand" });
   });
 
   it("runs no scripts and makes no requests to local servers", async () => {

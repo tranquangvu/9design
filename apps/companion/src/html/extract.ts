@@ -314,6 +314,24 @@ export const RUN_STYLES = [
   "-webkit-text-fill-color",
 ];
 
+/**
+ * The page's CSS variables, by the file token each one is named after. The pairs are
+ * [token name, the --names to try]: the companion knows the file's tokens, the page does not.
+ * getPropertyValue resolves var() chains, so a theme written as --primary: var(--brand) is a color
+ * here either way.
+ */
+export const CSS_VARS_SCRIPT = (wanted: [token: string, names: string[]][]) => `(() => {
+  const cs = getComputedStyle(document.documentElement);
+  const out = {};
+  for (const pair of ${JSON.stringify(wanted)}) {
+    for (const name of pair[1]) {
+      const value = cs.getPropertyValue(name).trim();
+      if (value) { out[pair[0]] = value; break; }
+    }
+  }
+  return out;
+})()`;
+
 /** Primary font families used by text, for loading them from Google Fonts before measuring. */
 export const FAMILIES_SCRIPT = `(() => {
   const seen = new Set();

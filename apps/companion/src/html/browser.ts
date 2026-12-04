@@ -13,7 +13,14 @@ import puppeteer, { type Browser, type BrowserContext, type HTTPRequest, type Pa
 import { fetchImage } from "../assets";
 import { HOME } from "../config";
 import { primaryFamily, SYSTEM_FONTS } from "./css";
-import { EXTRACT_SCRIPT, FAMILIES_SCRIPT, LOAD_FONTS_SCRIPT, PSEUDO_SCRIPT, type RawEl } from "./extract";
+import {
+  CSS_VARS_SCRIPT,
+  EXTRACT_SCRIPT,
+  FAMILIES_SCRIPT,
+  LOAD_FONTS_SCRIPT,
+  PSEUDO_SCRIPT,
+  type RawEl,
+} from "./extract";
 
 /**
  * Headless Chrome for laying out model-written HTML.
@@ -304,6 +311,8 @@ export const browserPool = new BrowserPool();
 export interface Snapshot {
   root: RawEl;
   warnings: string[];
+  /** File token → the CSS value of the page variable named after it (when the page has one). */
+  vars: Record<string, string>;
 }
 
 /** Serve the document in the locked-down page (see `answer`) and wait for it to load. */
@@ -339,6 +348,8 @@ export async function snapshot(
   document: string,
   viewport: { width: number; height: number },
   signal?: AbortSignal,
+  /** Token names of the file, to look for CSS variables of the same name. */
+  tokens: [token: string, names: string[]][] = [],
 ): Promise<Snapshot> {
   const { page, release } = await browserPool.page();
   const failedImages = new Set<string>();
@@ -350,12 +361,13 @@ export async function snapshot(
 
     // ::before / ::after become real elements before anything is measured: the page has to lay them out as boxes.
     await page.evaluate(PSEUDO_SCRIPT);
+    const vars = tokens.length ? ((await page.evaluate(CSS_VARS_SCRIPT(tokens))) as Record<string, string>) : {};
     const root = (await page.evaluate(EXTRACT_SCRIPT)) as RawEl;
     if (signal?.aborted) throw new Error("Aborted by the user.");
     const warnings = failedImages.size
       ? [`${failedImages.size} image(s) could not be downloaded (only https PNG/JPEG/GIF from public hosts)`]
       : [];
-    return { root, warnings };
+    return { root, warnings, vars };
   } catch (err) {
     // Aborting closes the page, which fails whatever was in flight: report the abort, not that.
     if (signal?.aborted) throw new Error("Aborted by the user.", { cause: err });

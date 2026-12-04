@@ -71,6 +71,8 @@ export interface ConvertOptions {
   tokens?: Record<string, string>;
   /** Class → token that class paints its fill with (component kits), checked before guessing from the color. */
   classTokens?: Record<string, string>;
+  /** File token → the color of the page's CSS variable of that name: it binds by name, whatever its value. */
+  cssVars?: Record<string, string>;
   /** Text styles in the file: text whose font, size, weight and line height match gets the style. */
   textStyles?: {
     name: string;
@@ -159,7 +161,7 @@ class Converter {
   private bindText = (hex: string, classes?: string) => this.binder.bind(hex, "text", classes);
 
   constructor(private opts: ConvertOptions) {
-    this.binder = new Binder(opts.tokens ?? {}, opts.classTokens ?? {});
+    this.binder = new Binder(opts.tokens ?? {}, opts.classTokens ?? {}, opts.cssVars ?? {});
   }
 
   run(body: RawEl): ConvertResult {
