@@ -157,6 +157,8 @@ Text that may wrap must use `width: "fill"` (or a number), which sets `textAutoR
 
 `get_selection` reports instances as `instance` nodes (with `componentId` and current `properties`, children omitted), image fills as a note, and nodes the DSL can't express as `{ "type": "unsupported", "figmaType": … }`.
 
+It also reports what those layers already do in the prototype, in `interactions`: `{ nodeId, layer, trigger, action, targetId, target, delayMs, url }`, under the same names the `prototype` tool takes. A reaction is not a style, so the HTML cannot carry it; without this a model editing a screen cannot see wiring it did not make itself, and a redraw keeps interactions (`keep-proto.ts`) that nothing can then change. Edit them with `prototype` (`replace: false` adds to what a layer has), not by rewriting the HTML.
+
 A replacement keeps the prototype of the layers it replaces ([`keep-proto.ts`](../apps/plugin/src/main/keep-proto.ts)): interactions, flow marks (`link`), variables bound to text or visibility, and the interactions **other** screens had into the replaced subtree, which are re-pointed at the new layers. Layers match by their place in the tree (index + name), a moved or renamed one by its path of names; what matches nothing is reported as a warning, so a restyle never silently unwires a flow.
 
 ## Spacing and radius variables

@@ -205,11 +205,39 @@ export async function responsiveNotes(projectId: string, ids: string[]): Promise
 }
 
 /** The selection (or the given layers) as HTML for the prompt; undefined when it cannot be read quickly. */
+interface Interaction {
+  nodeId: string;
+  layer: string;
+  trigger: string;
+  action: string;
+  targetId?: string;
+  target?: string;
+  url?: string;
+  delayMs?: number;
+}
+
+/**
+ * What the selection already does in the prototype. The HTML cannot carry it (an interaction is a
+ * Figma reaction, not a style), so it comes as comments beside it: without them a restyle is written
+ * by a model that cannot see the wiring it is keeping, and "make this button open the sheet instead"
+ * has nothing to go on.
+ */
+function interactionNote(interactions?: Interaction[]): string {
+  if (!interactions?.length) return "";
+  const lines = interactions.map((i) => {
+    const to = i.target ? ` to "${i.target}"${i.targetId ? ` (${i.targetId})` : ""}` : i.url ? ` ${i.url}` : "";
+    const delay = i.delayMs ? ` after ${i.delayMs}ms` : "";
+    return `<!-- "${i.layer}" ${i.nodeId}: ${i.trigger}${delay} → ${i.action}${to} -->`;
+  });
+  return `\n\n<!-- These layers already react in the prototype. Keep them unless the request is about them; change them with the prototype tool (replace false to add), not by rewriting the HTML. -->\n${lines.join("\n")}`;
+}
+
 export async function selectionSnapshot(call: CanvasCall, ids?: string[]): Promise<string | undefined> {
   try {
     const result = (await withTimeout(call("get_selection", ids ? { ids } : {}), SELECTION_TIMEOUT_MS)) as {
       html?: { id: string; html: string }[];
       truncated?: boolean;
+      interactions?: Interaction[];
     };
     if (!result.html?.length) return undefined;
 
@@ -217,7 +245,7 @@ export async function selectionSnapshot(call: CanvasCall, ids?: string[]): Promi
     if (text.length > MAX_SELECTION_CHARS || result.truncated) {
       return `${text.slice(0, MAX_SELECTION_CHARS)}\n<!-- truncated: call get_selection for the rest -->`;
     }
-    return text;
+    return text + interactionNote(result.interactions);
   } catch {
     return undefined;
   }

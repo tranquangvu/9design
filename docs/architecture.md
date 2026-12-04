@@ -58,7 +58,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | --- | --- | --- |
 | `render` | plugin | Create a design from flat DSL, or replace a node in place (`replaceId`) |
 | `update` | plugin | Change properties of existing nodes, delete nodes |
-| `get_selection` | plugin | Selected subtree as HTML + Tailwind with Figma ids (`data-figma-id`); with `dsl: true` also as DSL (Figma ids, `$token` colors, instances). The model gets the DSL only when it asks (`forModel`): it is 2-3x longer than the HTML and stays in the conversation; the companion's own reads always have it |
+| `get_selection` | plugin | Selected subtree as HTML + Tailwind with Figma ids (`data-figma-id`); with `dsl: true` also as DSL (Figma ids, `$token` colors, instances). The model gets the DSL only when it asks (`forModel`): it is 2-3x longer than the HTML and stays in the conversation; the companion's own reads always have it. `interactions` reports the prototype reactions of those layers (trigger, action, destination and its name), which the HTML cannot carry |
 | `screenshot` | plugin | PNG of a node (≤ 1568 px long edge) for visual self-review |
 | `get_design_context` | plugin | Color variables, paint styles, text styles, components with properties |
 | `get_page_overview` | plugin | Pages and their top-level frames |

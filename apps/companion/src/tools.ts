@@ -20,7 +20,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   update:
     "Change properties of existing Figma nodes in place (text, colors, spacing, sizing, visibility, component properties) and/or delete nodes. Only the given properties change. Use Figma ids from get_selection or render results.",
   get_selection:
-    "Read the currently selected Figma nodes (or the layers given by ids) as HTML + Tailwind (html: one snippet per selected root, data-figma-id on every element, token-bound colors as $names) ready to edit and send back with render_html replaceId, or to change with update by those ids. dsl: true also returns the flat DSL, only when you need exact Figma properties.",
+    "Read the currently selected Figma nodes (or the layers given by ids) as HTML + Tailwind (html: one snippet per selected root, data-figma-id on every element, token-bound colors as $names) ready to edit and send back with render_html replaceId, or to change with update by those ids. interactions lists what the layers already do in the prototype (trigger, action, where it leads) — change those with the prototype tool, not by rewriting the HTML. dsl: true also returns the flat DSL, only when you need exact Figma properties.",
   screenshot:
     "Render a PNG of a Figma node (default: the last rendered design, else the selection) so you can visually check the result.",
   get_design_context:

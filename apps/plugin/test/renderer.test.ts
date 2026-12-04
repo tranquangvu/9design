@@ -98,6 +98,38 @@ describe("get_selection", () => {
   it("says so when the layers are gone instead of returning an empty tree", async () => {
     expect(await serializeSelection(["9:999"])).toMatchObject({ note: "None of these layers were found." });
   });
+
+  it("reports what the layers already do in the prototype", async () => {
+    const screen = await render({ nodes: card() } as RenderInput);
+    const next = await render({ nodes: card(false) } as RenderInput);
+    const cta = child(screen.rootId, "Cta");
+    await cta.setReactionsAsync([
+      {
+        trigger: { type: "ON_CLICK" },
+        actions: [{ type: "NODE", destinationId: next.rootId, navigation: "OVERLAY" }],
+      },
+      { trigger: { type: "AFTER_TIMEOUT", timeout: 1.5 }, actions: [{ type: "BACK" }] },
+    ]);
+
+    const { interactions } = await serializeSelection([screen.rootId]);
+
+    expect(interactions).toEqual([
+      {
+        nodeId: cta.id,
+        layer: "Cta",
+        trigger: "click",
+        action: "overlay",
+        targetId: next.rootId,
+        target: "Card",
+      },
+      { nodeId: cta.id, layer: "Cta", trigger: "after-delay", action: "back", delayMs: 1500 },
+    ]);
+  });
+
+  it("leaves interactions out when the layers do nothing", async () => {
+    const screen = await render({ nodes: card() } as RenderInput);
+    expect(await serializeSelection([screen.rootId])).not.toHaveProperty("interactions");
+  });
 });
 
 describe("replacing a screen keeps its prototype", () => {
