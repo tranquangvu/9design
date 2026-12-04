@@ -33,7 +33,7 @@ import { inspectNode, selftestCleanup } from "./selftest";
 import { annotate, duplicate, getTexts, organize, saveVersion } from "./canvas";
 import { checkDesign } from "./check";
 import { findLayers } from "./find";
-import { applyDesignSystem, fileDesignSystem, swapComponents } from "./design";
+import { applyDesignSystem, fileDesignSystem, isOurs, swapComponents } from "./design";
 import { libraryComponentsInUse, libraryVariables } from "./libraries";
 import { surveyDesigns } from "./survey";
 import { linkFlow } from "./flow";
@@ -194,13 +194,28 @@ async function designContext({ includeComponents = true, animation = false }: Ge
     .filter(Boolean)
     .slice(0, 200);
 
-  const textStyles = (await figma.getLocalTextStylesAsync()).slice(0, 100).map((s) => ({
-    name: s.name,
-    fontFamily: s.fontName.family,
-    fontStyle: s.fontName.style,
-    fontSize: s.fontSize,
-    lineHeight: s.lineHeight.unit === "PIXELS" ? s.lineHeight.value : undefined,
-  }));
+  /**
+   * A style or variable 9design wrote itself is named after the Tailwind class it stands for, and the
+   * design system in the system prompt spells out what every such name holds ("text-sm/font-medium" is
+   * 14px/500, "spacing/4" is 16px). Repeating the values here is the same sentence twice: 52 text
+   * styles and 63 number variables cost ~2.8k tokens, their names alone ~750. A style the file brought
+   * itself says nothing in its name, so it keeps everything.
+   */
+  let abbreviated = 0;
+
+  const textStyles = (await figma.getLocalTextStylesAsync()).slice(0, 100).map((s) => {
+    if (isOurs(s)) {
+      abbreviated++;
+      return { name: s.name };
+    }
+    return {
+      name: s.name,
+      fontFamily: s.fontName.family,
+      fontStyle: s.fontName.style,
+      fontSize: s.fontSize,
+      lineHeight: s.lineHeight.unit === "PIXELS" ? s.lineHeight.value : undefined,
+    };
+  });
 
   const colorVariables: { token: string; color?: string }[] = [];
   // Collections once, not one lookup per variable.
@@ -216,8 +231,13 @@ async function designContext({ includeComponents = true, animation = false }: Ge
   }
 
   // The file's own number scale: designs on these values bind to them (Tokens.number).
-  const numberVariables: { name: string; value?: number; scopes: string }[] = [];
+  const numberVariables: { name: string; value?: number; scopes?: string }[] = [];
   for (const v of (await figma.variables.getLocalVariablesAsync("FLOAT")).slice(0, 150)) {
+    if (isOurs(v)) {
+      abbreviated++;
+      numberVariables.push({ name: v.name });
+      continue;
+    }
     const collection = collections.get(v.variableCollectionId);
     const raw = collection && v.valuesByMode[collection.defaultModeId];
     numberVariables.push({
@@ -268,6 +288,12 @@ async function designContext({ includeComponents = true, animation = false }: Ge
       : {}),
     ...(library ? { library } : {}),
     animationStyles: animationStyles(animation),
+    // The styles and variables 9design wrote are listed by name: the design system says what they hold.
+    ...(abbreviated
+      ? {
+          ourTokens: `${abbreviated} of the text styles and number variables above are 9design's own, listed by name only: each name is the Tailwind class it stands for (spacing/4 = 16px, text-sm/font-medium = 14px at weight 500), as the design system describes.`,
+        }
+      : {}),
     hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes. Padding, gap, radius and font sizes equal to a numberVariables value bind to it; put a gridStyles name on screens (gridStyle). Team library tokens work the same way ($name); library components and styles use their "lib:<key>" id.',
   };
 }
