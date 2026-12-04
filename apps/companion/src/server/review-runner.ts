@@ -1,6 +1,7 @@
 import type { ModelRef, Review, ToolName } from "@9design/shared";
 
-import { DEFAULT_LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
+import { type LocalToolContext, type LocalToolName } from "../local-tools";
+import { JOB_TOOLS } from "../tool-scope";
 import {
   applySubmission,
   fixPrompt,
@@ -154,10 +155,12 @@ export class ReviewRunner {
           `Fixing review issues · round ${review.round}`,
           responsive ? `${responsive}\n\n${fixPrompt(review, { references })}` : fixPrompt(review, { references }),
           this.conn.context,
-          DEFAULT_LOCAL_TOOLS,
+          // A fix round redraws or patches the frames the critique names: the drawing tools, plus
+          // references only on the rounds that compare with them.
+          references ? [...JOB_TOOLS.local, "browse_reference"] : JOB_TOOLS.local,
           model,
           false,
-          { secondOpinion: true },
+          { secondOpinion: true, canvasTools: JOB_TOOLS.canvas },
         );
         this.conn.send(fix);
         if (this.stopRequested || STOPPED.includes(fix.stopReason)) {

@@ -25,6 +25,7 @@ import { SECOND_OPINION_NOTE } from "./second-opinion";
 import { browserPool, browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
 import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
+import { chatCanvasTools } from "../tool-scope";
 import { planContext, writesCanvas } from "../plan";
 import type { PluginHub } from "../mcp";
 import type { PhotoKeys } from "../photos";
@@ -577,6 +578,9 @@ export class Connection {
   ): Promise<TurnEnd> {
     const ready = await this.readyModel(requested);
     if ("type" in ready) return ready;
+    // A turn that did not pick its own tools gets every canvas tool this editor can actually run.
+    const canvasTools = opts.canvasTools ?? chatCanvasTools(this.context.editor);
+    opts = { ...opts, ...(canvasTools ? { canvasTools } : {}) };
     // Before the prompt is built: a file with its own design system gets the section that says to use it.
     await this.designSystems.detect();
     const ref = ready;

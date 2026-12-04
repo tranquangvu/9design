@@ -328,7 +328,6 @@ describe("agent turn", () => {
       "save_version",
       "audit_design_system",
       "componentize",
-      "sticky_notes",
       "find_layers",
       "render_html",
       "plan_flow",
@@ -349,6 +348,8 @@ describe("agent turn", () => {
       "remember",
       "plan_design",
     ]);
+    // sticky_notes is FigJam-only and refuses in a design file: its schema is not sent here.
+    expect(req.tools.map((t: any) => t.name)).not.toContain("sticky_notes");
     expect(req.tools.every((t: any) => t.eager_input_streaming)).toBe(true);
     expect(req.system[1].text).toContain("- mobile-app:");
 
@@ -1226,6 +1227,20 @@ describe("flows: plan an app, build every page, link the prototype", () => {
       ["home", "done", "7:4"],
     ]);
     expect(flow.linked).toBe(2);
+
+    // The planning turn gets every tool. Each page turn is told to draw one page and check it, so
+    // it is sent only the tools for that: about 9k tokens of schema less, once per page.
+    const names = (r: any) => r.tools.map((t: any) => t.name) as string[];
+    const planning = api.requests.find((r: any) => names(r).includes("plan_flow"))!;
+    const building = api.requests.filter((r: any) => !names(r).includes("plan_flow"));
+    expect(building.length).toBeGreaterThanOrEqual(3);
+    expect(names(planning)).toEqual(expect.arrayContaining(["prototype", "browse_reference", "annotate"]));
+    for (const r of building) {
+      expect(names(r)).toEqual(expect.arrayContaining(["render_html", "render", "update", "screenshot"]));
+      for (const gone of ["prototype", "motion", "browse_reference", "annotate", "plan_design", "organize"])
+        expect(names(r), gone).not.toContain(gone);
+    }
+    expect(names(building[0]!).length).toBeLessThan(names(planning).length / 2);
 
     const [diagram, ...renders] = calls.filter((c) => c.name === "render");
     expect(diagram!.input.nodes[0].name).toBe("Quill · user flow");

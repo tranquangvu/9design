@@ -131,7 +131,15 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
   const local = (ctx.allowedLocal as readonly string[]).includes(name) ? LOCAL_TOOLS[name as LocalToolName] : undefined;
   const canvasAllowed = !ctx.allowedCanvas || ctx.allowedCanvas.includes(name as ToolName);
   const schema: z.ZodType | undefined = local?.schema ?? (canvasAllowed ? TOOL_INPUTS[name as ToolName] : undefined);
-  if (!schema) return { ok: false, error: `Unknown tool: ${name}` };
+  if (!schema) {
+    // A turn with a scope (a flow page, the reviewer) is sent only its own tools: say which it is,
+    // so the model works with what it has instead of retrying a name it thinks it saw.
+    const exists = Object.hasOwn(TOOL_INPUTS, name) || Object.hasOwn(LOCAL_TOOLS, name);
+    return {
+      ok: false,
+      error: exists ? `${name} is not one of this turn's tools.` : `Unknown tool: ${name}`,
+    };
+  }
 
   const parsed = schema.safeParse(input);
   if (!parsed.success)
