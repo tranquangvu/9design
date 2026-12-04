@@ -164,6 +164,14 @@ async function toDsl(node: SceneNode, parent: string | null, names: Names): Prom
     const kids = (parentNode as FrameNode).children;
     if (kids.indexOf(node) >= kids.length - parentNode.numberOfFixedChildren) base.fixed = true;
   }
+  // A grid child names its cell instead of a position.
+  if (parentNode && "layoutMode" in parentNode && parentNode.layoutMode === "GRID" && !absolute) {
+    const cell = node as FrameNode;
+    base.row = cell.gridRowAnchorIndex;
+    base.column = cell.gridColumnAnchorIndex;
+    if (cell.gridRowSpan > 1) base.rowSpan = cell.gridRowSpan;
+    if (cell.gridColumnSpan > 1) base.columnSpan = cell.gridColumnSpan;
+  }
   if (parent && parentNode && "layoutMode" in parentNode && (parentNode.layoutMode === "NONE" || absolute)) {
     base.x = Math.round(node.x);
     base.y = Math.round(node.y);
@@ -193,8 +201,24 @@ async function toDsl(node: SceneNode, parent: string | null, names: Names): Prom
       const f = node as FrameNode;
       const out: Out = { ...base, type: "frame" };
       if (node.type !== "FRAME") out.figmaType = node.type;
-      out.layout = f.layoutMode === "NONE" ? "none" : f.layoutMode === "VERTICAL" ? "vertical" : "horizontal";
-      if (f.layoutMode !== "NONE") {
+      out.layout =
+        f.layoutMode === "NONE"
+          ? "none"
+          : f.layoutMode === "VERTICAL"
+            ? "vertical"
+            : f.layoutMode === "GRID"
+              ? "grid"
+              : "horizontal";
+      if (f.layoutMode === "GRID" && node.type !== "COMPONENT_SET") {
+        const grid = f as FrameNode;
+        out.columns = grid.gridColumnCount;
+        if (grid.gridRowGap) out.gap = grid.gridRowGap;
+        if (grid.gridColumnGap !== grid.gridRowGap) out.columnGap = grid.gridColumnGap;
+        const pad = [f.paddingTop, f.paddingRight, f.paddingBottom, f.paddingLeft];
+        if (pad.some(Boolean)) out.padding = pad.every((v) => v === pad[0]) ? pad[0] : pad;
+        out.columnSizes = grid.gridColumnSizes.map(track);
+        out.rowSizes = grid.gridRowSizes.map(track);
+      } else if (f.layoutMode !== "NONE") {
         if (f.itemSpacing) out.gap = f.itemSpacing;
         const pad = [f.paddingTop, f.paddingRight, f.paddingBottom, f.paddingLeft];
         if (pad.some(Boolean)) out.padding = pad.every((p) => p === pad[0]) ? pad[0] : pad;
@@ -436,3 +460,6 @@ function sizing(node: SceneNode, axis: "width" | "height"): number | "fill" | "h
 }
 
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+
+/** A grid track as the DSL names it: pixels, "fill" (1fr) or "hug". */
+const track = (t: GridTrackSize) => (t.type === "FIXED" ? round(t.value ?? 0, 2) : t.type === "FLEX" ? "fill" : "hug");

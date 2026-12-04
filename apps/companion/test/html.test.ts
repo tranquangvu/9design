@@ -400,6 +400,61 @@ describe("html: box tree → DSL", () => {
     expect(byName(nodes, "Badge")).toMatchObject({ position: "absolute", x: 380, y: -8, width: 24, height: 24 });
   });
 
+  it("keeps a real CSS grid as grid auto layout, with the cell each child landed in", () => {
+    const tile = (x: number, y: number, w: number) =>
+      el(x, y, w, 100, S({ "background-color": "rgb(255, 255, 255)" }), [], { autoW: false, autoH: false });
+    const grid = el(
+      0,
+      0,
+      400,
+      220,
+      S({
+        display: "grid",
+        "grid-template-columns": "190px 190px",
+        "grid-template-rows": "100px 100px",
+        "row-gap": "20px",
+        "column-gap": "20px",
+      }),
+      // A banner across both columns, then two tiles on the row below it.
+      [tile(0, 0, 400), tile(0, 120, 190), tile(210, 120, 190)],
+    );
+    const { nodes } = convert(el(0, 0, 400, 220, S(), [grid]), { width: 400 });
+    const root = nodes[0] as any;
+    // Equal columns that fill the row are fr tracks, so they need no explicit sizes.
+    expect(root).toMatchObject({ layout: "grid", columns: 2, gap: 20 });
+    expect(root.columnSizes).toBeUndefined();
+    expect(root.columnGap).toBeUndefined();
+    const cells = nodes.filter((n: any) => n.parent === root.id).map((n: any) => [n.row, n.column, n.columnSpan]);
+    expect(cells).toEqual([
+      [0, 0, 2],
+      [1, 0, undefined],
+      [1, 1, undefined],
+    ]);
+    // A child that covers its whole span fills the cell.
+    expect((nodes[1] as any).width).toBe("fill");
+  });
+
+  it("reads a sidebar grid's fixed column and leaves the flexible one to fill", () => {
+    const tile = (x: number, y: number, w: number) =>
+      el(x, y, w, 100, S({ "background-color": "rgb(255, 255, 255)" }), [], { autoW: false, autoH: false });
+    const grid = el(
+      0,
+      0,
+      1000,
+      220,
+      S({
+        display: "grid",
+        "grid-template-columns": "240px 736px",
+        "grid-template-rows": "100px 100px",
+        "row-gap": "20px",
+        "column-gap": "24px",
+      }),
+      [tile(0, 0, 240), tile(264, 0, 736), tile(0, 120, 240), tile(264, 120, 736)],
+    );
+    const { nodes } = convert(el(0, 0, 1000, 220, S(), [grid]), { width: 1000 });
+    expect(nodes[0]).toMatchObject({ layout: "grid", columns: 2, gap: 20, columnGap: 24, columnSizes: [240, "fill"] });
+  });
+
   it("maps HTML ids and design-system attributes", () => {
     const box = el(0, 0, 200, 100, S({ "background-color": "rgb(1, 2, 3)" }), [text(0, 0, 50, 20, "Hi")], {
       a: { id: "hero", "data-fill": "$color/brand" },

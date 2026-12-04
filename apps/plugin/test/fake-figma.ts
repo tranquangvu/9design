@@ -66,6 +66,13 @@ class FakeNode {
   layoutPositioning = "AUTO";
   layoutSizingHorizontal = "FIXED";
   layoutSizingVertical = "FIXED";
+  /** Grid auto layout, from the child's side: the cell it was appended at. */
+  gridRowAnchorIndex = 0;
+  gridColumnAnchorIndex = 0;
+  gridRowSpan = 1;
+  gridColumnSpan = 1;
+  gridChildHorizontalAlign = "AUTO";
+  gridChildVerticalAlign = "AUTO";
   layoutGrow = 0;
   layoutAlign = "INHERIT";
   reactions: unknown[] = [];
@@ -146,6 +153,56 @@ class FakeContainer extends FakeNode {
   numberOfFixedChildren = 0;
   itemReverseZIndex = false;
   gridStyleId = "";
+  /** Grid auto layout, from the frame's side. Tracks are objects the caller mutates, as in Figma. */
+  gridAutoTracks = "NONE";
+  gridItemsPositioning = "MANUAL";
+  gridRowGap = 0;
+  gridColumnGap = 0;
+  #gridRowSizes: { type: string; value?: number }[] = [{ type: "FLEX" }];
+  #gridColumnSizes: { type: string; value?: number }[] = [{ type: "FLEX" }];
+
+  get gridRowCount() {
+    return this.#gridRowSizes.length;
+  }
+  set gridRowCount(count: number) {
+    if (count < 1) throw new Error("gridRowCount must be at least 1");
+    if (this.gridAutoTracks === "ROWS") throw new Error("gridRowCount is managed automatically");
+    const occupied = Math.max(0, ...this.children.map((c) => c.gridRowAnchorIndex + c.gridRowSpan));
+    if (count < occupied) throw new Error("Cannot remove rows that hold children");
+    this.#gridRowSizes = resizeTracks(this.#gridRowSizes, count);
+  }
+  get gridColumnCount() {
+    return this.#gridColumnSizes.length;
+  }
+  set gridColumnCount(count: number) {
+    if (count < 1) throw new Error("gridColumnCount must be at least 1");
+    const occupied = Math.max(0, ...this.children.map((c) => c.gridColumnAnchorIndex + c.gridColumnSpan));
+    if (count < occupied) throw new Error("Cannot remove columns that hold children");
+    this.#gridColumnSizes = resizeTracks(this.#gridColumnSizes, count);
+  }
+  get gridRowSizes() {
+    return this.#gridRowSizes;
+  }
+  get gridColumnSizes() {
+    return this.#gridColumnSizes;
+  }
+
+  appendChildAt(child: FakeNode, rowIndex: number, columnIndex: number) {
+    if (this.layoutMode !== "GRID") throw new Error("appendChildAt needs a grid frame");
+    if (rowIndex < 0 || rowIndex >= this.gridRowCount || columnIndex < 0 || columnIndex >= this.gridColumnCount)
+      throw new Error(`Cell ${rowIndex},${columnIndex} is outside the grid`);
+    const clash = this.children.find(
+      (c) =>
+        rowIndex < c.gridRowAnchorIndex + c.gridRowSpan &&
+        c.gridRowAnchorIndex <= rowIndex &&
+        columnIndex < c.gridColumnAnchorIndex + c.gridColumnSpan &&
+        c.gridColumnAnchorIndex <= columnIndex,
+    );
+    if (clash) throw new Error(`Cell ${rowIndex},${columnIndex} is taken by "${clash.name}"`);
+    this.appendChild(child);
+    child.gridRowAnchorIndex = rowIndex;
+    child.gridColumnAnchorIndex = columnIndex;
+  }
 
   override get children(): FakeNode[] {
     return this.#children;
@@ -180,6 +237,13 @@ class FakeContainer extends FakeNode {
     this.gridStyleId = id;
     return Promise.resolve();
   }
+}
+
+/** Figma adds flexible tracks when a grid grows and drops them from the end when it shrinks. */
+function resizeTracks(tracks: { type: string; value?: number }[], count: number) {
+  const out = tracks.slice(0, count);
+  while (out.length < count) out.push({ type: "FLEX" });
+  return out;
 }
 
 class FakeText extends FakeNode {

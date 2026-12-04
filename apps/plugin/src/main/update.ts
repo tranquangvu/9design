@@ -1,4 +1,5 @@
 import type { AssetMap, UpdateInput } from "@9design/shared";
+import { applyGridTracks } from "./grid";
 import {
   applyCommon,
   applyFrame,
@@ -54,6 +55,8 @@ export async function update(input: UpdateInput, assets: AssetMap = {}): Promise
     }
     applyCommon(scene, p);
     applyLayoutPlacement(scene, { ...set, id: p.id }, ctx);
+    // Grid tracks come after the sizing they depend on (a flexible track needs an axis that does not hug).
+    if (scene.type === "FRAME" || scene.type === "COMPONENT") applyGridTracks(scene, p, ctx);
     updated.push(id);
   }
 

@@ -245,6 +245,8 @@ export const BOX_STYLES = [
   "align-self",
   "row-gap",
   "column-gap",
+  "grid-template-columns",
+  "grid-template-rows",
   "padding-top",
   "padding-right",
   "padding-bottom",

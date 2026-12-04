@@ -127,6 +127,18 @@ const base = {
     .boolean()
     .optional()
     .describe("false hides the layer (it stays in the tree; in auto layout it takes no space)"),
+  column: z
+    .number()
+    .int()
+    .min(0)
+    .max(50)
+    .optional()
+    .describe(
+      "Grid parent only: 0-based column this layer starts in. Omitted, layers flow left to right, top to bottom",
+    ),
+  row: z.number().int().min(0).max(200).optional().describe("Grid parent only: 0-based row this layer starts in"),
+  columnSpan: z.number().int().min(1).max(50).optional().describe("Grid parent only: columns this layer covers"),
+  rowSpan: z.number().int().min(1).max(50).optional().describe("Grid parent only: rows this layer covers"),
   rotation: z
     .number()
     .min(-180)
@@ -145,8 +157,41 @@ const base = {
 
 // ---------- property groups (shared by node schemas and the update tool) ----------
 
+const GridTrack = z
+  .union([z.number().positive(), z.enum(["fill", "hug"])])
+  .describe("Pixels, 'fill' (an equal share of the leftover space, like 1fr) or 'hug' (fit the content)");
+
 const frameProps = {
-  layout: z.enum(["vertical", "horizontal", "none"]).optional().describe("Auto layout direction; default vertical"),
+  layout: z
+    .enum(["vertical", "horizontal", "grid", "none"])
+    .optional()
+    .describe(
+      "Auto layout direction; default vertical. 'grid' is Figma's grid auto layout (CSS grid): set columns, and children can span cells",
+    ),
+  columns: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe("Grid layout: number of columns (default 2). Rows come from the children, as in CSS grid"),
+  columnSizes: z
+    .array(GridTrack)
+    .max(50)
+    .optional()
+    .describe(
+      "Grid layout: width of each column, left to right (default: every column 'fill', i.e. equal columns). Fewer entries than columns leaves the rest 'fill'",
+    ),
+  rowSizes: z
+    .array(GridTrack)
+    .max(50)
+    .optional()
+    .describe("Grid layout: height of each row, top to bottom (default: every row 'hug')"),
+  columnGap: z
+    .number()
+    .min(0)
+    .optional()
+    .describe("Grid layout: space between columns; gap is the space between rows. Default: the same as gap"),
   gap: z.number().optional().describe("Space between children; negative values overlap them (avatar stacks)"),
   padding: Padding.optional(),
   mainAlign: z.enum(["start", "center", "end", "space-between"]).optional(),
@@ -350,6 +395,10 @@ export const UpdateProps = z
     y: z.number(),
     position: base.position,
     rotation: base.rotation,
+    column: base.column,
+    row: base.row,
+    columnSpan: base.columnSpan,
+    rowSpan: base.rowSpan,
     ...frameUpdateProps,
     text: textProps.text,
     textStyle: textProps.textStyle,

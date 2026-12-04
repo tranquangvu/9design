@@ -38,6 +38,20 @@ const spacing = (prefix: string, v: number) => {
   return s !== undefined ? `${neg}${prefix}-${s}` : `${prefix}-[${v}px]`;
 };
 const px = (v: number) => `${Math.round(v * 100) / 100}px`;
+
+/** Grid tracks: equal columns as grid-cols-<n>, anything else as an explicit track list. */
+function gridClasses(n: N): string[] {
+  const out: string[] = [];
+  const columns = Math.max(1, typeof n.columns === "number" ? n.columns : 2);
+  const track = (v: unknown) => (typeof v === "number" ? px(v) : v === "hug" ? "auto" : "minmax(0,1fr)");
+  const sizes: unknown[] = Array.isArray(n.columnSizes) ? n.columnSizes : [];
+  const cols = Array.from({ length: columns }, (_, i) => track(sizes[i] ?? "fill"));
+  out.push(cols.every((c) => c === "minmax(0,1fr)") ? `grid-cols-${columns}` : `grid-cols-[${cols.join("_")}]`);
+  // All-hug rows are CSS's own default (auto), so they need no class.
+  const rows: unknown[] = Array.isArray(n.rowSizes) ? n.rowSizes : [];
+  if (rows.length && rows.some((r) => r !== "hug")) out.push(`grid-rows-[${rows.map(track).join("_")}]`);
+  return out;
+}
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const isToken = (v: unknown): v is string => typeof v === "string" && v.startsWith("$");
 /** A theme color, alone or with Tailwind's opacity modifier ("$primary/10"). */
@@ -141,6 +155,13 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
       cls.push(n.fixed && parent && !parent.parent ? "fixed" : "absolute", `left-[${px(at.x)}]`, `top-[${px(at.y)}]`);
     }
     if (turn) cls.push(`rotate-[${Math.round(turn * 100) / 100}deg]`);
+    if (parent?.layout === "grid" && n.position !== "absolute") {
+      // Tailwind counts grid lines from 1; the DSL counts cells from 0.
+      if (typeof n.column === "number") cls.push(`col-start-${n.column + 1}`);
+      if (typeof n.row === "number") cls.push(`row-start-${n.row + 1}`);
+      if (typeof n.columnSpan === "number" && n.columnSpan > 1) cls.push(`col-span-${n.columnSpan}`);
+      if (typeof n.rowSpan === "number" && n.rowSpan > 1) cls.push(`row-span-${n.rowSpan}`);
+    }
     if (typeof n.opacity === "number" && n.opacity < 1) style.push(`opacity:${n.opacity}`);
     if (n.visible === false) cls.push("hidden");
 
@@ -200,7 +221,13 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
         const layout = n.type === "frame" ? (n.layout ?? "vertical") : "none";
         if (layout === "vertical") cls.push("flex flex-col");
         else if (layout === "horizontal") cls.push("flex", ...(n.wrap ? ["flex-wrap"] : []));
-        if (layout !== "none") {
+        else if (layout === "grid") cls.push("grid", ...gridClasses(n));
+        if (layout === "grid") {
+          if (typeof n.gap === "number" && n.gap) cls.push(spacing("gap-y", n.gap));
+          const columnGap = typeof n.columnGap === "number" ? n.columnGap : n.gap;
+          if (typeof columnGap === "number" && columnGap) cls.push(spacing("gap-x", columnGap));
+          if (n.padding !== undefined) cls.push(...paddingClasses(n.padding));
+        } else if (layout !== "none") {
           cls.push(n.crossAlign === "center" ? "items-center" : n.crossAlign === "end" ? "items-end" : "items-start");
           if (n.mainAlign === "center") cls.push("justify-center");
           else if (n.mainAlign === "end") cls.push("justify-end");

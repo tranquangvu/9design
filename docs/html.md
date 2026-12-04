@@ -60,7 +60,8 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 | `justify-content` | `mainAlign` (between/around/evenly → space-between, with outer space kept as padding). A frame that hugs on that axis keeps the measured gaps instead, since it has no free space to share out; items spread by space-between keep their own widths |
 | `align-items` / per-child position | `crossAlign`. A child aligned differently from its siblings gets a transparent "Align" wrapper |
 | `flex-grow` | `fill` on the main axis |
-| `flex-wrap`, `grid`, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |
+| `display: grid` with more than one column *and* row | grid auto layout: `columns` plus `column` / `row` / `columnSpan` / `rowSpan` per child, read from which resolved track boundaries each measured box sits between. Tracks that share the largest size are `fill` (CSS `1fr`) when the tracks fill the box, so `grid-cols-3` is three equal columns and `[240px_1fr]` is a fixed sidebar beside a flexible column |
+| `flex-wrap`, a single row or column of grid items, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |
 | block flow | inferred from geometry: stacked → vertical, side by side → horizontal |
 | `gap`, margins, `space-y-*` | measured from the laid-out boxes. The smallest gap becomes `gap`. Larger gaps are absorbed into a plain neighbour's padding, or become a "Spacer" |
 | padding, border | `padding` = CSS padding; borders become inside strokes with `strokeInLayout` (border-box), transparent borders too |

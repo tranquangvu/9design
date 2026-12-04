@@ -489,16 +489,21 @@ function checkOcclusion({ f }: Check, frame: FrameNode, kids: SceneNode[]) {
   }
 }
 
-const SPACING_FIELDS: [
-  label: string,
-  field: "itemSpacing" | "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft",
-][] = [
-  ["gap", "itemSpacing"],
+type SpacingField =
+  "itemSpacing" | "gridRowGap" | "gridColumnGap" | "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft";
+
+const PADDING_FIELDS: [label: string, field: SpacingField][] = [
   ["padding-top", "paddingTop"],
   ["padding-right", "paddingRight"],
   ["padding-bottom", "paddingBottom"],
   ["padding-left", "paddingLeft"],
 ];
+
+/** A grid frame spaces its children with the two grid gaps, not with itemSpacing. */
+const spacingFields = (frame: FrameNode): [label: string, field: SpacingField][] =>
+  frame.layoutMode === "GRID"
+    ? [["row gap", "gridRowGap"], ["column gap", "gridColumnGap"], ...PADDING_FIELDS]
+    : [["gap", "itemSpacing"], ...PADDING_FIELDS];
 
 /** Auto-layout spacing off the Tailwind scale (bound spacing variables are on the scale by definition). */
 function checkSpacing({ rootBox, fixedLayers, f }: Check, frame: FrameNode) {
@@ -511,14 +516,16 @@ function checkSpacing({ rootBox, fixedLayers, f }: Check, frame: FrameNode) {
     fixedLayers.some((l) => BOTTOM_BAR.test(l.name)) &&
     Math.abs(fb.y + fb.height - (rootBox.y + rootBox.height)) < 1;
   const safeArea = (k: string) => (k === "padding-top" && atTop) || (k === "padding-bottom" && atBottom);
-  const off = SPACING_FIELDS.map(([k, field]) => [k, field, frame[field]] as const).filter(
-    ([k, field, v]) =>
-      v > 0 &&
-      !bound[field] &&
-      !SCALE.has(v) &&
-      !safeArea(k) &&
-      !(k === "gap" && frame.primaryAxisAlignItems === "SPACE_BETWEEN"),
-  );
+  const off = spacingFields(frame)
+    .map(([k, field]) => [k, field, frame[field]] as const)
+    .filter(
+      ([k, field, v]) =>
+        v > 0 &&
+        !bound[field] &&
+        !SCALE.has(v) &&
+        !safeArea(k) &&
+        !(k === "gap" && frame.primaryAxisAlignItems === "SPACE_BETWEEN"),
+    );
   if (off.length)
     f.add(
       "off-scale-spacing",

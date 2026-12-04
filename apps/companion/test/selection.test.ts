@@ -236,6 +236,25 @@ describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → ca
     expect(sig(stamp(second.nodes))).toBe(sig(stamp(first.nodes)));
   });
 
+  it("keeps a CSS grid as grid auto layout through the round trip", async () => {
+    const dashboard = `<div data-name="Dashboard" class="grid w-[960px] grid-cols-3 gap-6 bg-white p-6">
+      <div data-name="Banner" class="col-span-3 h-24 rounded-xl bg-slate-200"></div>
+      ${'<div class="h-40 rounded-xl bg-slate-100"></div>'.repeat(3)}
+    </div>`;
+    const first = await htmlToDsl({ html: dashboard, width: 960 });
+    expect(first.nodes[0]).toMatchObject({ layout: "grid", columns: 3, gap: 24, padding: 24 });
+    const cells = (nodes: any[]) =>
+      nodes.filter((n) => n.parent === nodes[0].id).map((n) => [n.row, n.column, n.columnSpan ?? 1].join(","));
+    expect(cells(first.nodes as any)).toEqual(["0,0,3", "1,0,1", "1,1,1", "1,2,1"]);
+
+    const [back] = dslToHtml(first.nodes as any, { radius: radiusScale(DEFAULT_DESIGN_SYSTEM), fonts: ["Inter"] });
+    expect(back!.html).toContain("grid-cols-3");
+    expect(back!.html).toContain("col-span-3");
+    const second = await htmlToDsl({ html: back!.html, width: 960 });
+    expect(second.nodes[0]).toMatchObject({ layout: "grid", columns: 3, gap: 24 });
+    expect(cells(second.nodes as any)).toEqual(cells(first.nodes as any));
+  });
+
   it("keeps scrolling regions and fixed layers", async () => {
     const screen = `<div data-name="Feed" class="flex flex-col bg-white">
       <div data-name="Cards" class="flex gap-3 overflow-x-auto p-4">${'<div class="h-24 w-48 shrink-0 rounded-xl bg-slate-200"></div>'.repeat(4)}</div>
