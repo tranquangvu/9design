@@ -48,6 +48,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Shared blocks:** `data-shared="Header"` on a block makes every copy an instance of one component (made the first time, kept on the Design System page, reused on later pages; see design-system.md).
 - **Design system:**
   - `data-fill`, `data-color` and `data-stroke` take a `$token`, which binds to the file's variables and styles.
+  - A theme color binds to the token that fits how it is used, not to the first token with that hex: `bg-white` on a card is `$background`, and a class that names a token (`bg-card`, `text-muted-foreground`) wins over both. A color no token of its use covers stays a literal color — a theme that tints `primary-foreground` has no token for `text-white`, and binding the label to `$background` would make it vanish in dark mode.
   - `data-grid-style` on a screen applies one of the file's layout grid styles (DSL `gridStyle`).
   - `<figma-instance component="<id>" props='{"Variant":"Primary"}'>` places a component instance.
 

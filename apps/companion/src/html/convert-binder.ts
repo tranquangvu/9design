@@ -1,4 +1,4 @@
-import { COLOR_USE_ORDER, type ColorUse } from "@9design/shared/constants";
+import { tokenForUse, type ColorUse } from "@9design/shared/constants";
 
 /** Theme colors → their tokens, so converted layers bind to the file's variables. */
 
@@ -47,6 +47,10 @@ export class Binder {
           : undefined;
       if (named && names.includes(named)) fromClass = named;
     }
-    return `$${fromClass ?? COLOR_USE_ORDER[use].find((t) => names.includes(t)) ?? names[0]}${alpha}`;
+    // No token of this use has the color — a theme whose `primary-foreground` is off-white has none
+    // for pure white text — so the color stays as it is rather than binding to a surface token that
+    // would turn dark with the other mode.
+    const picked = fromClass ?? tokenForUse(names, use);
+    return picked ? `$${picked}${alpha}` : hex;
   }
 }

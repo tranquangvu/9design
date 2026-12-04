@@ -270,7 +270,8 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
   - `swap_components` matches a variant by its old properties when a set gains one (so existing Button instances land on `State=Default`).
   - The resolver only sets properties a set has.
 - **`audit_design_system` / `/audit`.** It binds exact token matches (colors, text styles, spacing, radius) and lists drift.
-  - A color alone does not name a token (in light mode `background`, `card` and `primary-foreground` are all white), so a paint binds by how it is used, against the same preference list the HTML converter binds with (`COLOR_USE_ORDER` in `packages/shared/src/constants.ts`): text and the vectors of an icon take a foreground token, strokes a border one.
+  - A color alone does not name a token (in light mode `background`, `card` and `popover` are all white), so a paint binds by how it is used, through the same rule the HTML converter binds with (`tokenForUse` / `COLOR_USE_ORDER` in `packages/shared/src/constants.ts`): text and the vectors of an icon take a foreground token, strokes a border one.
+  - A color no token of its use covers stays as it is, reported with the off-system colors. A theme that tints `primary-foreground` has no token for pure white text, and binding the label to `background` — the nearest white — is what makes it vanish in dark mode.
 - **`/handoff`.** It runs:
   1. a version checkpoint;
   2. the audit;
