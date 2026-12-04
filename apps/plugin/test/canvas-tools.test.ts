@@ -428,6 +428,38 @@ describe("get_design_context", () => {
     });
   });
 
+  it("lists 9design's own styles and variables by name, and the file's own in full", async () => {
+    // 9design names what it writes after the Tailwind class it stands for, and the design system in
+    // the system prompt already says what each name holds: 52 styles + 63 variables are ~2.8k tokens.
+    const ours = fake.textStyle("text-sm/font-medium");
+    ours.setPluginData("owner", "9design");
+    fake.textStyle("Brand/Display");
+    const spacing = fake.variable("spacing/4", "FLOAT");
+    spacing.setPluginData("owner", "9design");
+    fake.variable("brand/gutter", "FLOAT");
+
+    const context = (await runTool("get_design_context", {}, {})) as {
+      textStyles: { name: string; fontSize?: number }[];
+      numberVariables: { name: string; scopes?: string }[];
+      ourTokens?: string;
+    };
+    expect(context.textStyles).toEqual([
+      { name: "text-sm/font-medium" },
+      { name: "Brand/Display", fontFamily: "Inter", fontStyle: "Regular", fontSize: 14, lineHeight: 20 },
+    ]);
+    expect(context.numberVariables).toEqual([
+      { name: "spacing/4" },
+      { name: "brand/gutter", value: undefined, scopes: "ALL_SCOPES" },
+    ]);
+    expect(context.ourTokens).toContain("2 of the text styles and number variables");
+  });
+
+  it("says nothing about 9design's own tokens in a file that has none", async () => {
+    fake.textStyle("Brand/Display");
+    const context = (await runTool("get_design_context", {}, {})) as { ourTokens?: string };
+    expect(context.ourTokens).toBeUndefined();
+  });
+
   it("says nothing about icon components when the file has none", async () => {
     component("Button");
     const context = (await runTool("get_design_context", {}, {})) as { iconComponents?: string };
