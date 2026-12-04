@@ -4,8 +4,10 @@ import { mobileComponentsHtml, resolveMobile } from "./mobile-kit";
 import { iconName } from "./system";
 
 /**
- * The base components every project starts with, shaped like shadcn/ui's:
- * Button, Badge, Input, Checkbox, Switch, Avatar, Kbd, Separator and Alert.
+ * The base components every project starts with, shaped like shadcn/ui's: the controls
+ * (Button, Badge, Input, Textarea, Select, Slider, Checkbox, Radio, Switch), the navigation
+ * (Tab, Nav item, Menu item, Breadcrumb item, Pagination item, Accordion row) and the feedback
+ * (Alert, Toast, Tooltip, Progress, Skeleton, Dialog), plus Avatar, Kbd and Separator.
  * They are drawn from the style's kit classes with render_html and become
  * real Figma component sets (variants + text properties). Afterwards kit
  * markup in any design (`<button class="ds-btn ds-btn-outline">Save</button>`)
@@ -19,6 +21,10 @@ export const ALERT_VARIANTS = ["Default", "Destructive"] as const;
 /** Interaction states of buttons; hover and pressed are wired as interactive-component reactions. */
 export const BUTTON_STATES = ["Default", "Hover", "Pressed", "Focus", "Disabled"] as const;
 export const TOAST_VARIANTS = ["Default", "Success", "Destructive"] as const;
+/** Fields that show either their placeholder or a value (Input, Textarea, Select). */
+export const FIELD_STATES = ["Placeholder", "Filled"] as const;
+export const ACCORDION_STATES = ["Collapsed", "Expanded"] as const;
+export const BREADCRUMB_STATES = ["Link", "Current"] as const;
 /** Component sets whose State=Default variants get hover/press reactions to their Hover/Pressed siblings. */
 export const INTERACTIVE_SETS = ["Button", "Menu item", "Chip", "Nav item", "Tab", "Pagination item"];
 
@@ -80,6 +86,27 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
   const inputs = `
     <input class="ds-input w-64" placeholder="Placeholder" data-component="Input" data-variant="State=Placeholder">
     <input class="ds-input w-64" value="Value" data-component="Input" data-variant="State=Filled">`;
+  // Textarea and select: the other two leaf fields, so a form is instances all the way through.
+  const textareas = `
+    <textarea class="ds-textarea w-64" placeholder="Placeholder" data-component="Textarea" data-variant="State=Placeholder"></textarea>
+    <textarea class="ds-textarea w-64" data-component="Textarea" data-variant="State=Filled">Value</textarea>`;
+  const selects = FIELD_STATES.map(
+    (st) =>
+      `<div class="ds-input ds-select w-64" data-component="Select" data-variant="State=${st}"><span class="${st === "Placeholder" ? "text-muted-foreground" : ""}" data-prop="Label">${st === "Placeholder" ? "Select an option" : "Option"}</span>${icon("chevron-down")}</div>`,
+  ).join("");
+  const slider = `
+    <div class="ds-slider w-64" data-component="Slider"><div class="ds-slider-range w-[40%]"></div><span class="ds-slider-thumb"></span><div class="ds-slider-track"></div></div>`;
+  const accordion = `<div class="ds-accordion w-[28rem]">${ACCORDION_STATES.map(
+    (st) => `
+    <div class="ds-accordion-item" data-component="Accordion row" data-variant="State=${st}">
+      <div class="ds-accordion-trigger"><span data-prop="Label">Can I change plans later?</span>${icon(st === "Expanded" ? "chevron-up" : "chevron-down")}</div>
+      ${st === "Expanded" ? `<span class="ds-accordion-content" data-prop="Answer">Yes — switch or cancel any time from billing.</span>` : ""}
+    </div>`,
+  ).join("")}</div>`;
+  const breadcrumb = `<nav class="ds-breadcrumb">${BREADCRUMB_STATES.map(
+    (st) =>
+      `<span class="ds-breadcrumb-${st === "Current" ? "current" : "item"}" data-component="Breadcrumb item" data-variant="State=${st}"><span data-prop="Label">${st === "Current" ? "Quill" : "Projects"}</span></span>`,
+  ).join(icon("chevron-right", "size-3.5"))}</nav>`;
   const checkboxes = `
     <span class="ds-checkbox" data-component="Checkbox" data-variant="Checked=False"></span>
     <span class="ds-checkbox ds-checkbox-checked" data-component="Checkbox" data-variant="Checked=True">${icon("check", "size-3.5")}</span>`;
@@ -187,6 +214,9 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
   ${section("Button", buttons + iconButtons)}
   ${section("Badge", badges)}
   ${section("Input", inputs)}
+  ${section("Textarea", textareas)}
+  ${section("Select", selects)}
+  ${section("Slider", slider)}
   ${section("Checkbox", checkboxes)}
   ${section("Switch", switches)}
   ${section("Avatar, Kbd, Separator", misc)}
@@ -196,7 +226,9 @@ export function componentsHtml(ds: DesignSystem, style: string, slots?: ButtonSl
   ${section("Tab", tabs)}
   ${section("Nav item", navItems)}
   ${section("Menu item", menuItems)}
+  ${section("Breadcrumb item", breadcrumb)}
   ${section("Pagination item", pagination)}
+  ${section("Accordion row", accordion)}
   ${section("Tooltip, Progress, Skeleton", feedback)}
   ${section("Toast", toasts)}
   ${section("Dialog", dialog)}
@@ -373,6 +405,21 @@ export function instanceResolver(components: CreatedComponent[]) {
     }
     if (has("ds-badge"))
       return text ? make("Badge", { Variant: variantOf(classes, "ds-badge", BADGE_VARIANTS) }, { Label: text }) : null;
+    // Select: the kit draws it as a div with the chosen option and a chevron, but a real <select> works too.
+    if (has("ds-select")) {
+      const label = field ? field.text : (text ?? icons?.text);
+      if (!label) return null;
+      return make("Select", { State: field?.placeholder ? "Placeholder" : "Filled" }, { Label: label });
+    }
+    if (has("ds-textarea") && field?.type === "textarea") {
+      const inst = make(
+        "Textarea",
+        { State: field.placeholder || !field.text ? "Placeholder" : "Filled" },
+        field.text ? { Text: field.text } : {},
+      );
+      // A textarea is as tall as the design made it, not as tall as the component.
+      return inst ? { ...inst, fixedHeight: true } : null;
+    }
     if (
       has("ds-input") &&
       field &&
@@ -402,6 +449,19 @@ export function instanceResolver(components: CreatedComponent[]) {
       return text
         ? make("Pagination item", { State: has("ds-pagination-item-active") ? "Active" : "Default" }, { Label: text })
         : null;
+    if (has("ds-breadcrumb-item") || has("ds-breadcrumb-current"))
+      return text
+        ? make("Breadcrumb item", { State: has("ds-breadcrumb-current") ? "Current" : "Link" }, { Label: text })
+        : null;
+    if (has("ds-accordion-item")) {
+      // The question, and the answer when the row is open; a row holding anything richer stays drawn.
+      const label = texts?.[0];
+      if (!label || (texts?.length ?? 0) > 2) return null;
+      const answer = texts?.[1];
+      return answer
+        ? make("Accordion row", { State: "Expanded" }, { Label: label, Answer: answer })
+        : make("Accordion row", { State: "Collapsed" }, { Label: label });
+    }
     if (has("ds-tooltip")) return text ? make("Tooltip", {}, { Label: text }) : null;
     return null;
   };

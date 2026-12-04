@@ -354,6 +354,13 @@ const KIT_FILLS: Record<string, string> = {
   "ds-avatar": "muted",
   "ds-separator": "border",
   "ds-kbd": "muted",
+  // Surfaces that share a color with background and card in light mode: the class says which token it is.
+  "ds-sidebar": "sidebar",
+  "ds-menu": "popover",
+  "ds-toast": "popover",
+  "ds-dialog": "background",
+  "ds-tooltip": "foreground",
+  "ds-skeleton": "accent",
 };
 
 /** render_html options for a project with a design system (and, once created, its components). */

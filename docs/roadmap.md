@@ -107,7 +107,7 @@
 ## A whole product ✅
 
 - Jobs: `/responsive`, `/states`, `/dark`, `/explore` (directions), built one per turn with review
-- 20 component sets with interaction states (interactive components), `/audit` to bind drift to tokens
+- 25 component sets with interaction states (interactive components), `/audit` to bind drift to tokens
 - `/handoff`: annotations, React/HTML export with theme.css, spec page, versions
 - References: image attachments, `/brand <url>`; discovery and wireframe skills; flow diagrams and charts
 - `/translate`, `/organize`, `/snapshot`; ux-writing, accessibility and presentation skills

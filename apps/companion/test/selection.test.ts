@@ -170,6 +170,48 @@ describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → ca
     expect(first.nodes[0]).toMatchObject({ gridStyle: "Grid/4 columns" });
   });
 
+  it("brings selects, breadcrumb items and accordion rows back as kit markup", async () => {
+    const ds = DEFAULT_DESIGN_SYSTEM;
+    const prop = (options: string[]) => ({ type: "VARIANT", options });
+    const components = [
+      {
+        id: "c:Select",
+        name: "Select",
+        properties: { State: prop(["Placeholder", "Filled"]), "Label#1": { type: "TEXT" } },
+      },
+      {
+        id: "c:Breadcrumb item",
+        name: "Breadcrumb item",
+        properties: { State: prop(["Link", "Current"]), "Label#1": { type: "TEXT" } },
+      },
+      {
+        id: "c:Accordion row",
+        name: "Accordion row",
+        properties: {
+          State: prop(["Collapsed", "Expanded"]),
+          "Label#1": { type: "TEXT" },
+          "Answer#2": { type: "TEXT" },
+        },
+      },
+    ] as any;
+    const page = `<div class="flex w-[480px] flex-col gap-4 bg-background p-6">
+      <nav class="ds-breadcrumb"><a class="ds-breadcrumb-item">Projects</a><span class="ds-breadcrumb-current">Quill</span></nav>
+      <div class="ds-input ds-select w-64">Monthly</div>
+      <div class="ds-accordion"><div class="ds-accordion-item"><div class="ds-accordion-trigger">Can I cancel?</div><span class="ds-accordion-content">Any time.</span></div><div class="ds-accordion-item"><div class="ds-accordion-trigger">Is there a free plan?</div></div></div>
+    </div>`;
+    const first = await htmlToDsl({ html: page, width: 480, design: htmlDesign(ds, components) });
+    const [back] = dslToHtml(first.nodes as any, { radius: radiusScale(ds), fonts: [ds.font], components });
+    expect(back!.html).toContain('class="ds-input ds-select');
+    expect(back!.html).toContain(`class="ds-breadcrumb-current`);
+    expect(back!.html).toContain('class="ds-accordion-content">Any time.</span>');
+    // Editing nothing leaves the same instances with the same properties.
+    const second = await htmlToDsl({ html: back!.html, width: 480, design: htmlDesign(ds, components) });
+    const sig = (nodes: any[]) =>
+      nodes.filter((n) => n.componentId).map((n) => `${n.componentId}|${JSON.stringify(n.properties)}`);
+    expect(sig(first.nodes)).toHaveLength(5);
+    expect(sig(second.nodes)).toEqual(sig(first.nodes));
+  });
+
   it("keeps scrolling regions and fixed layers", async () => {
     const screen = `<div data-name="Feed" class="flex flex-col bg-white">
       <div data-name="Cards" class="flex gap-3 overflow-x-auto p-4">${'<div class="h-24 w-48 shrink-0 rounded-xl bg-slate-200"></div>'.repeat(4)}</div>
