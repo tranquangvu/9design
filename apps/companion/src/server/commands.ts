@@ -352,6 +352,9 @@ async function comments(conn: Connection, c: Command): Promise<TurnEnd> {
   }
 }
 
+/** What `applyMode` (apps/plugin/src/main/design.ts) warns when no collection has the named mode. */
+const NO_MODE = /^No variable collection has a/;
+
 /** /dark: copies of the selected frames in the Dark mode, checked for contrast. */
 async function dark(conn: Connection, c: Command): Promise<TurnEnd> {
   const ids = c.context.selection.map((n) => n.id).slice(0, 10);
@@ -366,6 +369,16 @@ async function dark(conn: Connection, c: Command): Promise<TurnEnd> {
       { nodeId: id, name: `${info.nodes[0]?.name ?? "Frame"} · Dark`, mode: "Dark", side: "right" },
       "agent",
     )) as { id: string; warnings: string[] };
+    // Several Figma plans allow one mode per collection, so a file can have no Dark mode at all. The
+    // copy then looks exactly like the original and measures the same: it would be a junk frame and
+    // a "no contrast problems" that means nothing.
+    if (copy.warnings.some((w) => NO_MODE.test(w))) {
+      await conn.callTool("update", { delete: [copy.id, ...copies] }, "agent");
+      return fail(
+        conn,
+        'This file has no "Dark" mode: its theme holds one set of colors, so there is nothing to check in dark. Add a Dark mode to the Theme collection in Figma (it needs a plan that allows several modes), then apply the design system again.',
+      );
+    }
     copies.push(copy.id);
     if (copy.warnings.length) conn.notify(copy.warnings.join(" "));
   }

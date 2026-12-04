@@ -1080,6 +1080,8 @@ export interface CheckFinding {
   layer: string;
   detail: string;
   fix: string;
+  /** Only wrong in this variable mode (e.g. "Dark"); absent for what the design shows now. */
+  mode?: string;
 }
 
 export interface CheckResult {
@@ -1089,6 +1091,8 @@ export interface CheckResult {
   findings: CheckFinding[];
   counts: Record<"P0" | "P1" | "P2" | "P3", number>;
   checkedNodes: number;
+  /** The other variable mode the colors were measured in as well, when the theme has one. */
+  otherMode?: string;
   note: string;
 }
 

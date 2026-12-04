@@ -36,7 +36,73 @@ interface Check {
   fixedLayers: SceneNode[];
   scrollMax: number;
   interactive: (n: SceneNode) => boolean;
+  /**
+   * A paint's color. A paint bound to a variable resolves in the mode being measured, so the same
+   * tree can be checked in the theme's other mode without touching the document.
+   */
+  color: (p: SolidPaint) => RGB3;
   f: Findings;
+}
+
+/**
+ * Color variables by id, with their value per mode: enough to resolve a bound paint in any mode.
+ * One lookup for the whole check (a design system has hundreds of variables).
+ */
+type ColorModes = Map<string, { collection: string; values: Map<string, RGB3> }>;
+
+async function colorModes(): Promise<ColorModes> {
+  const out: ColorModes = new Map();
+  for (const v of await figma.variables.getLocalVariablesAsync("COLOR")) {
+    const values = new Map<string, RGB3>();
+    for (const [modeId, value] of Object.entries(v.valuesByMode))
+      if (value && typeof value === "object" && "r" in value) values.set(modeId, value as RGB3);
+    if (values.size) out.set(v.id, { collection: v.variableCollectionId, values });
+  }
+  return out;
+}
+
+/**
+ * Resolves a paint bound to a variable in the mode each collection is set to here. Figma already
+ * returns the resolved color when the paint is read, so this agrees with it; it is what lets the
+ * same tree be measured in another mode without touching the document.
+ */
+const resolver =
+  (vars: ColorModes, target: Map<string, string>) =>
+  (p: SolidPaint): RGB3 => {
+    const alias = p.boundVariables?.color;
+    if (!alias) return p.color;
+    const v = vars.get(alias.id);
+    const modeId = v && target.get(v.collection);
+    return (modeId && v!.values.get(modeId)) || p.color;
+  };
+
+/**
+ * The modes the checked tree resolves its colors in, and the other mode of the theme: what the
+ * design also has to work in. The other one is the first collection with two or more color modes
+ * (9design writes one, with Light and Dark) and in it the first mode the tree is not already in.
+ */
+async function themeModes(
+  node: SceneNode,
+  vars: ColorModes,
+): Promise<{ current: Map<string, string>; other: { name: string; target: Map<string, string> } | null }> {
+  const current = new Map<string, string>();
+  if (!vars.size) return { current, other: null };
+  const used = new Set([...vars.values()].map((v) => v.collection));
+  const resolved = "resolvedVariableModes" in node ? node.resolvedVariableModes : {};
+  let other: { name: string; modeId: string; collection: string } | null = null;
+  for (const c of await figma.variables.getLocalVariableCollectionsAsync()) {
+    if (!used.has(c.id)) continue;
+    const mode = resolved[c.id] ?? c.defaultModeId;
+    current.set(c.id, mode);
+    if (!other && c.modes.length > 1) {
+      const next = c.modes.find((m) => m.modeId !== mode);
+      if (next) other = { name: next.name, modeId: next.modeId, collection: c.id };
+    }
+  }
+  return {
+    current,
+    other: other ? { name: other.name, target: new Map(current).set(other.collection, other.modeId) } : null,
+  };
 }
 
 export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckResult> {
@@ -63,6 +129,9 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
     componentNames.set(n, main?.parent?.type === "COMPONENT_SET" ? main.parent.name : (main?.name ?? ""));
   });
 
+  const vars = await colorModes();
+  const modes = await themeModes(top, vars);
+
   // Device screens: fixed layers (system bars, tab bar) stay put while the content scrolls under them.
   const screen = top.type === "FRAME" ? (top as FrameNode) : null;
   const c: Check = {
@@ -75,6 +144,7 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
     fixedLayers: screen ? fixedChildren(screen) : [],
     scrollMax: screen ? scrollRange(screen) : 0,
     interactive: (n) => isInteractive(n, componentNames),
+    color: resolver(vars, modes.current),
     f: new Findings(),
   };
 
@@ -88,6 +158,15 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   if (c.fixedLayers.length) checkSafeAreas(c);
   await checkImages(c);
 
+  // The theme's other mode. Every design 9design writes is bound to Light and Dark, and a reviewer
+  // only ever sees one of them: a label bound to a surface token, or left a hard-coded color, reads
+  // fine here and disappears there. The colors resolve in the other mode and the text checks run
+  // again; only what goes wrong there alone is added, so nothing is reported twice.
+  const other = modes.other;
+  const night = other ? { ...c, color: resolver(vars, other.target), f: new Findings() } : null;
+  if (night) for (const t of night.texts) checkText(night, t);
+  const otherFindings = (night?.f.list() ?? []).filter((x) => !c.f.has(x)).map((x) => ({ ...x, mode: other!.name }));
+
   const sections = ("children" in top ? (top as FrameNode).children : [])
     .filter((n) => scene.isShown(n))
     .slice(0, 30)
@@ -95,17 +174,18 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   return {
     root: { id: top.id, name: top.name, width: Math.round(rootBox.width), height: Math.round(rootBox.height) },
     sections,
-    findings: c.f.list(),
-    counts: c.f.counts(),
+    findings: [...c.f.list(), ...otherFindings].slice(0, MAX_FINDINGS),
+    counts: countOf([...c.f.list(), ...otherFindings]),
     checkedNodes: shown.length,
-    note: "Deterministic checks on the Figma layout. They cannot judge hierarchy, balance, taste or whether images fit the content: look at screenshots for that, and treat a finding as a false positive when the design clearly intends it.",
+    ...(other ? { otherMode: other.name } : {}),
+    note: `Deterministic checks on the Figma layout. They cannot judge hierarchy, balance, taste or whether images fit the content: look at screenshots for that, and treat a finding as a false positive when the design clearly intends it.${other ? ` A finding with mode "${other.name}" is wrong only in that variable mode: fix it by binding the layer to a token that suits its use, not by changing the color.` : ""}`,
   };
 }
 
 // ---------- text ----------
 
 /** Overflow, legibility, contrast and screen-edge margin of one text layer. */
-function checkText({ top, rootBox, scene, mobile, f }: Check, t: TextNode) {
+function checkText({ top, rootBox, scene, mobile, color, f }: Check, t: TextNode) {
   const b = box(t);
   if (!b) return;
   const segs = scene.segments(t);
@@ -177,7 +257,7 @@ function checkText({ top, rootBox, scene, mobile, f }: Check, t: TextNode) {
     );
 
   // Contrast against what is painted behind the text.
-  const bg = background(t, top);
+  const bg = background(t, top, color);
   for (const s of segs) {
     const paint = s.fills.find((p) => p.visible !== false);
     if (!paint) continue;
@@ -199,7 +279,7 @@ function checkText({ top, rootBox, scene, mobile, f }: Check, t: TextNode) {
     }
     if (paint.type !== "SOLID" || bg.kind !== "solid") continue;
     const alpha = (paint.opacity ?? 1) * opacityChain(t, top);
-    const fg = mix(paint.color, bg.color, alpha);
+    const fg = mix(color(paint), bg.color, alpha);
     const ratio = contrast(fg, bg.color);
     const large = s.fontSize >= 24 || (s.fontSize >= 18.5 && s.fontWeight >= 700);
     const need = large ? 3 : 4.5;
@@ -691,15 +771,20 @@ class Findings {
     this.seen.add(key);
     this.items.push({ rule, severity, kind, nodeId: node.id, layer: node.name.slice(0, 60), detail, fix });
   }
+  /** Already reported, so the other mode's pass does not say it twice. */
+  has(finding: CheckFinding) {
+    return this.seen.has(`${finding.rule}:${finding.nodeId}`);
+  }
   list() {
     const order = { P0: 0, P1: 1, P2: 2, P3: 3 };
     return this.items.sort((a, b) => order[a.severity] - order[b.severity]).slice(0, MAX_FINDINGS);
   }
-  counts() {
-    const c = { P0: 0, P1: 0, P2: 0, P3: 0 };
-    for (const i of this.items) c[i.severity]++;
-    return c;
-  }
+}
+
+function countOf(findings: CheckFinding[]) {
+  const c = { P0: 0, P1: 0, P2: 0, P3: 0 };
+  for (const i of findings) c[i.severity]++;
+  return c;
 }
 
 // ---------- helpers ----------
@@ -826,6 +911,7 @@ function opacityChain(n: SceneNode, root: SceneNode): number {
 function background(
   n: SceneNode,
   root: SceneNode,
+  color: Check["color"],
 ): { kind: "solid"; color: RGB3 } | { kind: "image" } | { kind: "unknown" } {
   const layers: { color: RGB3; alpha: number }[] = [];
   for (let p = n.parent; p && p.type !== "PAGE"; p = p.parent) {
@@ -835,7 +921,7 @@ function background(
         return layers.length && layers.some((l) => l.alpha > 0.85) ? solidOf(layers) : { kind: "image" };
       if (paint.type === "SOLID") {
         const alpha = (paint.opacity ?? 1) * ("opacity" in p ? (p as BlendMixin).opacity : 1);
-        layers.push({ color: paint.color, alpha });
+        layers.push({ color: color(paint), alpha });
         if (alpha >= 0.99) return solidOf(layers);
       } else if ("gradientStops" in paint) {
         // Judge against the gradient's middle stop: a fair stand-in for most text placements.

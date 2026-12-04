@@ -2391,6 +2391,34 @@ describe("commands and workspace", () => {
     p.close();
   });
 
+  it("/dark says so and leaves no copy behind when the file has no Dark mode", async () => {
+    // Several Figma plans allow one mode per collection, so the theme holds one set of colors and
+    // `applyMode` warns instead of switching. A copy would look exactly like the original.
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => {
+      calls.push({ name, input });
+      if (name === "node_info") return { nodes: [{ name: "Pricing" }] };
+      if (name === "duplicate")
+        return { id: "9:1", name: "Pricing · Dark", warnings: ['No variable collection has a "Dark" mode.'] };
+      if (name === "update") return { updated: [], deleted: input.delete, warnings: [] };
+      return { ok: true };
+    });
+    await p.pair("proj-dark");
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "/dark",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "7:1", name: "Pricing", type: "FRAME" }] },
+    });
+
+    expect((await p.next("error")).message).toMatch(/no "Dark" mode/);
+    // The junk copy is removed, and nothing is measured in a mode the file does not have.
+    expect(calls.map((c) => c.name)).toEqual(["node_info", "duplicate", "update"]);
+    expect(calls[2]!.input).toEqual({ delete: ["9:1"] });
+    p.close();
+  });
+
   it("rejects unknown commands", async () => {
     const p = new FakePlugin();
     await p.pair();

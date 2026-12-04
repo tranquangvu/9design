@@ -257,7 +257,7 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
   - `render_html` places the version beside its source.
 - **`/states`.** A planning turn calls `plan_variants` (kind `states`, `sourceId`) with the states that matter: empty, loading, error, success, long content, permissions. Each state starts from the source HTML, keeps the layout and data-names (so Smart Animate works between states), and is placed below the screen.
 - **`/explore`, or natural requests for alternatives.** `plan_variants` (kind `directions`) plans 2-4 distinct directions, drawn into one section. The user then picks one.
-- **`/dark`.** No model turn: `duplicate` with mode `Dark`, then `check_design` reports contrast. The copies are reviewed when auto review is on.
+- **`/dark`.** No model turn: `duplicate` with mode `Dark`, then `check_design` reports contrast. The copies are reviewed when auto review is on. A file with no `Dark` mode stops the command (the copy would be identical to the original, and "no contrast problems" would mean nothing); the automatic both-modes pass in `check_design` covers the rest.
 - **Flow diagram.** A flow first draws its user-flow diagram (`draw_diagram`'s layout) into its section.
 
 ## Components, audit and handoff
@@ -363,6 +363,8 @@ A design is reviewed by a reviewer that did not draw it, with evidence, a fixed 
    - template tells (`kind: "slop"`): kickers above headings, gradient text, nested cards, side-stripe cards, glows.
 
    Rule ids follow Impeccable's detector names where the meaning matches. Line breaks have no Figma API, so `render_html` measures them in Chrome: `lineChecks` lists stragglers and unbalanced headings.
+
+   **Both modes.** A design bound to the theme's tokens has to work in Light and Dark, and a screenshot only ever shows one of them. Paints bound to a variable are resolved from the variable's own values (`colorModes`), so the text checks run a second time with the other mode's colors (`themeModes`) without touching the document. Only what goes wrong there alone is added, each finding carrying `mode`, and the result's note tells the model to fix it by binding the right token rather than by changing the color. A file whose theme has one mode — several Figma plans allow one mode per collection — gets no second pass and no `otherMode` in the result.
 2. **Reviewer turn.** After a design turn that rendered something, when auto review is on (the Review switch, `Config.autoReview`, default on), `ReviewRunner.run` (`server/review-runner.ts`) runs the reviewer:
    - It uses the same model in a fresh, unsaved thread. It gets no conversation and no recap, just "fresh eyes".
    - It reviews at most three designs, plus the other widths of a responsive design (`groupOf`, `responsive.json`): a layout breaks at the narrow end, and the reviewer is told to screenshot every width and file each problem once, naming the widths it shows at. After a fix round, those versions are looked up again, since a responsive fix redraws every width with new ids. The fix turn carries no selection, so the responsive source is put in front of it explicitly (`responsiveNotes`): without it the fixer patches each width with `update`, and the source keeps the problems the review just fixed.

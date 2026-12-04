@@ -29,6 +29,22 @@ class FakeNode {
   y = 0;
   width = 100;
   height = 100;
+
+  /**
+   * The stored x/y accumulated up the tree, with the stored size. This is not Figma's layout — auto
+   * layout computes nothing here — only enough for a check that needs a box to exist at all, like
+   * contrast, which reads colors and not geometry. Anything that depends on real sizing or on text
+   * measurement is checked in Figma desktop.
+   */
+  get absoluteBoundingBox(): { x: number; y: number; width: number; height: number } {
+    let x = this.x;
+    let y = this.y;
+    for (let p = this.parent; p && p.type !== "PAGE"; p = p.parent) {
+      x += p.x;
+      y += p.y;
+    }
+    return { x, y, width: this.width, height: this.height };
+  }
   fills: unknown[] = [];
   strokes: unknown[] = [];
   strokeWeight: number | symbol = 1;
