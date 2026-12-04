@@ -16,7 +16,8 @@ import { libraryVariables } from "./libraries";
 
 const OWNER = "owner";
 const OURS = "9design";
-const isOurs = (n: PluginDataMixin) => n.getPluginData(OWNER) === OURS;
+/** Did 9design write this collection, variable or style itself? */
+export const isOurs = (n: PluginDataMixin) => n.getPluginData(OWNER) === OURS;
 const markOurs = (n: PluginDataMixin) => n.setPluginData(OWNER, OURS);
 
 const TEXT_CASE = { none: "ORIGINAL", upper: "UPPER", lower: "LOWER", title: "TITLE" } as const;

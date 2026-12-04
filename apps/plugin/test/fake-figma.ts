@@ -291,7 +291,12 @@ export interface FakeFigma {
   text(name: string, characters: string): FakeText;
   variable(name: string, type?: string): FakeVariable;
   collection(name: string): FakeCollection;
-  textStyle(name: string): { id: string; name: string; fontName: unknown };
+  textStyle(name: string): {
+    id: string;
+    name: string;
+    fontName: unknown;
+    setPluginData(key: string, value: string): void;
+  };
   gridStyle(name: string): { id: string; name: string };
   reset(): void;
 }
@@ -313,7 +318,7 @@ export function installFakeFigma(): FakeFigma {
   };
   const collections: FakeCollection[] = [];
   const variables: FakeVariable[] = [];
-  const textStyles: { id: string; name: string; fontName: unknown }[] = [];
+  const textStyles: { id: string; name: string; fontName: unknown; getPluginData?: (key: string) => string }[] = [];
   const paintStyles: { id: string; name: string; paints: unknown[] }[] = [];
   const effectStyles: { id: string; name: string; effects: unknown[] }[] = [];
   const gridStyles: { id: string; name: string }[] = [];
@@ -524,7 +529,16 @@ export function installFakeFigma(): FakeFigma {
     },
     collection: makeCollection,
     textStyle(name) {
-      const style = { id: `S:text-${textStyles.length + 1}`, name, fontName: { family: "Inter", style: "Regular" } };
+      const data = new Map<string, string>();
+      const style = {
+        id: `S:text-${textStyles.length + 1}`,
+        name,
+        fontName: { family: "Inter", style: "Regular" },
+        fontSize: 14,
+        lineHeight: { unit: "PIXELS", value: 20 },
+        getPluginData: (key: string) => data.get(key) ?? "",
+        setPluginData: (key: string, value: string) => void data.set(key, value),
+      };
       textStyles.push(style);
       return style;
     },
