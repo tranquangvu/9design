@@ -21,7 +21,7 @@ const { update } = await import("../src/main/update");
 const { PrototypeVariables } = await import("../src/main/proto-vars");
 const { auditDesignSystem } = await import("../src/main/audit");
 const { checkDesign } = await import("../src/main/check");
-const { runTool } = await import("../src/main/tools");
+const { runTool, screenshotScale } = await import("../src/main/tools");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -432,5 +432,42 @@ describe("get_design_context", () => {
     component("Button");
     const context = (await runTool("get_design_context", {}, {})) as { iconComponents?: string };
     expect(context.iconComponents).toBeUndefined();
+  });
+});
+
+describe("screenshot size", () => {
+  /** The exported size, and what it costs the model: about one token per 750 pixels. */
+  const shot = (w: number, h: number) => {
+    const scale = screenshotScale(w, h);
+    return { width: w * scale, height: h * scale, tokens: Math.round((w * scale * h * scale) / 750) };
+  };
+
+  it("keeps every frame inside the pixel budget, whatever its shape", () => {
+    // A long-edge cap alone lets a near-square desktop frame through at 1568 × 1288 = 2,700 tokens.
+    for (const [w, h] of [
+      [1440, 1182],
+      [1200, 682],
+      [1568, 1568],
+      [900, 560],
+      [390, 844],
+      [390, 2140],
+    ] as const) {
+      const out = shot(w, h);
+      expect(out.tokens).toBeLessThanOrEqual(1510);
+      expect(Math.max(out.width, out.height)).toBeLessThanOrEqual(1568);
+    }
+  });
+
+  it("does not blow a small frame up to fill the budget", () => {
+    // 1.25× is enough for a screen's own text; the long-edge cap used to reach 1.74× here, and 2× below.
+    expect(screenshotScale(900, 560)).toBe(1.25);
+    expect(screenshotScale(200, 60)).toBe(1.25);
+  });
+
+  it("reports the size it exported at", async () => {
+    const root = await screen("Pricing", "$12");
+    const shot = (await runTool("screenshot", { nodeId: root }, {})) as { width: number; height: number };
+    // 390 × 844 is a phone screen: the pixel budget leaves room, so the upscale cap decides.
+    expect([shot.width, shot.height]).toEqual([488, 1055]);
   });
 });
