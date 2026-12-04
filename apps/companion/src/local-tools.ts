@@ -24,6 +24,7 @@ import { codeConnectFile, pascal, tokensCss, tokensJson, tokensReadme } from "./
 import { projectFileKey } from "./comments";
 import { brandFromUrl } from "./brand";
 import { assetName, deleteBrandAsset, inlineBrandAssets, saveBrandAsset } from "./brand-assets";
+import { deleteExample, readExample, saveExample } from "./examples";
 import { parseData } from "./data-files";
 import { chartHtml, ChartInput } from "./chart";
 import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
@@ -962,6 +963,47 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  save_example: define({
+    description:
+      "Keep a design of this project as an example of how it should look: the frame is read back as HTML + Tailwind and saved under a name, and every later turn sees it in the Examples list. Only when the user says a design is right, good or the reference to follow; delete: true removes one.",
+    schema: z.object({
+      name: z.string().min(1).max(48).describe("Short kebab-case name, e.g. 'dashboard', 'settings-page'"),
+      nodeId: z.string().optional().describe("Figma id of the frame to keep (from get_selection or a render result)"),
+      title: z.string().max(80).optional().describe("What the design is, e.g. 'Dashboard — dark, data-dense'"),
+      note: z.string().max(300).optional().describe("One line on what to follow from it"),
+      delete: z.boolean().optional(),
+    }),
+    async run({ name, nodeId, title, note, delete: remove }, ctx) {
+      if (remove) return { deleted: await deleteExample(ctx.projectId, name) };
+      if (!nodeId) throw new Error("Pass nodeId: the frame to keep as the example.");
+      const read = (await ctx.callTool("get_selection", { ids: [nodeId] })) as {
+        nodes?: { name: string }[];
+        html?: { id: string; html: string }[];
+      };
+      const html = read.html?.[0]?.html;
+      if (!html) throw new Error(`Could not read ${nodeId} as HTML.`);
+      const saved = await saveExample(ctx.projectId, {
+        name,
+        title: title ?? read.nodes?.[0]?.name ?? name,
+        ...(note ? { note } : {}),
+        html,
+      });
+      ctx.notify(`Saved example: ${saved.title}`);
+      ctx.workspaceChanged();
+      return { saved: saved.name, title: saved.title, load: `load_example with name "${saved.name}"` };
+    },
+  }),
+
+  load_example: define({
+    description:
+      "Read a kept example of this project in full: the HTML + Tailwind of a design the user approved. Call it before designing something of the same kind and follow its structure, spacing, type scale and components.",
+    schema: z.object({ name: z.string().min(1).max(48).describe("Example name from the Examples list") }),
+    async run({ name }, ctx) {
+      const example = await readExample(ctx.projectId, name);
+      return `# ${example.title}\n${example.note ? `${example.note}\n` : ""}\n\`\`\`html\n${example.html}\n\`\`\``;
+    },
+  }),
+
   write_project_brief: define({
     description: "Write the project's PROJECT.md brief (replaces the existing one). Only used by /init.",
     schema: z.object({ markdown: z.string().min(20).max(20_000) }),
@@ -1008,6 +1050,8 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "load_skill",
   "read_skill_file",
   "remember",
+  "save_example",
+  "load_example",
   "plan_design",
 ];
 

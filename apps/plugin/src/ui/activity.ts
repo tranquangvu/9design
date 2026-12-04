@@ -182,6 +182,12 @@ export function activityLabel(name: string, input?: unknown): string {
         : i.scope === "project"
           ? "Remembering for this project"
           : "Remembering";
+    case "save_example":
+      return i.delete
+        ? `Removing the example "${i.name ?? ""}"`
+        : `Keeping "${i.title ?? i.name ?? "this design"}" as an example`;
+    case "load_example":
+      return i.name ? `Reading the ${i.name} example` : "Reading a kept example";
     case "write_project_brief":
       return "Writing the project brief";
     case "get_project_context":
@@ -334,6 +340,8 @@ const PHASES: Record<string, Phase> = {
   read_attachment: "research",
   read_data: "research",
   save_brand_asset: "research",
+  save_example: "research",
+  load_example: "research",
   brand_from_url: "research",
   browse_reference: "research",
   plan_design: "plan",

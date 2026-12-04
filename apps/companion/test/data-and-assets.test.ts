@@ -9,6 +9,7 @@ import {
   saveBrandAsset,
 } from "../src/brand-assets";
 import { parseCsv, parseData } from "../src/data-files";
+import { deleteExample, exampleName, examplesPrompt, listExamples, readExample, saveExample } from "../src/examples";
 
 describe("data files", () => {
   it("parses CSV with quotes, line breaks and typed columns", () => {
@@ -98,5 +99,46 @@ describe("brand assets", () => {
   it("never reads outside the project's assets", async () => {
     expect((await fetchImage(`${ASSET_PREFIX}../../etc/passwd`)).kind).toBe("error");
     expect((await fetchImage(`${ASSET_PREFIX}${project}/..%2F..`)).kind).toBe("error");
+  });
+});
+
+describe("examples", () => {
+  const project = `examples-${Date.now()}`;
+
+  it("keeps a design as HTML and hands it back whole", async () => {
+    const html = '<div class="flex flex-col gap-4 p-6"><h1 class="text-2xl font-semibold">Dashboard</h1></div>';
+    const saved = await saveExample(project, {
+      name: "Dashboard — dark",
+      title: "Dashboard",
+      note: "  dense  rows,\n  one accent  ",
+      html,
+    });
+    expect(saved).toEqual({ name: "dashboard-dark", title: "Dashboard", note: "dense rows, one accent" });
+
+    const read = await readExample(project, "dashboard-dark");
+    expect(read.html).toBe(html);
+    expect(read.note).toBe("dense rows, one accent");
+    // The name is normalized the same way on the way in and out.
+    expect((await readExample(project, "Dashboard — Dark")).title).toBe("Dashboard");
+    await expect(readExample(project, "settings")).rejects.toThrow(/no example "settings"/);
+    await expect(saveExample(project, { name: "empty", html: "   " })).rejects.toThrow(/needs the HTML/);
+    expect(() => exampleName("…")).toThrow(/not a usable example name/);
+  });
+
+  it("lists the kept designs for the system prompt and deletes one", async () => {
+    await saveExample(project, { name: "settings", title: "Settings", html: "<main>a</main>" });
+    expect((await listExamples(project)).map((e) => e.name)).toEqual(["dashboard-dark", "settings"]);
+
+    const prompt = examplesPrompt(await listExamples(project));
+    expect(prompt).toContain("- settings: Settings");
+    expect(prompt).toContain("- dashboard-dark: Dashboard — dense rows, one accent");
+    // Names and notes only: the HTML itself loads on demand.
+    expect(prompt).not.toContain("<main>");
+    expect(prompt).toContain("load_example");
+
+    expect(await deleteExample(project, "settings")).toBe(true);
+    expect(await deleteExample(project, "settings")).toBe(false);
+    expect((await listExamples(project)).map((e) => e.name)).toEqual(["dashboard-dark"]);
+    expect(examplesPrompt([])).toBeNull();
   });
 });

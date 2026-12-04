@@ -27,7 +27,8 @@ What 9design does, in more detail than the [README](../README.md). How each part
 - **Compare with the live product.** `/compare https://your-product.com/pricing` puts the selected design next to the live page (opened at the design's width in the same locked-down browser as references) and reports, block by block, what differs: sections, copy, prices, colors, type, spacing, components. It changes nothing unless you add `match`, which updates the design to the live product in your design system. A local or private build: attach a screenshot and run `/compare`.
 - **A second opinion from another model.** `/second-opinion` has a model of another vendor review the selection (or the last design) with the same rubric: Claude's work goes to GPT or Gemini, and the other way round, so one family's blind spots do not pass unseen. `/second-opinion gemini` (or any model name) picks the reviewer. It only critiques; ask your own model to fix what it found.
 - **Edits, not just generation.** Select something and ask for changes. The agent reads the selection, edits properties in place (`update`) or rebuilds a subtree (`render` with `replaceId`), screenshots the result and fixes what it sees.
-- **Works like Claude Code, per project.** Each Figma file is a project with its own brief (`PROJECT.md`), memory, skills and sessions under `~/.9design/projects/<id>/`. Commands: `/init`, `/compact`, `/remember`, `/clear`, `/help`, and `/<skill>`.
+- **Works like Claude Code, per project.** Each Figma file is a project with its own brief (`PROJECT.md`), memory, skills and sessions under `~/.9design/projects/<id>/`. Commands: `/init`, `/compact`, `/remember`, `/example`, `/clear`, `/help`, and `/<skill>`.
+- **Keep a design as the example to follow.** When a design comes out right, select it and run `/example` (or just say so — the agent calls `save_example`). It is read back as HTML + Tailwind and kept with the project; from then on every session sees it listed and loads it before designing something of the same kind, so new screens follow its structure, spacing, type scale and components instead of drifting.
 - **Skills, including your own.** Design guides in the Claude Code `SKILL.md` format. Install any from GitHub in the Skills panel (e.g. `github.com/leonxlnx/taste-skill`), switch them on or off per project, and the agent loads a matching one by itself, or type `/<skill name> …` to use one on purpose.
 
 ## Using it
@@ -40,6 +41,7 @@ What 9design does, in more detail than the [README](../README.md). How each part
 | **Design** button | Choose the project's design system and apply it to the file. A file without one gets one before its first design (the agent picks what fits the request, or the default), so every design is bound to tokens |
 | `/init` | Reads pages, styles, variables and components, then writes `PROJECT.md` |
 | `/remember Our buttons use sentence case` | Saves to project memory, without a model call |
+| `/example dashboard` | Keeps the selected design as an example of how this project should look; later designs follow it |
 | `/compact` | Starts a fresh session with the conversation carried over (without tool data and screenshots), to keep long work cheap |
 | `/clear` | A new, empty session, like Claude Code's `/clear`: nothing carries over (unlike `/compact`); the old one stays in History. Project brief, memory and skills still apply |
 
