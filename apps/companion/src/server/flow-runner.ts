@@ -5,7 +5,8 @@ import { flowPlatform } from "../devices";
 import { diagramHtml } from "../diagram";
 import { jobPrompt, journeyProblems, nextPage, pagePrompt } from "../flow";
 import { htmlToDsl } from "../html";
-import { DEFAULT_LOCAL_TOOLS, type FlowHooks } from "../local-tools";
+import { type FlowHooks } from "../local-tools";
+import { JOB_TOOLS } from "../tool-scope";
 import { flowPageContext } from "../plan";
 import { createSession, loadSession, saveSession, summary, type Session } from "../sessions";
 import type { Connection } from "./connection";
@@ -183,14 +184,17 @@ export class FlowRunner {
         : jobPrompt(flow, page, page.sourceId ? await this.conn.nodeHtml(page.sourceId) : undefined);
     // States and responsive versions follow an existing design: the routine model is enough.
     const turnModel = kind === "states" || kind === "responsive" ? await this.conn.routine(model) : model;
+    // The prompt tells this turn to draw one page and check it, so it gets the tools for that and
+    // not the other ~9k tokens of schema (planning, prototyping, handoff, references) it cannot use.
     const end = await this.conn.modelTurn(
       sessionId,
       `${PAGE_LABELS[kind]} ${index}/${flow.pages.length} · ${page.name}`,
       prompt,
       this.conn.context,
-      DEFAULT_LOCAL_TOOLS,
+      JOB_TOOLS.local,
       turnModel,
       false,
+      { canvasTools: JOB_TOOLS.canvas },
     );
     this.conn.send(end);
 

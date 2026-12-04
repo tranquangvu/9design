@@ -5,7 +5,10 @@ import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, wr
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
-import { droppedKeys, forModel, jsonSchema } from "../src/tools";
+import { droppedKeys, forModel, jsonSchema, toolSpecs } from "../src/tools";
+import { DEFAULT_LOCAL_TOOLS } from "../src/local-tools";
+import { chatCanvasTools, JOB_TOOLS } from "../src/tool-scope";
+import { estimateTokens } from "../src/compaction";
 import { Binder } from "../src/html/convert-binder";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
@@ -1115,5 +1118,34 @@ describe("binding a color to a token", () => {
     const b = binder();
     expect(b.bind("#FFFFFF", "fill", "rounded-xl bg-card")).toBe("$card");
     expect(b.bind("#FFFFFF", "fill", "bg-popover")).toBe("$popover");
+  });
+});
+
+describe("the tools a turn is given", () => {
+  const cost = (specs: { description: string; parameters: unknown }[]) =>
+    specs.reduce((n, s) => n + estimateTokens(s.description) + estimateTokens(JSON.stringify(s.parameters)), 0);
+
+  it("drops the tools an editor cannot run, and nothing else", () => {
+    // sticky_notes refuses outside FigJam, so its schema is dead weight in a design file.
+    expect(chatCanvasTools("figma")).not.toContain("sticky_notes");
+    expect(chatCanvasTools("figma")).toEqual(expect.arrayContaining(["render", "prototype", "annotate"]));
+    // In FigJam nothing is dropped: undefined keeps the full list and its cached prefix.
+    expect(chatCanvasTools("figjam")).toBeUndefined();
+    expect(chatCanvasTools(undefined)).toEqual(chatCanvasTools("figma"));
+  });
+
+  it("gives a page turn the tools its prompt asks for, and 8k fewer tokens of schema", () => {
+    // The flow and job prompts say: call render_html once, check it with a screenshot, fix problems.
+    expect(JOB_TOOLS.local).toContain("render_html");
+    expect(JOB_TOOLS.canvas).toEqual(expect.arrayContaining(["render", "update", "screenshot", "check_design"]));
+    for (const gone of ["prototype", "motion", "annotate", "organize", "sticky_notes", "audit_design_system"])
+      expect(JOB_TOOLS.canvas, gone).not.toContain(gone);
+    for (const gone of ["plan_flow", "plan_design", "browse_reference", "set_design_system", "export_code"])
+      expect(JOB_TOOLS.local, gone).not.toContain(gone);
+
+    const full = cost(toolSpecs(DEFAULT_LOCAL_TOOLS));
+    const job = cost(toolSpecs(JOB_TOOLS.local, JOB_TOOLS.canvas));
+    expect(full).toBeGreaterThan(19_000); // the whole set, sent again on every step of every turn
+    expect(full - job).toBeGreaterThan(8_000); // what a page turn no longer pays, per page
   });
 });
