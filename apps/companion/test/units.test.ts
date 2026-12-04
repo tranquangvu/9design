@@ -1026,10 +1026,20 @@ describe("token diet", () => {
     expect(forModel("screenshot", {}, read)).toBe(read);
   });
 
-  it("writes shared schema parts once", () => {
-    const render = jsonSchema(TOOL_INPUTS.render);
+  it("writes shared schema parts once, under a name that is not itself a cost", () => {
+    const render = jsonSchema(TOOL_INPUTS.render) as { $defs: Record<string, unknown> };
     expect(render).toHaveProperty("$defs");
     expect(JSON.stringify(render).length / 4).toBeLessThan(5_000);
+
+    // Zod calls them "__schema<n>"; render names them in ~140 places, so the prefix alone is ~500 tokens.
+    const text = JSON.stringify(render);
+    expect(text).not.toContain("__schema");
+    expect(Object.keys(render.$defs).length).toBeGreaterThan(20);
+
+    // Every reference still points at a definition that is there.
+    const refs = [...text.matchAll(/"\$ref":"#\/\$defs\/([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs.length).toBeGreaterThan(50);
+    for (const ref of new Set(refs)) expect(Object.keys(render.$defs)).toContain(ref);
   });
 });
 

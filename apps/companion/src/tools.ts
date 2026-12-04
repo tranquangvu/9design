@@ -61,8 +61,9 @@ export interface ToolSpec {
 
 /**
  * A tool's input as JSON Schema, in its shorter form. The DSL's node types repeat the same properties, so
- * writing shared parts once in $defs cut `render` from ~7k tokens to ~4.4k (sent on every step); small
- * schemas are shorter inline. Memoized: tool lists are built for every turn.
+ * writing shared parts once in $defs cut `render` from ~7k tokens to ~4.4k (sent on every step), under
+ * names no longer than they need to be; small schemas are shorter inline. Memoized: tool lists are built
+ * for every turn.
  */
 const schemas = new WeakMap<z.ZodType, Record<string, unknown>>();
 export function jsonSchema(schema: z.ZodType): Record<string, unknown> {
@@ -72,11 +73,53 @@ export function jsonSchema(schema: z.ZodType): Record<string, unknown> {
     const { $schema: _ignored, ...json } = z.toJSONSchema(schema, { io: "input", reused }) as Record<string, unknown>;
     return json;
   };
-  const shared = convert("ref");
+  const shared = shortenDefs(convert("ref"));
   const inline = convert("inline");
   const json = JSON.stringify(shared).length < JSON.stringify(inline).length ? shared : inline;
   schemas.set(schema, json);
   return json;
+}
+
+/**
+ * Zod names a shared definition "__schema<n>", and `render` mentions eighty of them in a hundred and
+ * forty places: the prefix alone is ~500 tokens of a schema sent on every step. The names say nothing
+ * either way, so they become "d<n>". A name Zod took from a registered schema is left alone — that one
+ * tells the model something — and so is a run that produced no such name (a Zod version that names
+ * them differently), which leaves the schema exactly as it was.
+ */
+const GENERATED_DEF = /^__schema\d+$/;
+function shortenDefs(json: Record<string, unknown>): Record<string, unknown> {
+  const defs = json.$defs;
+  if (!defs || typeof defs !== "object") return json;
+
+  const taken = new Set(Object.keys(defs));
+  const renamed = new Map<string, string>();
+  for (const name of Object.keys(defs)) {
+    if (!GENERATED_DEF.test(name)) continue;
+    const short = `d${name.slice("__schema".length)}`;
+    if (taken.has(short)) continue;
+    taken.add(short);
+    renamed.set(name, short);
+  }
+  if (!renamed.size) return json;
+
+  const rewrite = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rewrite);
+    if (!node || typeof node !== "object") return node;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "$ref" && typeof value === "string") {
+        const to = renamed.get(value.slice("#/$defs/".length));
+        out[key] = value.startsWith("#/$defs/") && to ? `#/$defs/${to}` : value;
+      } else if (key === "$defs" && value === defs) {
+        out[key] = Object.fromEntries(
+          Object.entries(value as Record<string, unknown>).map(([n, v]) => [renamed.get(n) ?? n, rewrite(v)]),
+        );
+      } else out[key] = rewrite(value);
+    }
+    return out;
+  };
+  return rewrite(json) as Record<string, unknown>;
 }
 
 const PLUGIN_SPECS: ToolSpec[] = (Object.keys(TOOL_INPUTS) as ToolName[]).map((name) => ({
