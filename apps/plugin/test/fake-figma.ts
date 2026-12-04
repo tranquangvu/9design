@@ -94,6 +94,10 @@ class FakeNode {
     this.width = width;
     this.height = height;
   }
+  /** Enough of an export for the screenshot tool: the scale it asked for, as bytes. */
+  exportAsync(settings: { constraint?: { value: number } }) {
+    return Promise.resolve(new Uint8Array([settings.constraint?.value ?? 1]));
+  }
   resizeWithoutConstraints(width: number, height: number) {
     this.resize(width, height);
   }
@@ -462,6 +466,7 @@ export function installFakeFigma(): FakeFigma {
         { name: "motion.preset_name.scale", description: "Scales in or out.", props: { scaleVisible: "boolean" } },
       ],
     },
+    base64Encode: (bytes: Uint8Array) => Array.from(bytes).join(","),
     getLocalTextStylesAsync: () => Promise.resolve(textStyles),
     getLocalPaintStylesAsync: () => Promise.resolve(paintStyles),
     getLocalEffectStylesAsync: () => Promise.resolve(effectStyles),

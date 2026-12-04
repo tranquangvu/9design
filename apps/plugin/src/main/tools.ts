@@ -44,6 +44,30 @@ import { update } from "./update";
 
 /** Long edge of screenshots sent to the model (Claude vision works best ≤ 1568px). */
 const SCREENSHOT_MAX = 1568;
+
+/**
+ * Pixels a screenshot may have. An image costs the model about one token per 750 pixels, so the
+ * budget is an area, not an edge: a 1440 × 1182 frame capped by the long edge alone comes back as
+ * 1568 × 1288, which is 2,700 tokens. 1,125,000 pixels is ~1,500 tokens, and the design still reads.
+ */
+const SCREENSHOT_PIXELS = 1_125_000;
+
+/**
+ * How far a frame is enlarged at most. Figma re-renders vectors at any scale, but a screen's text is
+ * already legible a little above 1×: blowing a 900 × 560 frame up to the long-edge cap (1.74×) only
+ * doubles the tokens for pixels that say the same thing.
+ */
+const SCREENSHOT_UPSCALE = 1.25;
+
+/** The export scale of a screenshot: inside the pixel budget, inside the long edge, never a big enlargement. */
+export function screenshotScale(width: number, height: number): number {
+  return Math.min(
+    SCREENSHOT_UPSCALE,
+    Math.sqrt(SCREENSHOT_PIXELS / Math.max(width * height, 1)),
+    SCREENSHOT_MAX / Math.max(width, height, 1),
+  );
+}
+
 const MAX_COMPONENTS = 150;
 
 /** Execute a tool on the canvas. Inputs were already validated with Zod in the UI. */
@@ -150,7 +174,7 @@ async function screenshot({ nodeId }: ScreenshotInput): Promise<ScreenshotResult
   if (!node || !("exportAsync" in node) || !("width" in node)) throw new Error(`Node ${id} cannot be exported.`);
 
   const scene = node as SceneNode;
-  const scale = Math.min(2, SCREENSHOT_MAX / Math.max(scene.width, scene.height, 1));
+  const scale = screenshotScale(scene.width, scene.height);
   const bytes = await scene.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
   return {
     kind: "image",
