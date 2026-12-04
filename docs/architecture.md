@@ -262,10 +262,11 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
 
 ## Components, audit and handoff
 
-- **Component library.** It has 20 component sets:
+- **Component library.** It has 25 component sets:
   - Button gains `State=Default|Hover|Pressed|Focus|Disabled`.
-  - New: Radio, Chip, Tab, Nav item, Menu item, Pagination item, Tooltip, Progress, Skeleton, Toast, Dialog.
-  - Kit classes cover menus, breadcrumbs, tables, empty states and `ds-state-*`.
+  - Radio, Chip, Tab, Nav item, Menu item, Pagination item, Tooltip, Progress, Skeleton, Toast, Dialog.
+  - Textarea and Select (the fields next to Input), Slider, Breadcrumb item and Accordion row (`State=Collapsed|Expanded`, with the answer as a text property).
+  - Kit classes also cover the sidebar shell, menus, tables, empty states and `ds-state-*`.
   - After the sheet renders, `wire_states` makes the stateful sets interactive components.
   - `swap_components` matches a variant by its old properties when a set gains one (so existing Button instances land on `State=Default`).
   - The resolver only sets properties a set has.

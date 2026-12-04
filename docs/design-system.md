@@ -79,8 +79,12 @@ Applying also creates the base components as real Figma component sets on the De
 | --- | --- | --- |
 | Button | Variant = Default, Secondary, Outline, Ghost, Destructive, Link × Size = Sm, Default, Lg | Label |
 | Badge | Variant = Default, Secondary, Outline, Destructive | Label |
-| Input | State = Placeholder, Filled | Text |
+| Input, Textarea | State = Placeholder, Filled | Text |
+| Select | State = Placeholder, Filled | Label |
 | Checkbox, Switch | Checked = False, True | — |
+| Breadcrumb item | State = Link, Current | Label |
+| Accordion row | State = Collapsed, Expanded | Label, Answer |
+| Slider | — | — |
 | Avatar, Kbd, Separator | — | Initials, Keys |
 | Alert | Variant = Default, Destructive | Title, Description |
 | iOS Button | Style = Filled, Tinted, Gray, Plain (with the iOS platform) | Label |
@@ -102,7 +106,7 @@ How they are made: `components.ts` writes the sheet as HTML with `data-component
 
 **Buttons with icons.** The Button set has icon slots: `Leading` and `Trailing` (instance-swap properties, shown by the booleans `Leading icon` / `Trailing icon`, hidden by default) and `Size=Icon` variants with one swappable `Icon`. The slots hold icon components (`Icon / lucide:arrow-right`, `design/icons.ts`): the default set is made with the design system, others on demand before a render that needs them, below the last batch on the Design System page. `<button class="ds-btn">New<iconify-icon icon="lucide:plus"></iconify-icon></button>` becomes a Button instance with `Trailing icon=true` and `Trailing` swapped to that icon; one icon alone (or `ds-btn-icon`) is `Size=Icon`. A swapped icon is repainted in the slot's color (the label's token). A Button made before the slots existed keeps icon buttons drawn until the design system is applied again.
 
-**Every control is an instance.** Besides buttons, kit markup for nav items and menu items (a label with an optional leading icon, swapped into their `Icon` slot and shown by `Show icon`), alerts and toasts (exactly a title and a description; their first icon goes into an `Icon` slot that defaults to the variant's icon), skeletons (`Shape` from the classes and height), badges, inputs, checkboxes, switches, radios, chips, tabs, pagination items, tooltips, initials avatars, kbd and separators becomes an instance. Icons anywhere else become instances of their icon component, scaled from 16px (`InstanceNode.scale`) and recolored with the text token. Kit blocks with no component of their own (`ds-card`, `ds-table`, `ds-dialog`, `ds-empty`, `ds-menu`, composed alerts and toasts, `ds-breadcrumb`) must carry `data-shared`; `render_html` warns about the ones left drawn outside a shared block. Reading a design back (`get_selection`) turns icon instances and shown icon slots into `<iconify-icon>` again.
+**Every control is an instance.** Besides buttons, kit markup for nav items and menu items (a label with an optional leading icon, swapped into their `Icon` slot and shown by `Show icon`), alerts and toasts (exactly a title and a description; their first icon goes into an `Icon` slot that defaults to the variant's icon), accordion rows (the question, and the answer when the row is open), skeletons (`Shape` from the classes and height), badges, inputs, textareas (which keep the height the design gave them), selects (the kit's `ds-input ds-select` div as well as a real `<select>`), checkboxes, switches, radios, chips, tabs, breadcrumb items, pagination items, tooltips, initials avatars, kbd and separators becomes an instance. Sliders and progress bars are components on the sheet, but a design's own stay drawn: their value is the width of a child, which an instance cannot carry. Icons anywhere else become instances of their icon component, scaled from 16px (`InstanceNode.scale`) and recolored with the text token. Kit blocks with no component of their own (`ds-card`, `ds-table`, `ds-dialog`, `ds-empty`, `ds-menu`, `ds-sidebar`, composed alerts and toasts) must carry `data-shared`; `render_html` warns about the ones left drawn outside a shared block. Reading a design back (`get_selection`) turns icon instances and shown icon slots into `<iconify-icon>` again, and Button, Badge, Nav item, Menu item, Alert, Toast, Select, Breadcrumb item, Accordion row, Skeleton, Checkbox, Switch, Avatar, Kbd and Separator instances into their kit markup (the rest stay `<figma-instance>`). The chevron of a select or an accordion row is left out of that markup: it belongs to the component, which draws it again, so the row comes back as the same instance.
 
 **Plain buttons.** A `<button>` (or a filled `<a>`) drawn with utilities instead of kit classes becomes a Button when it looks like one: filled with `primary` / `secondary` / `destructive`, outlined with `border` / `input`, or bare (ghost), between 28 and 52px tall (Sm, Default or Lg by height). Custom colors stay drawn.
 
@@ -176,11 +180,15 @@ A file can have screens without any variables, styles or style guide. Then 9desi
 | `ds-badge` (+ variants) | badge |
 | `ds-card`, `ds-card-header`, `-title`, `-description`, `-content`, `-footer` | card |
 | `ds-label`, `ds-input`, `ds-select`, `ds-textarea` | form fields |
-| `ds-checkbox` (+ `-checked`), `ds-switch` (+ `-on`, `-thumb`) | toggles |
+| `ds-checkbox` (+ `-checked`), `ds-switch` (+ `-on`, `-thumb`), `ds-radio` (+ `-checked`, `-dot`) | toggles |
+| `ds-slider`, `-range`, `-track`, `-thumb` | slider (the range's width is the value) |
 | `ds-tabs`, `ds-tab` (+ `-active`) | tabs |
+| `ds-sidebar`, `-header`, `-group`, `-group-label`, `-footer` | sidebar shell (on the `sidebar` tokens) |
+| `ds-accordion`, `-item`, `-trigger`, `-content` | accordion |
+| `ds-breadcrumb`, `-item`, `-current` | breadcrumb |
 | `ds-alert` (+ `-destructive`), `ds-avatar`, `ds-separator`, `ds-kbd` | feedback and misc |
 
-- **Binding:** converted colors that equal a theme token become `$token` fills, strokes and text colors, so they are bound to the `Theme` variables. A theme color at a lower alpha (an opacity modifier such as `bg-primary/10`) becomes `$primary/10`: bound to the variable, with that paint opacity. A class that names the token (`bg-card`, `border-input`) or a kit class (`ds-card` → card) decides between tokens that share a value. Otherwise each use has a preferred order: fills prefer background, strokes prefer border, text prefers foreground. Text whose font, weight, size and line height match a text style gets that style. `data-text-style` forces one.
+- **Binding:** converted colors that equal a theme token become `$token` fills, strokes and text colors, so they are bound to the `Theme` variables. A theme color at a lower alpha (an opacity modifier such as `bg-primary/10`) becomes `$primary/10`: bound to the variable, with that paint opacity. A class that names the token (`bg-card`, `border-input`) or a kit class (`ds-card` → card, `ds-menu` and `ds-toast` → popover, `ds-sidebar` → sidebar, `ds-dialog` → background, `ds-tooltip` → foreground) decides between tokens that share a value. Otherwise each use has a preferred order: fills prefer background, strokes prefer border, text prefers foreground. Text whose font, weight, size and line height match a text style gets that style. `data-text-style` forces one.
 - **Appearance:** once applied, `render_html` renders with `mode: "Light"` or `"Dark"`, so frames use that mode of the collection.
 
 ## Not yet

@@ -749,6 +749,11 @@ describe("design system setup", () => {
           "Skeleton",
           "Toast",
           "Dialog",
+          "Textarea",
+          "Select",
+          "Slider",
+          "Breadcrumb item",
+          "Accordion row",
         ]),
       );
       expect(guide).toMatchObject({ name: "render", input: { page: "Design System" } });
@@ -758,7 +763,7 @@ describe("design system setup", () => {
         componentsId: "9:1",
         components: expect.arrayContaining([expect.objectContaining({ name: "Button" })]),
       });
-      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 20 components, and a style guide/);
+      expect((await p.next("notice")).text).toMatch(/38 variables, 11 text styles, 25 components, and a style guide/);
 
       // Applying again swaps existing instances over to the new components.
       calls.length = 0;

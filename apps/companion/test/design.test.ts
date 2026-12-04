@@ -182,11 +182,33 @@ describe("design system: choices and tokens", () => {
   it("compiles the theme and component kit for every style", async () => {
     for (const s of STYLE_PRESETS) {
       const css = await tailwindCss(
-        `<button class="ds-btn ds-btn-outline"></button><div class="ds-card bg-primary"></div>`,
+        `<button class="ds-btn ds-btn-outline"></button><div class="ds-card bg-primary"></div>
+         <aside class="ds-sidebar"><div class="ds-sidebar-group-label"></div><div class="ds-sidebar-footer"></div></aside>
+         <div class="ds-accordion"><div class="ds-accordion-item"><div class="ds-accordion-trigger"></div><div class="ds-accordion-content"></div></div></div>
+         <div class="ds-slider"><div class="ds-slider-range"></div><span class="ds-slider-thumb"></span><div class="ds-slider-track"></div></div>
+         <nav class="ds-breadcrumb"><a class="ds-breadcrumb-item"></a><span class="ds-breadcrumb-current"></span></nav>`,
         [designCss(ds({ style: s.id }))],
       );
       expect(css, s.id).toContain(".ds-btn-outline");
       expect(css, s.id).toContain("--primary: #171717");
+      // Every kit class the prompt offers has a rule, and the sidebar is on its own tokens.
+      for (const c of [
+        ".ds-sidebar",
+        ".ds-sidebar-group-label",
+        ".ds-sidebar-footer",
+        ".ds-accordion-item",
+        ".ds-accordion-trigger",
+        ".ds-accordion-content",
+        ".ds-slider-range",
+        ".ds-slider-track",
+        ".ds-slider-thumb",
+        ".ds-breadcrumb-item",
+        ".ds-breadcrumb-current",
+      ])
+        expect(css, `${s.id} ${c}`).toContain(`${c} {`);
+      expect(css.slice(css.indexOf(".ds-sidebar {"), css.indexOf(".ds-sidebar {") + 400), s.id).toContain(
+        "var(--sidebar)",
+      );
     }
   });
 
@@ -395,6 +417,88 @@ describe("design system: choices and tokens", () => {
     });
   });
 
+  it("adds the remaining fields and navigation rows as components and maps them back", () => {
+    const prop = (opts: string[]) => ({ type: "VARIANT", options: opts });
+    const sheet = componentsHtml(ds(), "vega");
+    for (const name of ["Textarea", "Select", "Slider", "Breadcrumb item", "Accordion row"])
+      expect(sheet).toContain(`data-component="${name}"`);
+    expect(sheet).toContain('data-variant="State=Expanded"');
+
+    const resolve = instanceResolver([
+      {
+        name: "Textarea",
+        id: "11:1",
+        properties: { State: prop(["Placeholder", "Filled"]), "Text#11:0": { type: "TEXT" } },
+      },
+      {
+        name: "Select",
+        id: "12:1",
+        properties: { State: prop(["Placeholder", "Filled"]), "Label#12:0": { type: "TEXT" } },
+      },
+      {
+        name: "Breadcrumb item",
+        id: "13:1",
+        properties: { State: prop(["Link", "Current"]), "Label#13:0": { type: "TEXT" } },
+      },
+      {
+        name: "Accordion row",
+        id: "14:1",
+        properties: {
+          State: prop(["Collapsed", "Expanded"]),
+          "Label#14:0": { type: "TEXT" },
+          "Answer#14:2": { type: "TEXT" },
+        },
+      },
+    ] as any);
+    // A textarea keeps the height the design gave it; the component's own min height would shrink it.
+    const field = (over: Record<string, unknown>) => ({ text: "", placeholder: false, color: "", ...over });
+    expect(
+      resolve({
+        classes: ["ds-textarea"],
+        text: null,
+        field: field({ type: "textarea", text: "Tell us more" }),
+      } as any),
+    ).toMatchObject({
+      componentId: "11:1",
+      properties: { State: "Filled", "Text#11:0": "Tell us more" },
+      fixedHeight: true,
+    });
+    // The kit draws a select as a div with the chosen option and a chevron; a real <select> works too.
+    expect(
+      resolve({
+        classes: ["ds-input", "ds-select"],
+        text: null,
+        icons: { text: "Monthly", trailing: "lucide:chevron-down" },
+      } as any),
+    ).toMatchObject({ componentId: "12:1", properties: { State: "Filled", "Label#12:0": "Monthly" } });
+    expect(
+      resolve({
+        classes: ["ds-input", "ds-select"],
+        text: null,
+        field: field({ type: "select", text: "Pick one", placeholder: true }),
+      } as any),
+    ).toMatchObject({ properties: { State: "Placeholder", "Label#12:0": "Pick one" } });
+    expect(resolve({ classes: ["ds-breadcrumb-current"], text: "Quill" } as any)).toMatchObject({
+      componentId: "13:1",
+      properties: { State: "Current", "Label#13:0": "Quill" },
+    });
+    expect(resolve({ classes: ["ds-breadcrumb-item"], text: "Projects" } as any)).toMatchObject({
+      properties: { State: "Link" },
+    });
+    expect(
+      resolve({ classes: ["ds-accordion-item"], text: null, texts: ["Can I cancel?", "Any time."] } as any),
+    ).toMatchObject({
+      componentId: "14:1",
+      properties: { State: "Expanded", "Label#14:0": "Can I cancel?", "Answer#14:2": "Any time." },
+    });
+    expect(resolve({ classes: ["ds-accordion-item"], text: null, texts: ["Can I cancel?"] } as any)).toMatchObject({
+      properties: { State: "Collapsed", "Label#14:0": "Can I cancel?" },
+    });
+    // A row holding more than a question and an answer stays drawn, and so does a slider (like Progress).
+    expect(resolve({ classes: ["ds-accordion-item"], text: null, texts: ["Q", "a", "b"] } as any)).toBeNull();
+    expect(resolve({ classes: ["ds-slider"], text: "" } as any)).toBeNull();
+  });
+
   it("makes icons instances of icon components with a design system, and reports kit blocks left drawn", () => {
     const S = (over: Record<string, string>) => ({
       display: "block",
@@ -584,6 +688,28 @@ describe("design system: binding converted layers to tokens", () => {
     expect(nodes.find((n) => n.type === "text")).toMatchObject({ color: "$primary-foreground", textStyle: "Label" });
   });
 
+  it("binds popover, sidebar and tooltip surfaces by their kit class, not to background", () => {
+    // In light mode background, card, popover and sidebar can all be white: only the class tells them apart.
+    const tokens = {
+      background: "#FFFFFF",
+      card: "#FFFFFF",
+      popover: "#FFFFFF",
+      sidebar: "#FFFFFF",
+      foreground: "#0A0A0A",
+    };
+    const white = { "background-color": "rgb(255, 255, 255)" };
+    const body = el(S(white), {}, [
+      el(S(white), { class: "ds-menu", "data-name": "Menu" }, [], 0),
+      el(S(white), { class: "ds-sidebar", "data-name": "Sidebar" }, [], 30),
+      el(S({ "background-color": "rgb(10, 10, 10)" }), { class: "ds-tooltip", "data-name": "Tip" }, [], 60),
+    ]);
+    body.h = 100;
+    const { nodes } = convert(body, { width: 200, tokens, classTokens: htmlDesign(ds()).classTokens });
+    expect(nodes.find((n) => n.name === "Menu")).toMatchObject({ fill: "$popover" });
+    expect(nodes.find((n) => n.name === "Sidebar")).toMatchObject({ fill: "$sidebar" });
+    expect(nodes.find((n) => n.name === "Tip")).toMatchObject({ fill: "$foreground" });
+  });
+
   it("binds text to the token its text-* class names, even when another token has the same color", () => {
     // In light mode primary and secondary-foreground share #171717; in dark mode they differ.
     const tokens = {
@@ -668,5 +794,78 @@ describe.skipIf(!browser)("design system: style guide in headless Chrome", () =>
     // Maia buttons are pills: radius is half the 36px control height.
     const primary = nodes.find((n: any) => n.type === "text" && n.text === "Primary") as any;
     expect(nodes.find((n) => n.id === primary.parent)).toMatchObject({ fill: "$primary", height: 36, radius: 18 });
+  });
+
+  it("lays out a sidebar shell, an accordion and the new fields as instances", async () => {
+    const prop = (options: string[]) => ({ type: "VARIANT", options });
+    const components = [
+      {
+        id: "c:Select",
+        name: "Select",
+        properties: { State: prop(["Placeholder", "Filled"]), "Label#1": { type: "TEXT" } },
+      },
+      {
+        id: "c:Textarea",
+        name: "Textarea",
+        properties: { State: prop(["Placeholder", "Filled"]), "Text#1": { type: "TEXT" } },
+      },
+      {
+        id: "c:Breadcrumb item",
+        name: "Breadcrumb item",
+        properties: { State: prop(["Link", "Current"]), "Label#1": { type: "TEXT" } },
+      },
+      {
+        id: "c:Accordion row",
+        name: "Accordion row",
+        properties: {
+          State: prop(["Collapsed", "Expanded"]),
+          "Label#1": { type: "TEXT" },
+          "Answer#2": { type: "TEXT" },
+        },
+      },
+    ] as any;
+    const { nodes, warnings } = await htmlToDsl({
+      html: `<div class="flex h-[600px] w-[900px] bg-background text-foreground">
+  <aside class="ds-sidebar" data-shared="Sidebar">
+    <div class="ds-sidebar-group">
+      <div class="ds-sidebar-group-label">Workspace</div>
+      <a class="ds-nav-item ds-nav-item-active">Home</a>
+    </div>
+  </aside>
+  <main class="flex flex-1 flex-col gap-6 p-8">
+    <nav class="ds-breadcrumb"><a class="ds-breadcrumb-item">Projects</a><iconify-icon icon="lucide:chevron-right" class="size-3.5"></iconify-icon><span class="ds-breadcrumb-current">Quill</span></nav>
+    <div class="ds-input ds-select w-64">Monthly<iconify-icon icon="lucide:chevron-down" class="size-4"></iconify-icon></div>
+    <textarea class="ds-textarea h-24 w-64" placeholder="Tell us more"></textarea>
+    <div class="ds-slider w-64"><div class="ds-slider-range w-[40%]"></div><span class="ds-slider-thumb"></span><div class="ds-slider-track"></div></div>
+    <div class="ds-accordion w-[28rem]">
+      <div class="ds-accordion-item"><div class="ds-accordion-trigger">Can I change plans later?<iconify-icon icon="lucide:chevron-up" class="size-4"></iconify-icon></div><span class="ds-accordion-content">Yes, any time from billing.</span></div>
+      <div class="ds-accordion-item"><div class="ds-accordion-trigger">Is there a free plan?<iconify-icon icon="lucide:chevron-down" class="size-4"></iconify-icon></div></div>
+    </div>
+  </main>
+</div>`,
+      width: 900,
+      design: htmlDesign(ds(), components),
+    });
+    expect(warnings).toEqual([]); // the sidebar is the only kit block here, and it is shared
+    const instance = (id: string) => nodes.filter((n: any) => n.componentId === id);
+    expect(instance("c:Breadcrumb item").map((n: any) => n.properties.State)).toEqual(["Link", "Current"]);
+    expect(instance("c:Select")[0]).toMatchObject({ properties: { State: "Filled", "Label#1": "Monthly" } });
+    // The textarea keeps the 96px the design gave it, not the component's min height.
+    expect(instance("c:Textarea")[0]).toMatchObject({ height: 96, properties: { State: "Placeholder" } });
+    expect(instance("c:Accordion row").map((n: any) => n.properties)).toEqual([
+      { State: "Expanded", "Label#1": "Can I change plans later?", "Answer#2": "Yes, any time from billing." },
+      { State: "Collapsed", "Label#1": "Is there a free plan?" },
+    ]);
+    // The sidebar is a column on its own token; the slider's filled range is 40% of its width.
+    expect(nodes.find((n: any) => n.name === "Sidebar")).toMatchObject({
+      type: "frame",
+      layout: "vertical",
+      width: 256,
+      height: "fill",
+      fill: "$sidebar",
+    });
+    const rails = nodes.filter((n: any) => n.height === 6);
+    expect(rails.map((n: any) => n.fill)).toEqual(["$primary", "$primary/20"]);
+    expect(Math.round((rails[0] as any).width)).toBe(102);
   });
 });

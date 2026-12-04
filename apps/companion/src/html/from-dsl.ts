@@ -343,6 +343,21 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
           `${slot("Icon")}<div class="flex flex-col gap-0.5"><span class="font-medium">${label("Title")}</span><span>${label("Description")}</span></div>`,
         ];
       }
+      // The chevrons of a select and an accordion row live in the component, not in a property:
+      // leaving them out of the markup is what makes these round-trip (the instance draws them again).
+      case "Select":
+        return ["div", "ds-input ds-select", label("Label")];
+      case "Breadcrumb item":
+        return ["span", state === "current" ? "ds-breadcrumb-current" : "ds-breadcrumb-item", label("Label")];
+      case "Accordion row": {
+        const answer = label("Answer");
+        const isOpen = state === "expanded" && answer;
+        return [
+          "div",
+          "ds-accordion-item",
+          `<div class="ds-accordion-trigger">${label("Label")}</div>${isOpen ? `<span class="ds-accordion-content">${answer}</span>` : ""}`,
+        ];
+      }
       case "Skeleton":
         return ["div", `ds-skeleton${props.Shape === "Circle" ? " rounded-full" : ""}`, ""];
       case "Badge":

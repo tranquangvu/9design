@@ -286,7 +286,7 @@ export const KIT_BLOCKS = new Set([
   "ds-menu",
   "ds-alert",
   "ds-toast",
-  "ds-breadcrumb",
+  "ds-sidebar",
 ]);
 
 const TAG_NAMES: Record<string, string> = {

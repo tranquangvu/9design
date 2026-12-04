@@ -322,7 +322,30 @@ export function kitCss(style: StyleId): string {
     ),
     rule(".ds-pagination-item-active", `border-border bg-background ${k.outline}`),
     rule(".ds-breadcrumb", "flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"),
-    rule(".ds-breadcrumb-current", "text-foreground"),
+    rule(".ds-breadcrumb-item", "text-sm text-muted-foreground"),
+    rule(".ds-breadcrumb-current", "text-sm font-medium text-foreground"),
+    // Slider: a filled range, the thumb, then the rest of the track (the range's width is the value).
+    rule(".ds-slider", "flex w-full items-center"),
+    rule(".ds-slider-range", "h-1.5 rounded-full bg-primary"),
+    rule(".ds-slider-track", "h-1.5 flex-1 rounded-full bg-primary/20"),
+    rule(".ds-slider-thumb", "size-4 shrink-0 rounded-full border-2 border-primary bg-background shadow-sm"),
+    // Accordion: rows separated by a border, each a trigger and (when open) its answer.
+    rule(".ds-accordion", "flex w-full flex-col"),
+    rule(".ds-accordion-item", "flex flex-col gap-2 border-b border-border py-4"),
+    rule(
+      ".ds-accordion-trigger",
+      `flex w-full items-center justify-between gap-4 text-left text-foreground ${k.label}`,
+    ),
+    rule(".ds-accordion-content", k.cardDescription),
+    // Sidebar: the app shell's left column, on the sidebar tokens (ds-nav-item rows go inside it).
+    rule(
+      ".ds-sidebar",
+      "flex h-full w-64 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground",
+    ),
+    rule(".ds-sidebar-header", "flex items-center gap-2 px-2 py-1"),
+    rule(".ds-sidebar-group", "flex flex-col gap-1"),
+    rule(".ds-sidebar-group-label", "px-2 py-1 text-xs font-medium text-muted-foreground"),
+    rule(".ds-sidebar-footer", "flex items-center gap-2 border-t border-sidebar-border px-2 pt-3"),
     rule(".ds-table", "w-full caption-bottom text-sm"),
     rule(".ds-th", "h-10 border-b border-border px-2 text-left align-middle font-medium text-muted-foreground"),
     rule(".ds-td", "border-b border-border p-2 align-middle"),
@@ -347,9 +370,11 @@ export const KIT_REFERENCE = `- Button: <button class="ds-btn">Save</button>; va
 - Alert: <div class="ds-alert"><iconify-icon icon="ICON(info)" class="size-4"></iconify-icon><div>…</div></div>; ds-alert-destructive
 - States: add ds-state-hover | ds-state-pressed | ds-state-focus | ds-state-disabled to a button (or any control) to draw that state
 - Radio: <span class="ds-radio ds-radio-checked"><span class="ds-radio-dot"></span></span> (unchecked: ds-radio only); Chip (filters): <span class="ds-chip">All</span>, selected: ds-chip ds-chip-selected
-- Navigation: sidebar <a class="ds-nav-item ds-nav-item-active"><iconify-icon icon="ICON(house)" class="size-4"></iconify-icon>Home</a>; breadcrumb <nav class="ds-breadcrumb"><a>Projects</a><iconify-icon icon="ICON(chevron-right)" class="size-3.5"></iconify-icon><span class="ds-breadcrumb-current">Quill</span></nav>; pagination <a class="ds-pagination-item ds-pagination-item-active">1</a><a class="ds-pagination-item">2</a>
+- Navigation: sidebar shell <aside class="ds-sidebar"><div class="ds-sidebar-header">…</div><div class="ds-sidebar-group"><div class="ds-sidebar-group-label">Workspace</div><a class="ds-nav-item ds-nav-item-active"><iconify-icon icon="ICON(house)" class="size-4"></iconify-icon>Home</a></div><div class="ds-sidebar-footer">…</div></aside>; breadcrumb <nav class="ds-breadcrumb"><a class="ds-breadcrumb-item">Projects</a><iconify-icon icon="ICON(chevron-right)" class="size-3.5"></iconify-icon><span class="ds-breadcrumb-current">Quill</span></nav>; pagination <a class="ds-pagination-item ds-pagination-item-active">1</a><a class="ds-pagination-item">2</a>
 - Menu: <div class="ds-menu"><div class="ds-menu-label">Account</div><div class="ds-menu-item">Profile</div><div class="ds-menu-separator"></div><div class="ds-menu-item ds-menu-item-disabled">Billing</div></div>
 - Overlays: tooltip <div class="ds-tooltip">Copy link</div>; toast <div class="ds-toast">…</div> (ds-toast-success | ds-toast-destructive); dialog <div class="ds-dialog"><div class="ds-dialog-title">…</div><div class="ds-dialog-description">…</div><div class="ds-dialog-footer"><button class="ds-btn ds-btn-outline">Cancel</button><button class="ds-btn">Continue</button></div></div>
 - Feedback: progress <div class="ds-progress"><div class="ds-progress-bar w-[60%]"></div></div>; skeleton <div class="ds-skeleton h-4 w-40"></div>; empty state <div class="ds-empty">…</div>
+- Slider: <div class="ds-slider"><div class="ds-slider-range w-[40%]"></div><span class="ds-slider-thumb"></span><div class="ds-slider-track"></div></div> (the range's width is the value)
+- Accordion: <div class="ds-accordion"><div class="ds-accordion-item"><div class="ds-accordion-trigger">How do I cancel?<iconify-icon icon="ICON(chevron-up)" class="size-4"></iconify-icon></div><div class="ds-accordion-content">Any time, from billing.</div></div><div class="ds-accordion-item"><div class="ds-accordion-trigger">Is there a free plan?<iconify-icon icon="ICON(chevron-down)" class="size-4"></iconify-icon></div></div></div> (chevron-up on the open row, chevron-down on the closed ones, which have no ds-accordion-content)
 - Table: <table class="ds-table"><thead><tr><th class="ds-th">Name</th></tr></thead><tbody><tr><td class="ds-td">…</td></tr></tbody></table>
 - Avatar: <span class="ds-avatar"><img src="…" class="size-full object-cover"></span> or initials; Separator: <div class="ds-separator"></div>; Kbd: <kbd class="ds-kbd">⌘K</kbd>`;
