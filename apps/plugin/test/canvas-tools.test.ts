@@ -283,4 +283,28 @@ describe("audit_design_system", () => {
     const card = [...fake.nodes.values()].find((n) => n.name === "Card") as unknown as Fake;
     expect(boundTo(card, "strokes")).toBe(tokens.border.id);
   });
+
+  it("leaves white text alone when the theme has no white foreground token", async () => {
+    // A real theme tints `primary-foreground` (#F7FBF9 here), so pure white is only ever a surface.
+    // Binding the label to `background` would make it vanish in dark mode.
+    const tokens = theme();
+    tokens.primaryForeground.setValueForMode("mode-1", { r: 0xf7 / 255, g: 0xfb / 255, b: 0xf9 / 255, a: 1 });
+    await render({
+      nodes: [
+        { id: "s", parent: null, name: "Pricing", type: "frame", layout: "vertical", width: 390, fill: "#FFFFFF" },
+        { id: "l", parent: "s", name: "Label", type: "text", text: "Buy", color: "#FFFFFF" },
+      ],
+    } as RenderInput);
+
+    const result = await auditDesignSystem({ fix: true } as AuditInput);
+    const label = [...fake.nodes.values()].find((n) => n.name === "Label") as unknown as Fake;
+    const screenNode = [...fake.nodes.values()].find((n) => n.name === "Pricing") as unknown as Fake;
+
+    expect(boundTo(label, "fills")).toBeNull();
+    // The surface behind it is still bound: the use is what differs, not the color.
+    expect(boundTo(screenNode, "fills")).toBe(tokens.background.id);
+    expect(result.offSystem.colors.examples.map((e) => e.value)).toContain(
+      "fills #FFFFFF (background, card: no text token)",
+    );
+  });
 });

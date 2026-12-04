@@ -1,4 +1,4 @@
-import { COLOR_USE_ORDER, type ColorUse } from "@9design/shared/constants";
+import { tokenForUse, type ColorUse } from "@9design/shared/constants";
 import type { AuditInput } from "@9design/shared";
 import { toHex } from "./color";
 import { loadFont } from "./fonts";
@@ -51,18 +51,23 @@ export async function auditDesignSystem(input: AuditInput) {
   }
   /**
    * The variable a paint of this color should bind to. The hex alone is ambiguous — in light mode
-   * `background`, `card`, `popover` and `primary-foreground` are all white — so the preference list
-   * the HTML converter binds with decides, keyed by how the paint is used. Without it a white label
-   * would be bound to `background`, and the auto-fix would write the wrong token into the file.
+   * `background`, `card`, `popover` and `primary-foreground` can all be white — so `tokenForUse`
+   * decides from how the paint is used, the same rule the HTML converter binds with. Without it a
+   * white label is bound to `background` and the auto-fix writes the wrong token into the file.
+   *
+   * `others` instead of a token: the color is a token color, but none of the tokens that have it
+   * covers this use. Binding one anyway is what breaks the design in the other mode, so the paint is
+   * reported as off-system and left alone.
    */
-  const tokenFor = (hex: string, use: ColorUse): Variable | undefined => {
+  const tokenFor = (hex: string, use: ColorUse): { token: Variable } | { others: string[] } | undefined => {
     const found = colorVars.get(hex);
-    if (!found || found.length === 1) return found?.[0];
-    for (const name of COLOR_USE_ORDER[use]) {
-      const v = found.find((x) => x.name === name);
-      if (v) return v;
-    }
-    return found[0];
+    if (!found) return undefined;
+    const name = tokenForUse(
+      found.map((v) => v.name),
+      use,
+    );
+    const token = name ? found.find((v) => v.name === name) : undefined;
+    return token ? { token } : { others: found.map((v) => v.name) };
   };
 
   const textStyles = await figma.getLocalTextStylesAsync();
@@ -131,11 +136,17 @@ export async function auditDesignSystem(input: AuditInput) {
         if ("fillStyleId" in node && field === "fills" && typeof node.fillStyleId === "string" && node.fillStyleId)
           return p;
         const hex = toHex(p.color, p.opacity ?? 1).toUpperCase();
-        const token = tokenFor(hex, colorUse(node, field));
-        if (!token) {
+        const use = colorUse(node, field);
+        const match = tokenFor(hex, use);
+        if (!match) {
           note(offPalette, node, `${field} ${hex}`);
           return p;
         }
+        if ("others" in match) {
+          note(offPalette, node, `${field} ${hex} (${match.others.slice(0, 3).join(", ")}: no ${use} token)`);
+          return p;
+        }
+        const token = match.token;
         note(colors, node, `${field} ${hex} → ${token.name}`);
         if (!input.fix) return p;
         changed = true;

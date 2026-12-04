@@ -6,6 +6,7 @@ import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budg
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
 import { droppedKeys, forModel, jsonSchema } from "../src/tools";
+import { Binder } from "../src/html/convert-binder";
 import { analyzeBrand } from "../src/brand";
 import { turnCost } from "../src/spend";
 import { describeEdits, trimSnapshot } from "../src/edits";
@@ -1066,5 +1067,53 @@ describe("fields the schema does not have", () => {
     const note = parse({ nodes: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, type: "frame", nope: 1 })) });
 
     expect(note).toContain("and 6 more");
+  });
+});
+
+describe("binding a color to a token", () => {
+  // shadcn's own light palette: three tokens are white, and `primary-foreground` is tinted.
+  const THEME = {
+    background: "#ffffff",
+    foreground: "#0c0a09",
+    card: "#ffffff",
+    popover: "#ffffff",
+    primary: "#1f4d3a",
+    "primary-foreground": "#f7fbf9",
+    muted: "#f5f5f4",
+    "muted-foreground": "#79716b",
+    border: "#e7e5e4",
+    input: "#e7e5e4",
+  };
+  const binder = (tokens: Record<string, string> = THEME) => new Binder(tokens, {});
+
+  it("picks the token that matches how the color is used", () => {
+    const b = binder();
+
+    expect(b.bind("#FFFFFF", "fill")).toBe("$background");
+    expect(b.bind("#0C0A09", "text")).toBe("$foreground");
+    expect(b.bind("#E7E5E4", "stroke")).toBe("$border");
+    // `input` comes before `border` for a fill: a filled divider is not a border.
+    expect(b.bind("#E7E5E4", "fill")).toBe("$input");
+  });
+
+  it("keeps a color no token of its use covers", () => {
+    // This theme has no white foreground token, so a white label stays white. Binding it to
+    // `background` — the nearest white — would turn the text dark with the dark mode.
+    expect(binder().bind("#FFFFFF", "text")).toBe("#FFFFFF");
+    // With a white `primary-foreground` there is a token for it, and it binds.
+    expect(binder({ ...THEME, "primary-foreground": "#ffffff" }).bind("#FFFFFF", "text")).toBe("$primary-foreground");
+  });
+
+  it("still binds a token the theme's roles do not name", () => {
+    // A variable from the user's own file says nothing about its use, so it stays eligible.
+    const b = binder({ ...THEME, "brand-ink": "#101820" });
+    expect(b.bind("#101820", "text")).toBe("$brand-ink");
+    expect(b.bind("#101820", "fill")).toBe("$brand-ink");
+  });
+
+  it("lets a class name the token, over the preference list", () => {
+    const b = binder();
+    expect(b.bind("#FFFFFF", "fill", "rounded-xl bg-card")).toBe("$card");
+    expect(b.bind("#FFFFFF", "fill", "bg-popover")).toBe("$popover");
   });
 });
