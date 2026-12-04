@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { FindLayersInput, PrototypeInput, RenderInput, UpdateInput } from "@9design/shared";
+import type { AuditInput, FindLayersInput, PrototypeInput, RenderInput, UpdateInput } from "@9design/shared";
 import { installFakeFigma, type Fake } from "./fake-figma";
 
 /**
@@ -12,6 +12,7 @@ const { render } = await import("../src/main/render");
 const { findLayers } = await import("../src/main/find");
 const { update } = await import("../src/main/update");
 const { PrototypeVariables } = await import("../src/main/proto-vars");
+const { auditDesignSystem } = await import("../src/main/audit");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -211,5 +212,75 @@ describe("prototype variables", () => {
     await expect(vars.bind({ nodeId: price.id, variable: "open", property: "visible" })).rejects.toThrow(
       /visible needs a boolean/,
     );
+  });
+});
+
+describe("audit_design_system", () => {
+  /** A shadcn-shaped theme: white is `background`, `card` and `primary-foreground` at once. */
+  const theme = () => {
+    const collection = fake.collection("Theme");
+    const color = (name: string, rgb: { r: number; g: number; b: number }) => {
+      const v = fake.variable(name, "COLOR");
+      v.setValueForMode(collection.defaultModeId, { ...rgb, a: 1 });
+      return v;
+    };
+    return {
+      background: color("background", { r: 1, g: 1, b: 1 }),
+      foreground: color("foreground", { r: 0.04, g: 0.04, b: 0.05 }),
+      card: color("card", { r: 1, g: 1, b: 1 }),
+      primary: color("primary", { r: 0x25 / 255, g: 0x63 / 255, b: 0xeb / 255 }),
+      primaryForeground: color("primary-foreground", { r: 1, g: 1, b: 1 }),
+      border: color("border", { r: 0xe6 / 255, g: 0xe8 / 255, b: 0xeb / 255 }),
+    };
+  };
+
+  const boundTo = (node: Fake, field: "fills" | "strokes") =>
+    ((node[field] as { boundVariables?: { color?: { id: string } } }[])[0]?.boundVariables?.color?.id ?? null) as
+      string | null;
+
+  it("binds a white label to primary-foreground, not to the first white token", async () => {
+    const tokens = theme();
+    await render({
+      nodes: [
+        { id: "s", parent: null, name: "Pricing", type: "frame", layout: "vertical", width: 390, fill: "#FFFFFF" },
+        { id: "b", parent: "s", name: "Button", type: "frame", layout: "horizontal", fill: "#2563EB" },
+        { id: "l", parent: "b", name: "Label", type: "text", text: "Buy", color: "#FFFFFF" },
+      ],
+    } as RenderInput);
+
+    const result = await auditDesignSystem({ fix: true } as AuditInput);
+    const label = [...fake.nodes.values()].find((n) => n.name === "Label") as unknown as Fake;
+    const screenNode = [...fake.nodes.values()].find((n) => n.name === "Pricing") as unknown as Fake;
+    const button = [...fake.nodes.values()].find((n) => n.name === "Button") as unknown as Fake;
+
+    // The three whites share a hex; only the use tells them apart.
+    expect(boundTo(label, "fills")).toBe(tokens.primaryForeground.id);
+    expect(boundTo(screenNode, "fills")).toBe(tokens.background.id);
+    expect(boundTo(button, "fills")).toBe(tokens.primary.id);
+    expect(result.fixable.colors.fixed).toBe(3);
+    expect(result.fixable.colors.examples.map((e) => e.value)).toContain("fills #FFFFFF → primary-foreground");
+  });
+
+  it("takes a border token for a stroke of a color that is also a fill token", async () => {
+    const tokens = theme();
+    // `border` and a muted surface can share a hex; a stroke is still the border.
+    tokens.card.setValueForMode("mode-1", { r: 0xe6 / 255, g: 0xe8 / 255, b: 0xeb / 255, a: 1 });
+    await render({
+      nodes: [
+        {
+          id: "c",
+          parent: null,
+          name: "Card",
+          type: "frame",
+          layout: "vertical",
+          width: 320,
+          stroke: { color: "#E6E8EB", width: 1 },
+        },
+      ],
+    } as RenderInput);
+
+    await auditDesignSystem({ fix: true } as AuditInput);
+    const card = [...fake.nodes.values()].find((n) => n.name === "Card") as unknown as Fake;
+    expect(boundTo(card, "strokes")).toBe(tokens.border.id);
   });
 });

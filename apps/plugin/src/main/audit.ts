@@ -1,3 +1,4 @@
+import { COLOR_USE_ORDER, type ColorUse } from "@9design/shared/constants";
 import type { AuditInput } from "@9design/shared";
 import { toHex } from "./color";
 import { loadFont } from "./fonts";
@@ -25,7 +26,9 @@ const note = (d: Drift, node: BaseNode, value: string) => {
 
 export async function auditDesignSystem(input: AuditInput) {
   // Tokens: color variables by hex (default mode), number variables by name prefix and value, text styles by metrics.
-  const colorVars = new Map<string, Variable>();
+  // Every variable of a hex, not the first: shadcn's palette repeats colors across roles, and only the
+  // use of a paint says which of them it is (see `tokenFor`).
+  const colorVars = new Map<string, Variable[]>();
   const spacingVars = new Map<number, Variable>();
   const radiusVars = new Map<number, Variable>();
   // Collections once, not one lookup per variable (a design system has hundreds).
@@ -38,12 +41,30 @@ export async function auditDesignSystem(input: AuditInput) {
     if (v.resolvedType === "COLOR" && value && typeof value === "object" && "r" in value) {
       const rgba = value as RGBA;
       const hex = toHex(rgba, typeof rgba.a === "number" ? rgba.a : 1).toUpperCase();
-      if (!colorVars.has(hex)) colorVars.set(hex, v);
+      const same = colorVars.get(hex);
+      if (same) same.push(v);
+      else colorVars.set(hex, [v]);
     } else if (v.resolvedType === "FLOAT" && typeof value === "number") {
       if (v.name.startsWith("spacing/") && !spacingVars.has(value)) spacingVars.set(value, v);
       if (v.name.startsWith("rounded/") && !radiusVars.has(value)) radiusVars.set(value, v);
     }
   }
+  /**
+   * The variable a paint of this color should bind to. The hex alone is ambiguous — in light mode
+   * `background`, `card`, `popover` and `primary-foreground` are all white — so the preference list
+   * the HTML converter binds with decides, keyed by how the paint is used. Without it a white label
+   * would be bound to `background`, and the auto-fix would write the wrong token into the file.
+   */
+  const tokenFor = (hex: string, use: ColorUse): Variable | undefined => {
+    const found = colorVars.get(hex);
+    if (!found || found.length === 1) return found?.[0];
+    for (const name of COLOR_USE_ORDER[use]) {
+      const v = found.find((x) => x.name === name);
+      if (v) return v;
+    }
+    return found[0];
+  };
+
   const textStyles = await figma.getLocalTextStylesAsync();
   const styleFor = (t: TextNode) => {
     if (typeof t.fontSize !== "number" || t.fontName === figma.mixed) return undefined;
@@ -110,7 +131,7 @@ export async function auditDesignSystem(input: AuditInput) {
         if ("fillStyleId" in node && field === "fills" && typeof node.fillStyleId === "string" && node.fillStyleId)
           return p;
         const hex = toHex(p.color, p.opacity ?? 1).toUpperCase();
-        const token = colorVars.get(hex);
+        const token = tokenFor(hex, colorUse(node, field));
         if (!token) {
           note(offPalette, node, `${field} ${hex}`);
           return p;
@@ -228,6 +249,15 @@ function repeatedPatterns(nodes: SceneNode[]) {
     .sort((a, b) => b.length - a.length)
     .slice(0, 10)
     .map((g) => ({ name: g[0]!.name.slice(0, 50), count: g.length, ids: g.slice(0, 40).map((n) => n.id) }));
+}
+
+/**
+ * How a paint is used, for `tokenFor`. Text and the vectors of an icon take a foreground token;
+ * everything else is a surface or a border.
+ */
+function colorUse(node: SceneNode, field: "fills" | "strokes"): ColorUse {
+  if (field === "strokes") return "stroke";
+  return node.type === "TEXT" || node.type === "VECTOR" || node.type === "BOOLEAN_OPERATION" ? "text" : "fill";
 }
 
 function insideInstance(n: BaseNode): boolean {

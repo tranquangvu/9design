@@ -1,43 +1,8 @@
+import { COLOR_USE_ORDER, type ColorUse } from "@9design/shared/constants";
+
 /** Theme colors → their tokens, so converted layers bind to the file's variables. */
 
-export type ColorUse = "fill" | "text" | "stroke";
-
-/** Which token to prefer when several share a color, per use. */
-const ORDER: Record<ColorUse, string[]> = {
-  fill: [
-    "background",
-    "card",
-    "popover",
-    "primary",
-    "secondary",
-    "muted",
-    "accent",
-    "destructive",
-    "input",
-    "border",
-    "sidebar",
-    "sidebar-primary",
-    "sidebar-accent",
-    "chart-1",
-    "chart-2",
-    "chart-3",
-    "chart-4",
-    "chart-5",
-  ],
-  text: [
-    "foreground",
-    "card-foreground",
-    "popover-foreground",
-    "muted-foreground",
-    "primary-foreground",
-    "secondary-foreground",
-    "accent-foreground",
-    "primary",
-    "destructive",
-    "sidebar-foreground",
-  ],
-  stroke: ["border", "input", "ring", "primary", "destructive", "sidebar-border"],
-};
+export type { ColorUse };
 
 const CLASS_PREFIX: Record<ColorUse, string> = { fill: "bg-", stroke: "border-", text: "text-" };
 
@@ -82,6 +47,6 @@ export class Binder {
           : undefined;
       if (named && names.includes(named)) fromClass = named;
     }
-    return `$${fromClass ?? ORDER[use].find((t) => names.includes(t)) ?? names[0]}${alpha}`;
+    return `$${fromClass ?? COLOR_USE_ORDER[use].find((t) => names.includes(t)) ?? names[0]}${alpha}`;
   }
 }
