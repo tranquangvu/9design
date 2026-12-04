@@ -42,7 +42,77 @@ class Names {
   }
 }
 
-export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]; truncated: boolean; note?: string }> {
+/** The Figma triggers and navigations `prototype` writes, read back under their DSL names. */
+const TRIGGER_NAMES: Record<string, string> = {
+  ON_CLICK: "click",
+  ON_HOVER: "hover",
+  ON_PRESS: "press",
+  ON_DRAG: "drag",
+  AFTER_TIMEOUT: "after-delay",
+  MOUSE_ENTER: "mouse-enter",
+  MOUSE_LEAVE: "mouse-leave",
+  MOUSE_DOWN: "mouse-down",
+  MOUSE_UP: "mouse-up",
+  ON_KEY_DOWN: "key",
+};
+const ACTION_NAMES: Record<string, string> = {
+  NAVIGATE: "navigate",
+  OVERLAY: "overlay",
+  SWAP: "swap",
+  SCROLL_TO: "scroll-to",
+  CHANGE_TO: "change-to",
+};
+const MAX_INTERACTIONS = 60;
+
+/**
+ * What the selected layers already do when the prototype runs, in the shape `prototype` takes back.
+ * Without this the model is blind to any wiring it did not make in the turn it is in: it cannot
+ * change where a button goes, remove an overlay or review a flow, and a redraw keeps interactions
+ * (`keep-proto.ts`) that nothing can then edit.
+ */
+async function interactionsOf(nodes: SceneNode[]): Promise<Out[]> {
+  const out: Out[] = [];
+  for (const node of nodes) {
+    if (!("reactions" in node)) continue;
+    for (const r of (node as SceneNode & ReactionMixin).reactions) {
+      const trigger = r.trigger && TRIGGER_NAMES[r.trigger.type];
+      if (!trigger) continue;
+      for (const a of r.actions ?? []) {
+        if (out.length >= MAX_INTERACTIONS) return out;
+        const action =
+          a.type === "NODE"
+            ? ACTION_NAMES[a.navigation ?? "NAVIGATE"]
+            : a.type === "BACK"
+              ? "back"
+              : a.type === "CLOSE"
+                ? "close"
+                : a.type === "URL"
+                  ? "url"
+                  : a.type === "SET_VARIABLE_MODE"
+                    ? "set-mode"
+                    : undefined;
+        if (!action) continue;
+        const target =
+          a.type === "NODE" && a.destinationId ? await figma.getNodeByIdAsync(a.destinationId).catch(() => null) : null;
+        out.push({
+          nodeId: node.id,
+          layer: node.name.slice(0, 50),
+          trigger,
+          action,
+          ...(r.trigger?.type === "AFTER_TIMEOUT" ? { delayMs: Math.round(r.trigger.timeout * 1000) } : {}),
+          ...(a.type === "NODE" && a.destinationId ? { targetId: a.destinationId } : {}),
+          ...(target ? { target: target.name.slice(0, 50) } : {}),
+          ...(a.type === "URL" ? { url: a.url } : {}),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export async function serializeSelection(
+  ids?: string[],
+): Promise<{ nodes: Out[]; truncated: boolean; interactions?: Out[]; note?: string }> {
   const selection = ids?.length
     ? ((await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter(
         (n) => n && n.type !== "PAGE" && n.type !== "DOCUMENT",
@@ -56,6 +126,7 @@ export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]
     };
   const nodes: Out[] = [];
   const names = new Names();
+  const reactive: SceneNode[] = [];
   let truncated = false;
 
   const walk = async (node: SceneNode, parent: string | null) => {
@@ -64,12 +135,14 @@ export async function serializeSelection(ids?: string[]): Promise<{ nodes: Out[]
       return;
     }
     nodes.push(await toDsl(node, parent, names));
+    if ("reactions" in node && (node as SceneNode & ReactionMixin).reactions.length) reactive.push(node);
     if ("children" in node && node.type !== "INSTANCE") {
       for (const child of node.children) await walk(child, node.id);
     }
   };
   for (const node of selection) await walk(node, null);
-  return { nodes, truncated };
+  const interactions = await interactionsOf(reactive);
+  return { nodes, truncated, ...(interactions.length ? { interactions } : {}) };
 }
 
 async function toDsl(node: SceneNode, parent: string | null, names: Names): Promise<Out> {

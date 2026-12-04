@@ -565,6 +565,11 @@ describe("agent turn", () => {
             },
           ],
           truncated: false,
+          // What the selection already does when the prototype runs: the HTML cannot carry a Figma
+          // reaction, so it comes with the selection and the model keeps or changes it on purpose.
+          interactions: [
+            { nodeId: "5:3", layer: "Cta", trigger: "click", action: "navigate", targetId: "6:1", target: "Checkout" },
+          ],
         };
       }
       if (name === "node_info") return { nodes: [{ id: "5:1", name: "Hero", type: "FRAME", width: 960, height: 300 }] };
@@ -601,6 +606,8 @@ describe("agent turn", () => {
       '<div class="flex flex-col items-start gap-6 p-12 w-[960px] bg-[#FFFFFF]" data-figma-id="5:1" data-name="Hero">',
     );
     expect(text).toContain('data-figma-id="5:2">Ship faster</p>');
+    expect(text).toContain('<!-- "Cta" 5:3: click → navigate to "Checkout" (6:1) -->');
+    expect(text).toContain("change them with the prototype tool");
     if (chrome) {
       expect(calls.map((c) => c.name)).toEqual(["get_selection", "node_info", "render"]);
       expect(calls[2]!.input.replaceId).toBe("5:1");
