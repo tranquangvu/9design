@@ -455,6 +455,13 @@ export function installFakeFigma(): FakeFigma {
       return Promise.resolve(node && !node.removed ? node : null);
     },
     getStyleByIdAsync: (id: string) => Promise.resolve(styleById(id)),
+    // Figma Motion (Beta): enough of it for get_design_context to list the presets.
+    motion: {
+      figmaAnimationStyles: () => [
+        { name: "motion.preset_name.opacity", description: "Fades in or out.", props: { opacityVisible: "boolean" } },
+        { name: "motion.preset_name.scale", description: "Scales in or out.", props: { scaleVisible: "boolean" } },
+      ],
+    },
     getLocalTextStylesAsync: () => Promise.resolve(textStyles),
     getLocalPaintStylesAsync: () => Promise.resolve(paintStyles),
     getLocalEffectStylesAsync: () => Promise.resolve(effectStyles),

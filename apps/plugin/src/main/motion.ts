@@ -403,17 +403,27 @@ export async function motion(input: MotionInput) {
   };
 }
 
-/** Figma animation styles for get_design_context (empty when Motion is unavailable). */
-export function animationStyles(): { name: string; description?: string; props?: Record<string, string> }[] {
+/**
+ * Figma animation styles for get_design_context (empty when Motion is unavailable). Their names
+ * only unless asked: the seven built-in presets document every prop they take, which is ~3.4k
+ * tokens of a reply that only a motion turn can use.
+ */
+export function animationStyles(
+  withProps: boolean,
+): { name: string; description?: string; props?: Record<string, string> }[] {
   try {
     return motionApi()
       .figmaAnimationStyles()
       .slice(0, 60)
-      .map((s) => ({
-        name: s.name,
-        ...(s.description ? { description: s.description } : {}),
-        ...(s.props ? { props: { ...s.props } } : {}),
-      }));
+      .map((s) =>
+        withProps
+          ? {
+              name: s.name,
+              ...(s.description ? { description: s.description } : {}),
+              ...(s.props ? { props: { ...s.props } } : {}),
+            }
+          : { name: s.name },
+      );
   } catch {
     return [];
   }

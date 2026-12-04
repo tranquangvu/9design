@@ -1,4 +1,5 @@
 import type { CanvasToolName, DesignSystem, DesignSystemState, RenderResult } from "@9design/shared";
+import { ICON_COMPONENT_PREFIX } from "@9design/shared/constants";
 import { fetchIcon } from "../assets";
 import { htmlToDsl } from "../html";
 import { ICON_COMPONENT_SIZE, ICON_REF } from "./components";
@@ -42,7 +43,7 @@ const DEFAULT_ICONS = [
 /** What the Button component's icon slots show by default. */
 export const SLOT_ICONS = { leading: "plus", trailing: "arrow-right", only: "plus" } as const;
 
-export const iconComponentName = (icon: string) => `Icon / ${icon}`;
+export const iconComponentName = (icon: string) => `${ICON_COMPONENT_PREFIX}${icon}`;
 
 export const defaultIcons = (ds: DesignSystem) => DEFAULT_ICONS.map((n) => iconName(ds, n));
 

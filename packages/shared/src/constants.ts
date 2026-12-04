@@ -142,3 +142,11 @@ export function tokenForUse(names: readonly string[], use: ColorUse): string | n
   for (const name of names) if (!KNOWN_ROLES.has(name)) return name;
   return null;
 }
+
+/**
+ * Icons a Button swaps into its slots are components of their own, named after their Iconify id
+ * ("Icon / lucide:arrow-right"). get_design_context counts them instead of listing them: a design
+ * places an icon with `<iconify-icon icon="…">` or an icon node, never by component id, so 60 of
+ * them cost ~2k tokens of a reply the model cannot use.
+ */
+export const ICON_COMPONENT_PREFIX = "Icon / ";
