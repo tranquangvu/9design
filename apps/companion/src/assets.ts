@@ -46,7 +46,9 @@ export async function resolveAssets(tool: ToolName, input: unknown): Promise<Ass
   const fills =
     tool === "render"
       ? nodes.map((n) => ("fill" in n ? n.fill : undefined))
-      : (input as UpdateInput).changes.map((c) => c.set.fill);
+      : // `changes` has a default in the schema, so a model's input always carries it; a companion
+        // command that calls the tool directly (a delete, say) is not parsed and may leave it out.
+        ((input as UpdateInput).changes ?? []).map((c) => c.set.fill);
   const icons = unique(nodes.flatMap((n) => (n.type === "icon" ? [n.icon] : [])));
   // figma://node/<id> images are exported by the plugin itself.
   const images = unique([

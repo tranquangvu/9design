@@ -136,6 +136,16 @@ function viewportNote(targets: ReviewTarget[]): string {
   return `\nThe same design is on the canvas at other widths (${widths}): screenshot and check_design every one of them. A layout only breaks at some widths (cramped columns, wrapped navigation, text over images, tap targets too small on a phone). File each problem once, naming the widths it shows at, and say in \`keep\` what holds up across widths.\n`;
 }
 
+/**
+ * A design bound to the theme's tokens has to work in both of its modes, and a screenshot shows one
+ * of them. `check_design` measures the colors in the other mode too and marks what only goes wrong
+ * there; without this the reviewer reads such a finding as a false positive, because the screenshot
+ * in front of it looks right.
+ */
+const MODE_NOTE = `
+A finding from check_design with a \`mode\` (e.g. "Dark") is measured in the theme's other variable mode: the design is bound to Light and Dark, and the screenshots show only the one it is drawn in. Trust the measurement over the screenshot for those, file them under color, and give the fix as the token to bind (a layer that keeps a literal color, or one bound to a surface token where a foreground token belongs), never as a new hex.
+`;
+
 /** The reviewer's prompt: what to review, the rubric, and in later rounds the issues to give verdicts on. */
 export function reviewPrompt(
   review: Review,
@@ -168,7 +178,7 @@ Give a verdict for each by its number in \`verdicts\`, judged only by fresh scre
 
 `
     : ""
-}You can look (screenshot, check_design, get_design_context) but not edit. Follow the rubric below, then call submit_review exactly once and stop.
+}${MODE_NOTE}You can look (screenshot, check_design, get_design_context) but not edit. Follow the rubric below, then call submit_review exactly once and stop.
 
 <skill name="design-review">
 ${rubric}

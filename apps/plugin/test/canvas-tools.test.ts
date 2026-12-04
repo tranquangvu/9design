@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AuditInput, FindLayersInput, PrototypeInput, RenderInput, UpdateInput } from "@9design/shared";
+import type {
+  AuditInput,
+  CheckDesignInput,
+  FindLayersInput,
+  PrototypeInput,
+  RenderInput,
+  UpdateInput,
+} from "@9design/shared";
 import { installFakeFigma, type Fake } from "./fake-figma";
 
 /**
@@ -13,6 +20,7 @@ const { findLayers } = await import("../src/main/find");
 const { update } = await import("../src/main/update");
 const { PrototypeVariables } = await import("../src/main/proto-vars");
 const { auditDesignSystem } = await import("../src/main/audit");
+const { checkDesign } = await import("../src/main/check");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -306,5 +314,76 @@ describe("audit_design_system", () => {
     expect(result.offSystem.colors.examples.map((e) => e.value)).toContain(
       "fills #FFFFFF (background, card: no text token)",
     );
+  });
+});
+
+describe("check_design in the theme's other mode", () => {
+  /** shadcn's neutral palette, Light and Dark, as `gen-themes` writes it into a file. */
+  const theme = () => {
+    const collection = fake.collection("Theme");
+    const dark = collection.addMode("Dark");
+    const rgb = (hex: string) => ({
+      r: parseInt(hex.slice(1, 3), 16) / 255,
+      g: parseInt(hex.slice(3, 5), 16) / 255,
+      b: parseInt(hex.slice(5, 7), 16) / 255,
+      a: 1,
+    });
+    const color = (name: string, light: string, night: string) => {
+      const v = fake.variable(name, "COLOR");
+      v.setValueForMode(collection.defaultModeId, rgb(light));
+      v.setValueForMode(dark, rgb(night));
+      return v;
+    };
+    color("background", "#FFFFFF", "#0A0A0A");
+    color("foreground", "#0A0A0A", "#FAFAFA");
+    // The card is white in light and near-black in dark: a color that only suits one of them breaks.
+    color("card", "#FFFFFF", "#171717");
+    color("card-foreground", "#0A0A0A", "#FAFAFA");
+    return collection;
+  };
+
+  const card = (textColor: string) => ({
+    nodes: [
+      { id: "s", parent: null, name: "Pricing", type: "frame", layout: "vertical", width: 390, fill: "$background" },
+      { id: "c", parent: "s", name: "Card", type: "frame", layout: "vertical", padding: 16, fill: "$card" },
+      { id: "t", parent: "c", name: "Plan", type: "text", text: "Pro", color: textColor, fontSize: 16 },
+    ],
+  });
+
+  it("finds a hard-coded color that only fails in the other mode", async () => {
+    theme();
+    // #0A0A0A reads perfectly on the white card and is unreadable on the dark one. This is what a
+    // model writes when it puts a literal color in the HTML instead of a token.
+    const root = (await render(card("#0A0A0A") as RenderInput)).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+
+    expect(result.otherMode).toBe("Dark");
+    const night = result.findings.filter((f) => f.mode === "Dark");
+    expect(night.map((f) => `${f.rule} ${f.layer}`)).toEqual(["low-contrast Plan"]);
+    // Nothing is wrong in the mode the design is drawn in.
+    expect(result.findings.filter((f) => f.rule === "low-contrast" && !f.mode)).toEqual([]);
+  });
+
+  it("says nothing about the other mode when both work", async () => {
+    theme();
+    const root = (await render(card("$card-foreground") as RenderInput)).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+
+    expect(result.otherMode).toBe("Dark");
+    expect(result.findings.filter((f) => f.mode)).toEqual([]);
+  });
+
+  it("leaves the result alone in a file with one mode", async () => {
+    fake.collection("Theme");
+    const v = fake.variable("background", "COLOR");
+    v.setValueForMode("mode-1", { r: 1, g: 1, b: 1, a: 1 });
+    const root = (await render(card("#0A0A0A") as RenderInput)).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+
+    expect(result.otherMode).toBeUndefined();
+    expect(result.findings.filter((f) => f.mode)).toEqual([]);
   });
 });
