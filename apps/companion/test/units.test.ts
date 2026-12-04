@@ -1144,7 +1144,7 @@ describe("the tools a turn is given", () => {
     expect(chatCanvasTools(undefined)).toEqual(chatCanvasTools("figma"));
   });
 
-  it("gives a page turn the tools its prompt asks for, and 8k fewer tokens of schema", () => {
+  it("gives a page turn the tools its prompt asks for, and about half the schema", () => {
     // The flow and job prompts say: call render_html once, check it with a screenshot, fix problems.
     expect(JOB_TOOLS.local).toContain("render_html");
     expect(JOB_TOOLS.canvas).toEqual(expect.arrayContaining(["render", "update", "screenshot", "check_design"]));
@@ -1155,7 +1155,11 @@ describe("the tools a turn is given", () => {
 
     const full = cost(toolSpecs(DEFAULT_LOCAL_TOOLS));
     const job = cost(toolSpecs(JOB_TOOLS.local, JOB_TOOLS.canvas));
-    expect(full).toBeGreaterThan(19_000); // the whole set, sent again on every step of every turn
-    expect(full - job).toBeGreaterThan(8_000); // what a page turn no longer pays, per page
+    // The whole set is the largest fixed cost of a turn (~19k today), re-sent on every step. Both
+    // bounds are deliberately loose, and the saving is a share rather than a token count: making these
+    // schemas smaller is the point of this work, and a threshold at today's measurement would turn the
+    // next trim into a failing test.
+    expect(full).toBeGreaterThan(12_000);
+    expect(full - job).toBeGreaterThan(full * 0.4); // what a page turn no longer pays, per page
   });
 });
