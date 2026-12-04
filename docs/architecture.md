@@ -311,6 +311,7 @@ Flows generalize to jobs: `Flow.kind` is `flow` (screens of an app, linked as a 
   - The product's reviewer scores each design.
   - `results.json`, `summary.md` (with the change since the previous run) and screenshots go to `~/.9design/evals/<time>/`.
 - **`9design doctor`** checks Node, the browser, models and CLIs, the port, permissions, the keychain, photo and Figma keys, and the version.
+- **`9design plugin [dir]`** (`claude-plugin.ts`) writes the built-in skills as a Claude Code plugin in `~/.9design/claude-plugin`: `.claude-plugin/marketplace.json`, `plugins/9design/.claude-plugin/plugin.json` and `skills/<name>/SKILL.md` with its `references/`, then prints the two `/plugin` commands. Only built-in skills and only their Markdown: a plugin is config Claude Code acts on, so a `hooks:` key is stripped, nothing executable is copied, and the pairing token stays out of the folder (the canvas tools come from the MCP server, registered with `9design claude-code`).
 
 ## Learning and collaboration
 

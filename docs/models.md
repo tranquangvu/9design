@@ -48,3 +48,11 @@ claude mcp add --transport http --scope user 9design http://localhost:7777/mcp \
 ```
 
 Then ask Claude Code: *"Use 9design to design an onboarding flow in my open Figma file."* Tool calls go to the file you interacted with last.
+
+9design's design skills also install into Claude Code on their own, as a plugin:
+
+```bash
+9design plugin
+```
+
+That writes them to `~/.9design/claude-plugin` and prints the two commands to run (`/plugin marketplace add …`, `/plugin install 9design@9design`). Claude Code then loads a skill when a request matches it, and `/9design:<skill>` invokes one on purpose. The plugin is guidance only and holds no credentials: to draw in Figma from there, register the MCP server above as well.

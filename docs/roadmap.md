@@ -53,6 +53,7 @@
 - Locked-down page: CSP without scripts, request interception (document, Google Fonts, SSRF-guarded images only)
 - Richer DSL for every model: gradients and image fills, fill lists, shadow lists and inner shadows, layer/background blur, per-corner radius, per-side and dashed strokes, negative gaps, absolute children, italic, decoration, text case, max lines, spans
 - `9design convert` and `9design browser` for debugging
+- `::before`/`::after` become real layers; rotation for absolutely positioned layers; CSS grids of rows and columns become Figma grid auto layout; a CSS variable named after a file token binds to it
 
 ## Design system setup ✅
 
@@ -84,6 +85,7 @@
 - Install Claude Code-format skills from a GitHub repository, folder or `SKILL.md` link (all projects or one project); every SKILL.md in a repo becomes a skill; text kept within a budget, binaries skipped, nothing executed
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
+- `9design plugin` packages the built-in skills as a Claude Code plugin (marketplace + plugin manifest, `skills/<name>/SKILL.md` with its references); Markdown only, `hooks:` stripped, no credentials in the folder
 
 ## Web and app platforms ✅
 
@@ -143,11 +145,14 @@
 - ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
 - ⬜ Tray icon with status and quick actions
 
+## Project examples ✅
+
+- `/example [name]` and `save_example` keep an approved design as the HTML + Tailwind that would draw it again (`projects/<id>/examples/<name>.md`, editable by hand)
+- The system prompt lists names, titles and notes; `load_example` hands one over in full, so later designs of the same kind follow the project's own language instead of the model's taste
+
 ## Next
 
-- **HTML conversion:** `::before`/`::after` boxes, rotation (for absolutely positioned layers only — it fights auto layout), Figma grid auto layout, CSS variables mapped to file tokens automatically
-- **Reference frames:** "save as example" to keep few-shot DSL samples per project
-- **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
+- What is left is distribution: the ⬜ items of [Phase 3](#phase-3-distribution-in-progress). Nothing else is planned yet.
 
 ## Known limitations
 
