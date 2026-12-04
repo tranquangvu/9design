@@ -21,6 +21,7 @@ const { update } = await import("../src/main/update");
 const { PrototypeVariables } = await import("../src/main/proto-vars");
 const { auditDesignSystem } = await import("../src/main/audit");
 const { checkDesign } = await import("../src/main/check");
+const { runTool } = await import("../src/main/tools");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -385,5 +386,51 @@ describe("check_design in the theme's other mode", () => {
 
     expect(result.otherMode).toBeUndefined();
     expect(result.findings.filter((f) => f.mode)).toEqual([]);
+  });
+});
+
+describe("get_design_context", () => {
+  /** A main component with a name, as the file would hold it. */
+  const component = (name: string) => {
+    const c = figma.createComponent();
+    c.name = name;
+    figma.currentPage.appendChild(c);
+    return c;
+  };
+
+  it("counts the icon components instead of listing them, and sends animation props only when asked", async () => {
+    component("Button");
+    component("Card");
+    for (const icon of ["lucide:plus", "lucide:x", "lucide:check"]) component(`Icon / ${icon}`);
+
+    const context = (await runTool("get_design_context", {}, {})) as {
+      components: { name: string }[];
+      iconComponents?: string;
+      animationStyles: { name: string; props?: unknown }[];
+    };
+    // 60 icon components are ~2k tokens of ids a design never places: it writes the Iconify id.
+    expect(context.components.map((c) => c.name)).toEqual(["Button", "Card"]);
+    expect(context.iconComponents).toContain("3 icon components");
+    expect(context.iconComponents).toContain("iconify-icon");
+    // The presets document every prop they take: their names are enough until a turn animates.
+    expect(context.animationStyles).toEqual([
+      { name: "motion.preset_name.opacity" },
+      { name: "motion.preset_name.scale" },
+    ]);
+
+    const full = (await runTool("get_design_context", { animation: true }, {})) as {
+      animationStyles: { name: string; description?: string; props?: Record<string, string> }[];
+    };
+    expect(full.animationStyles[0]).toMatchObject({
+      name: "motion.preset_name.opacity",
+      description: "Fades in or out.",
+      props: { opacityVisible: "boolean" },
+    });
+  });
+
+  it("says nothing about icon components when the file has none", async () => {
+    component("Button");
+    const context = (await runTool("get_design_context", {}, {})) as { iconComponents?: string };
+    expect(context.iconComponents).toBeUndefined();
   });
 });

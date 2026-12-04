@@ -467,6 +467,12 @@ export const GetDesignContextInput = z.object({
     .boolean()
     .optional()
     .describe("Also list components from every page (slower on big files). Default true"),
+  animation: z
+    .boolean()
+    .optional()
+    .describe(
+      "Also list what each animation style takes (its props and their defaults), for the motion tool. Default false: their names only",
+    ),
 });
 export type GetDesignContextInput = z.infer<typeof GetDesignContextInput>;
 

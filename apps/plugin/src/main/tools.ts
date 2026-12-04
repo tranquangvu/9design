@@ -23,7 +23,7 @@ import type {
   ScreenshotResult,
   UpdateInput,
 } from "@9design/shared";
-import type { AssetMap } from "@9design/shared/constants";
+import { ICON_COMPONENT_PREFIX, type AssetMap } from "@9design/shared/constants";
 import { toHex } from "./color";
 import { auditDesignSystem } from "./audit";
 import { componentize } from "./componentize";
@@ -161,7 +161,7 @@ async function screenshot({ nodeId }: ScreenshotInput): Promise<ScreenshotResult
   };
 }
 
-async function designContext({ includeComponents = true }: GetDesignContextInput) {
+async function designContext({ includeComponents = true, animation = false }: GetDesignContextInput) {
   const paintStyles = (await figma.getLocalPaintStylesAsync())
     .map((s) => {
       const p = s.paints[0];
@@ -228,15 +228,22 @@ async function designContext({ includeComponents = true }: GetDesignContextInput
         }
       : undefined;
 
+  const made = includeComponents ? await components() : undefined;
   return {
     colorVariables,
     paintStyles,
     textStyles,
     ...(numberVariables.length ? { numberVariables } : {}),
     ...(gridStyles.length ? { gridStyles } : {}),
-    components: includeComponents ? await components() : undefined,
+    components: made?.components,
+    // The icon components are counted, not listed: a design places an icon by its Iconify id.
+    ...(made?.icons
+      ? {
+          iconComponents: `${made.icons} icon components ("${ICON_COMPONENT_PREFIX}lucide:plus", …). Place an icon with <iconify-icon icon="…"> or an icon node, not by component id.`,
+        }
+      : {}),
     ...(library ? { library } : {}),
-    animationStyles: animationStyles(),
+    animationStyles: animationStyles(animation),
     hint: 'Use tokens as color values (e.g. fill: "$color/primary"), textStyle names on text nodes, and component ids in instance nodes. Padding, gap, radius and font sizes equal to a numberVariables value bind to it; put a gridStyles name on screens (gridStyle). Team library tokens work the same way ($name); library components and styles use their "lib:<key>" id.',
   };
 }
@@ -245,9 +252,15 @@ async function components() {
   await figma.loadAllPagesAsync(); // dynamic-page access: other pages are not loaded by default
   const found = figma.root.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] });
   const out: unknown[] = [];
+  let icons = 0;
   for (const c of found) {
     if (c.type === "COMPONENT" && c.parent?.type === "COMPONENT_SET") continue; // variants are listed via their set
     if (c.name.startsWith(".") || c.name.startsWith("_")) continue; // conventionally private
+    // An icon component is placed by its Iconify id, never by this id: count it and move on.
+    if (c.name.indexOf(ICON_COMPONENT_PREFIX) === 0) {
+      icons++;
+      continue;
+    }
     let properties: Record<string, unknown> = {};
     try {
       properties = Object.fromEntries(
@@ -271,7 +284,7 @@ async function components() {
     });
     if (out.length >= MAX_COMPONENTS) break;
   }
-  return out;
+  return { components: out, icons };
 }
 
 /** The outermost node below the page (or a section) that contains `node`. */
