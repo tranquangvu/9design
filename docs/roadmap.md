@@ -71,6 +71,7 @@
 - Prompts with a selection carry its HTML + Tailwind (`<selected_layers>`), produced by the canvas → HTML converter (`from-dsl.ts`); `get_selection` returns it too
 - Edits: `update` for small changes, edited HTML through `render_html` + `replaceId` for restyles; the replacement keeps the layer's place, fill sizing, absolute position, width and name
 - Lossless round trip (HTML → canvas → HTML → canvas), image URLs kept on read-back, quick suggestions for the selection in the plugin
+- `get_selection` reports what the selected layers already do in the prototype (trigger, action, destination), and the prompt's selection block carries them, so a restyle keeps the wiring and "make this open the sheet instead" has something to go on
 
 ## Plugin UI on shadcn/ui ✅
 
@@ -117,7 +118,7 @@
 - `prototype`: Smart Animate state changes and screen transitions, overlays, after-delay sequences, interactive components (change-to between variants), scrolling frames, starting points
 - `motion`: Figma Motion timelines (Beta): keyframe tracks and animation styles
 - Built-in `motion` skill; flow pages linked with Smart Animate
-- Next: verify units and Motion value types in Figma, read existing interactions back in get_selection
+- Next: verify units and Motion value types in Figma
 
 ## Design review ✅
 
@@ -144,10 +145,7 @@
 
 ## Next
 
-- **More components:** Card, Tabs, Select, Dialog, Table, Sidebar as component sets; icon slots (instance swap) for buttons
-- **Design evals:** a fixed prompt set rendered through the plugin, screenshots scored against a rubric, to measure prompt, skill and converter changes
-- **Reference images in chat:** paste a screenshot or pick a frame as visual reference (Claude Code stream-json accepts image blocks)
-- **HTML conversion:** `::before`/`::after` boxes, rotation, Figma grid auto layout, CSS variables mapped to file tokens automatically
+- **HTML conversion:** `::before`/`::after` boxes, rotation (for absolutely positioned layers only — it fights auto layout), Figma grid auto layout, CSS variables mapped to file tokens automatically
 - **Reference frames:** "save as example" to keep few-shot DSL samples per project
 - **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
 
