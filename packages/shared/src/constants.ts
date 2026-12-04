@@ -69,3 +69,52 @@ const CANVAS_TOOLS: ReadonlySet<string> = new Set<string>([...TOOL_NAMES, ...INT
 
 /** Is this a canvas tool the plugin can run? */
 export const isCanvasTool = (name: string) => CANVAS_TOOLS.has(name);
+
+/** How a color is used on a layer, which decides the token it should bind to. */
+export type ColorUse = "fill" | "text" | "stroke";
+
+/**
+ * Which theme token to prefer when several share the same color, per use. shadcn's palette repeats
+ * colors across roles — in light mode `background`, `card`, `popover` and `primary-foreground` are
+ * all white — so the hex alone cannot say which variable a paint belongs to. The use can: white on
+ * a button's label is `primary-foreground`, white behind a card is `background`.
+ *
+ * Both ends of a round trip read this list: the HTML converter when it binds a new layer
+ * (`convert-binder.ts`) and `audit_design_system` when it binds a layer that was drawn without a
+ * token, so a design that leaves 9design and comes back keeps the same names.
+ */
+export const COLOR_USE_ORDER: Record<ColorUse, readonly string[]> = {
+  fill: [
+    "background",
+    "card",
+    "popover",
+    "primary",
+    "secondary",
+    "muted",
+    "accent",
+    "destructive",
+    "input",
+    "border",
+    "sidebar",
+    "sidebar-primary",
+    "sidebar-accent",
+    "chart-1",
+    "chart-2",
+    "chart-3",
+    "chart-4",
+    "chart-5",
+  ],
+  text: [
+    "foreground",
+    "card-foreground",
+    "popover-foreground",
+    "muted-foreground",
+    "primary-foreground",
+    "secondary-foreground",
+    "accent-foreground",
+    "primary",
+    "destructive",
+    "sidebar-foreground",
+  ],
+  stroke: ["border", "input", "ring", "primary", "destructive", "sidebar-border"],
+};
