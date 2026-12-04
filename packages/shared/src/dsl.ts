@@ -127,6 +127,14 @@ const base = {
     .boolean()
     .optional()
     .describe("false hides the layer (it stays in the tree; in auto layout it takes no space)"),
+  rotation: z
+    .number()
+    .min(-180)
+    .max(180)
+    .optional()
+    .describe(
+      "Clockwise degrees, like CSS rotate (a tilted card, a ribbon). Only for absolute children and children of layout 'none' frames: a rotated layer in the flow fights auto layout, so it is ignored there",
+    ),
   toggle: z
     .string()
     .min(1)
@@ -341,6 +349,7 @@ export const UpdateProps = z
     x: z.number(),
     y: z.number(),
     position: base.position,
+    rotation: base.rotation,
     ...frameUpdateProps,
     text: textProps.text,
     textStyle: textProps.textStyle,

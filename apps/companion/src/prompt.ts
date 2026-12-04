@@ -31,7 +31,8 @@ const DESIGN_GUIDE = `# Building with render_html (new screens, pages, sections)
 - Illustrations (spot art for empty states, onboarding, features): <img data-illustration="flat illustration of a person sorting colorful notes, soft shapes, brand blue #2563EB and warm neutrals" class="size-48"> with an explicit size. Describe subject, style and colors; use the same style words for every illustration of a product. They are generated with the user's image model (a few per design), so use them where a photo does not fit, not as decoration everywhere.
 - Converted: colors with opacity, linear/radial gradients, gradient text (bg-clip-text text-transparent), multiple shadows and rings, blur, backdrop-blur, per-side borders, per-corner radius, rich inline text (strong, em, a, span), line-clamp/truncate, tables, form fields.
 - ::before/::after become real layers (a decorative one its own box, a text one part of the text it sits in); counter() and attr() content is not converted.
-- Not converted: transforms, animations, video/canvas, SVG in CSS backgrounds (use inline <svg> or <img>).
+- rotate-* is kept on absolutely positioned layers (a tilted card, a ribbon); a rotation in the flow is dropped, since it fights auto layout.
+- Not converted: transforms that scale, translate or work in 3D, animations, video/canvas, SVG in CSS backgrounds (use inline <svg> or <img>).
 - Figma wraps text greedily (text-wrap: balance/pretty are not kept). The result's lineChecks lists paragraphs that end on a lone word and headings with a stub last line: fix them by editing the copy or the width.
 - Name layers with data-name="Hero" on sections and key elements. Give elements you may edit later an id attribute: the result maps each id to its Figma id for update.
 - The file's design system: data-fill="$token", data-color="$token" (text, icons) and data-stroke="$token" bind colors to its variables or styles; <figma-instance component="<component id>" props='{"Size":"Large"}' class="w-full"></figma-instance> places a component instance (ids and properties from get_design_context).
@@ -43,7 +44,7 @@ For animation, transitions, hover states or a clickable prototype, load the moti
 
 # The DSL (render and update tools)
 - A flat list of nodes. Every node has a unique id; children set parent to an id that appears EARLIER in the list. Exactly one root (parent omitted) per render call. Only frames can have children.
-- Frames are auto-layout by default (layout: "vertical"). Use gap and padding instead of absolute positioning; position "absolute" (with x/y) takes a child out of the flow for overlays and badges.
+- Frames are auto-layout by default (layout: "vertical"). Use gap and padding instead of absolute positioning; position "absolute" (with x/y) takes a child out of the flow for overlays and badges. Such a child can also carry rotation (clockwise degrees, like CSS); a rotated layer in the flow is ignored.
 - Sizing: width/height take pixels, "fill" (stretch inside an auto-layout parent) or "hug" (fit content). Text that may wrap must use width "fill" or a fixed width.
 - fill takes a hex color, a "$token" (color variable or style from get_design_context), a gradient {type, angle, stops} or an image {type: "image", url}, or a list of them (bottom to top). shadow can be a list; blur and backdropBlur add blurs; radius and stroke width can be per corner / per side; text spans style character ranges.
 - Icons: icon nodes with Iconify ids. Photos: image nodes. Components from the file: instance nodes with componentId and properties exactly as listed by get_design_context.

@@ -71,6 +71,45 @@ describe("render", () => {
     expect(child(result.rootId, "Cta").getPluginData(LINK_KEY)).toBe("checkout");
   });
 
+  it("rotates an absolute layer the other way round, and reads the angle back", async () => {
+    const result = await render({
+      nodes: [
+        { id: "a", parent: null, name: "Card", type: "frame", layout: "vertical", width: 400, height: 300 },
+        {
+          id: "b",
+          parent: "a",
+          name: "Ribbon",
+          type: "frame",
+          layout: "none",
+          position: "absolute",
+          x: 30,
+          y: 13,
+          width: 200,
+          height: 100,
+          rotation: 10,
+        },
+      ],
+    } as RenderInput);
+
+    // The DSL counts clockwise like CSS; Figma counts counterclockwise.
+    expect(result.warnings).toEqual([]);
+    expect(child(result.rootId, "Ribbon").rotation).toBe(-10);
+    const { nodes } = await serializeSelection([result.rootId]);
+    expect((nodes as Record<string, unknown>[])[1]).toMatchObject({ x: 30, y: 13, rotation: 10 });
+  });
+
+  it("warns instead of rotating a layer that sits in an auto-layout flow", async () => {
+    const result = await render({
+      nodes: [
+        { id: "a", parent: null, name: "Row", type: "frame", layout: "horizontal", width: 400, height: 100 },
+        { id: "b", parent: "a", name: "Tile", type: "frame", layout: "none", width: 80, height: 80, rotation: 6 },
+      ],
+    } as RenderInput);
+
+    expect(child(result.rootId, "Tile").rotation).toBe(0);
+    expect(result.warnings).toEqual([expect.stringContaining("sits in an auto-layout flow")]);
+  });
+
   it("refuses a tree that is not one rooted list", async () => {
     await expect(render({ nodes: [] } as unknown as RenderInput)).rejects.toThrow(/exactly one root/);
     await expect(

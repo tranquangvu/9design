@@ -167,6 +167,8 @@ async function toDsl(node: SceneNode, parent: string | null, names: Names): Prom
   if (parent && parentNode && "layoutMode" in parentNode && (parentNode.layoutMode === "NONE" || absolute)) {
     base.x = Math.round(node.x);
     base.y = Math.round(node.y);
+    // Figma turns a layer counterclockwise around that x/y; the DSL counts clockwise, like CSS.
+    if ("rotation" in node && Math.abs(node.rotation) > 0.01) base.rotation = round(-node.rotation, 1);
   }
 
   switch (node.type) {

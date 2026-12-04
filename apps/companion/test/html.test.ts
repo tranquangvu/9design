@@ -312,15 +312,48 @@ describe("html: box tree → DSL", () => {
     expect(nodes.filter((n: any) => n.parent === nodes[0].id).map((n: any) => n.width)).toEqual([100, 100, 100]);
   });
 
-  it("warns about transforms, including Tailwind v4's individual rotate / scale / translate", () => {
+  it("warns about the transforms it cannot keep (translate, scale, 3D)", () => {
+    // The extractor resolves a plain rotation into `rot` and leaves the style at "none"; what still
+    // arrives as a transform is something the DSL has no place for.
     const box = (over: Record<string, string>) =>
       el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)", ...over }), [], { autoW: false, autoH: false });
     const warned = (over: Record<string, string>) =>
       convert(el(0, 0, 100, 100, S(), [box(over)]), { width: 100 }).warnings.some((w) => w.includes("transforms"));
     expect(warned({ transform: "matrix(1, 0, 0, 1, 10, 0)" })).toBe(true);
-    expect(warned({ rotate: "3deg" })).toBe(true);
+    expect(warned({ scale: "1.5" })).toBe(true);
     expect(warned({ translate: "-50% 0px" })).toBe(true);
-    expect(warned({ transform: "none", rotate: "none", scale: "none", translate: "none" })).toBe(false);
+    expect(warned({ rotate: "none" })).toBe(false);
+  });
+
+  it("rotates an absolutely positioned layer, placing it where the browser drew it", () => {
+    // A tilted ribbon: the measured rect is the box before the rotation, and CSS turns it around
+    // its center, so the layer's x/y (the corner Figma turns it around) moves.
+    const ribbon = el(20, 30, 200, 100, S({ position: "absolute", "background-color": "rgb(0, 0, 0)" }), [], {
+      autoW: false,
+      autoH: false,
+      rot: 10,
+    });
+    const card = el(0, 0, 400, 300, S({ display: "flex", "flex-direction": "column" }), [
+      el(0, 0, 400, 40, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false }),
+      ribbon,
+    ]);
+    const { nodes, warnings } = convert(el(0, 0, 400, 300, S(), [card]), { width: 400 });
+    const rotated = nodes.find((n: any) => n.rotation !== undefined) as any;
+    expect(rotated).toMatchObject({ position: "absolute", rotation: 10, width: 200, height: 100 });
+    expect(rotated.x).toBeCloseTo(30.2, 1);
+    expect(rotated.y).toBeCloseTo(13.39, 1);
+    expect(warnings).toEqual([]);
+  });
+
+  it("drops a rotation in the flow, where it would fight auto layout", () => {
+    const tilted = el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)" }), [], {
+      autoW: false,
+      autoH: false,
+      rot: 6,
+    });
+    const { nodes, warnings } = convert(el(0, 0, 100, 100, S(), [tilted]), { width: 100 });
+    expect(nodes.some((n: any) => n.rotation !== undefined)).toBe(false);
+    expect(warnings).toEqual(["rotation is kept only on absolutely positioned layers (it fights auto layout)"]);
   });
 
   it("turns uneven vertical gaps into a gap plus spacers, and stretches full-width children", () => {

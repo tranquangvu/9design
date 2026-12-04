@@ -43,6 +43,8 @@ export interface Base extends RawRect {
   fixed: boolean;
   z: number;
   names: string[];
+  /** Clockwise degrees, kept only on absolutely positioned items (rotation fights auto layout). */
+  rot: number;
 }
 
 export interface TextItem extends Base {
@@ -89,6 +91,8 @@ export interface Placement {
   width: Sizing;
   height: Sizing;
   absolute?: { x: number; y: number };
+  /** Clockwise degrees (absolute children only). */
+  rotation?: number;
   /** Space absorbed from the parent's uneven gaps, added outside the child's own geometry. */
   extraPad?: Pad;
 }
@@ -115,11 +119,30 @@ export const EMPTY_BASE: Base = {
   fixed: false,
   z: 0,
   names: [],
+  rot: 0,
 };
 
 // ---------- geometry ----------
 
 export const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * CSS turns a box around its center, Figma around the x/y the layer is placed at. Both helpers
+ * convert between those two placements of the same rotated box (degrees clockwise, as CSS counts).
+ */
+export function rotatedTopLeft(x: number, y: number, w: number, h: number, degrees: number) {
+  const a = (degrees * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return { x: x + w / 2 - (w / 2) * cos + (h / 2) * sin, y: y + h / 2 - (w / 2) * sin - (h / 2) * cos };
+}
+
+export function unrotatedTopLeft(x: number, y: number, w: number, h: number, degrees: number) {
+  const a = (degrees * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return { x: x + (w / 2) * cos - (h / 2) * sin - w / 2, y: y + (w / 2) * sin + (h / 2) * cos - h / 2 };
+}
 
 export const meets = (a: RawRect, b: RawRect) =>
   a.x < b.x + b.w - EPS && b.x < a.x + a.w - EPS && a.y < b.y + b.h - EPS && b.y < a.y + a.h - EPS;

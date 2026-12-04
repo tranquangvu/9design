@@ -1,4 +1,5 @@
 import { TAILWIND_FONT_WEIGHT, TAILWIND_SPACING, TAILWIND_TEXT, THEME_TOKENS } from "@9design/shared";
+import { unrotatedTopLeft } from "./convert-items";
 
 /**
  * Canvas → HTML + Tailwind: the inverse of render_html, for editing a
@@ -128,14 +129,18 @@ export function dslToHtml(nodes: N[], opts: FromDslOptions = {}): { id: string; 
           cls.push("shrink-0");
       }
     };
+    const turn = typeof n.rotation === "number" && Math.abs(n.rotation) > 0.01 ? n.rotation : 0;
     if (n.position === "absolute" || (parent && parent.layout === "none" && typeof n.x === "number")) {
+      // CSS turns the box around its center, Figma around the corner x/y names: left/top is the
+      // box before the rotation, so the browser lays it out where Figma draws it.
+      const at =
+        turn && typeof n.width === "number" && typeof n.height === "number"
+          ? unrotatedTopLeft(n.x ?? 0, n.y ?? 0, n.width, n.height, turn)
+          : { x: n.x ?? 0, y: n.y ?? 0 };
       // Fixed layers of the screen (the root) are position: fixed; elsewhere they stay absolute.
-      cls.push(
-        n.fixed && parent && !parent.parent ? "fixed" : "absolute",
-        `left-[${px(n.x ?? 0)}]`,
-        `top-[${px(n.y ?? 0)}]`,
-      );
+      cls.push(n.fixed && parent && !parent.parent ? "fixed" : "absolute", `left-[${px(at.x)}]`, `top-[${px(at.y)}]`);
     }
+    if (turn) cls.push(`rotate-[${Math.round(turn * 100) / 100}deg]`);
     if (typeof n.opacity === "number" && n.opacity < 1) style.push(`opacity:${n.opacity}`);
     if (n.visible === false) cls.push("hidden");
 

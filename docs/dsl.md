@@ -120,6 +120,8 @@ Inside a frame marked `component`: `visible: false` hides a layer, `toggle: "Lea
 
 `name` (layer name, defaults to `id`), `opacity` (0–1), `x`/`y` (children of `layout: "none"` frames, or absolute children), and `position`: `"absolute"` takes a child of an auto-layout frame out of the flow (`layoutPositioning = ABSOLUTE`) and places it at `x`/`y` relative to the parent: badges, overlays, floating buttons. `fixed: true` keeps an absolute child (or a child of a `layout: "none"` frame) in place while its frame scrolls in the prototype: the plugin moves fixed children to the end of the frame (on top) and sets `numberOfFixedChildren`; reading a frame back marks its last `numberOfFixedChildren` children `fixed`.
 
+`rotation` turns a layer by that many degrees clockwise, the way CSS counts them. It applies only to absolute children and to children of `layout: "none"` frames; in an auto-layout flow Figma re-lays the layer out by its bounding box, which is wider and taller than the layer itself, so it would push its siblings around — the plugin warns and leaves it unrotated. Figma counts counterclockwise and turns the layer around the `x`/`y` it is placed at, while CSS turns a box around its center, so the plugin negates the angle and the HTML converter places the rotated corner (`rotatedTopLeft` / `unrotatedTopLeft` in `convert-items.ts`).
+
 ## Sizing
 
 `size` = number (px) | `"fill"` | `"hug"`.

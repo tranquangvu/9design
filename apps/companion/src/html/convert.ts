@@ -19,6 +19,7 @@ import {
   padValue,
   pads,
   r2,
+  rotatedTopLeft,
   sameRect,
   snapPads,
   solidBehind,
@@ -268,6 +269,7 @@ class Converter {
       fixed: pos === "fixed",
       z: parseInt(el.s["z-index"] ?? "", 10) || 0,
       names: [el.a["data-name"] ?? ""].filter(Boolean),
+      rot: el.rot ?? 0,
     };
   }
 
@@ -281,6 +283,12 @@ class Converter {
       this.note("CSS transforms are ignored");
 
     const base = this.base(el);
+    // Figma re-lays out a rotated child by its bounding box, which is wider and taller than the
+    // layer: in a flow it would push its siblings around. Only absolute layers keep the angle.
+    if (base.rot && !base.absolute) {
+      this.note("rotation is kept only on absolutely positioned layers (it fights auto layout)");
+      base.rot = 0;
+    }
     if (el.src !== undefined) return [{ ...base, k: "img", el }];
     if (el.svg !== undefined) return [{ ...base, k: "svg", el }];
     if (el.icon !== undefined) return [{ ...base, k: "icon", el }];
@@ -319,6 +327,7 @@ class Converter {
           absolute: base.absolute,
           fixed: base.fixed || only!.fixed,
           z: base.z,
+          rot: base.rot || only!.rot,
           names: [...base.names, ...only!.names],
           grow: only!.grow || base.grow,
         },
@@ -482,6 +491,7 @@ class Converter {
       if (parent?.auto) out.position = "absolute";
       out.x = r2(place.absolute.x);
       out.y = r2(place.absolute.y);
+      if (place.rotation) out.rotation = r2(place.rotation);
       if (item.fixed) out.fixed = true;
     }
     return out;
@@ -518,7 +528,11 @@ class Converter {
     const position = (a: Item): Placement => ({
       width: a.k === "text" ? (a.lines > 1 ? r2(a.wrapW) : "hug") : r2(a.w),
       height: r2(a.h),
-      absolute: { x: a.x - item.x, y: a.y - item.y },
+      // The measured rect is the unrotated box; Figma turns the layer around the corner it is placed at.
+      absolute: a.rot
+        ? rotatedTopLeft(a.x - item.x, a.y - item.y, a.w, a.h, a.rot)
+        : { x: a.x - item.x, y: a.y - item.y },
+      ...(a.rot ? { rotation: a.rot } : {}),
     });
     if (back.length && layout) {
       // Emitted after the flow they would end up on top; move them to just after the frame itself.

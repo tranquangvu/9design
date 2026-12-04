@@ -440,7 +440,15 @@ export const hasTextKeys = (p: Props) => TEXT_KEYS.some((k) => p[k] !== undefine
 
 export function applyLayoutPlacement(
   node: SceneNode,
-  p: { width?: Size; height?: Size; x?: number; y?: number; id?: string; position?: "auto" | "absolute" },
+  p: {
+    width?: Size;
+    height?: Size;
+    x?: number;
+    y?: number;
+    id?: string;
+    position?: "auto" | "absolute";
+    rotation?: number;
+  },
   ctx: Ctx,
   defaults: { width?: Size; height?: Size } = {},
 ) {
@@ -459,16 +467,39 @@ export function applyLayoutPlacement(
 
   if (node.type === "TEXT") {
     const width = p.width ?? defaults.width;
-    if (width === undefined) return;
-    if (width === "hug") node.textAutoResize = "WIDTH_AND_HEIGHT";
-    else {
-      setAxis(node, "width", width, parentAuto, label, ctx);
-      node.textAutoResize = "HEIGHT";
+    if (width !== undefined) {
+      if (width === "hug") node.textAutoResize = "WIDTH_AND_HEIGHT";
+      else {
+        setAxis(node, "width", width, parentAuto, label, ctx);
+        node.textAutoResize = "HEIGHT";
+      }
     }
+  } else {
+    setAxis(node, "width", p.width ?? defaults.width, parentAuto, label, ctx);
+    setAxis(node, "height", p.height ?? defaults.height, parentAuto, label, ctx);
+  }
+
+  // Last: Figma rotates a layer around the x/y it already has, and resizing a rotated node moves it.
+  if (p.rotation !== undefined) applyRotation(node, p.rotation, !parentAuto || absolute, label, ctx);
+}
+
+/**
+ * Rotation, in CSS degrees (clockwise). Figma counts counterclockwise and turns the layer
+ * around its own x/y, so the caller places the unrotated top-left corner and this negates
+ * the angle. A layer in an auto-layout flow cannot be rotated without fighting the layout:
+ * Figma re-lays it out by its bounding box, which is wider and taller than the layer.
+ */
+function applyRotation(node: SceneNode, degrees: number, placeable: boolean, label: string, ctx: Ctx) {
+  if (!("rotation" in node)) return;
+  if (!placeable) {
+    if (degrees) ctx.warnings.push(`${label} is rotated but sits in an auto-layout flow; rotation was not applied.`);
     return;
   }
-  setAxis(node, "width", p.width ?? defaults.width, parentAuto, label, ctx);
-  setAxis(node, "height", p.height ?? defaults.height, parentAuto, label, ctx);
+  try {
+    node.rotation = -degrees;
+  } catch (err) {
+    ctx.warnings.push(`Could not rotate ${label}: ${err instanceof Error ? err.message : err}`);
+  }
 }
 
 function setAxis(

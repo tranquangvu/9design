@@ -93,7 +93,9 @@ Colors are converted from whatever space Chrome reports. Tailwind v4 uses `oklch
 
 `::before` and `::after` become real elements before anything is measured (`PSEUDO_SCRIPT` in `extract.ts`): the generated content turns into the element's text (quoted strings) or an `<img>` (`url()`), the pseudo's computed styles are copied onto it as an inline style, and a stylesheet drops the original so nothing is drawn twice. A decorative pseudo (`content: ""` with a background or border) becomes a layer named "Decoration"; a text one flows with the text around it and ends up in the same string. Content a copy cannot carry — `counter()`, `attr()` Chrome leaves unresolved — is left alone and warned about.
 
-Not converted (reported as warnings): transforms, `counter()`/`attr()` pseudo-element content, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
+A plain rotation (`rotate-*`, or a `transform` that only rotates) is kept on absolutely positioned layers: the whole subtree is measured with the rotation switched off, so the rect is the box the layout gave it and the children sit in unrotated space, and the angle travels as the DSL's `rotation`. A rotation in an auto-layout flow is dropped with a warning, because Figma would re-lay the layer out by its bounding box.
+
+Not converted (reported as warnings): transforms that also scale, translate or work in 3D, `counter()`/`attr()` pseudo-element content, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
 
 ## Text measurement
 
