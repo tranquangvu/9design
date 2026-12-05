@@ -587,6 +587,36 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     expect(nodes.find((n) => n.type === "icon")).toMatchObject({ icon: "lucide:zap", size: 24, color: "#7C86FF" });
   });
 
+  it("draws ::before and ::after as real boxes, and still warns about content it cannot copy", async () => {
+    const html = `<style>
+      .bar::before { content: ""; position: absolute; left: 0; top: 4px; width: 4px; height: 20px; border-radius: 2px; background: #615FFF }
+      .arrow::after { content: " \u2192" }
+      .step::before { counter-reset: s 3; content: counter(s) ". " }
+    </style>
+    <div class="flex w-[400px] flex-col gap-2 bg-white p-6">
+      <h2 class="bar relative pl-4 text-xl">Plan</h2>
+      <p class="arrow text-sm">Read more</p>
+      <p class="step text-sm">Counter</p>
+    </div>`;
+    const { nodes, warnings } = await htmlToDsl({ html, width: 400 });
+    // A decorative ::before is a layer of its own, where the browser put it.
+    expect(byName(nodes, "Decoration")).toMatchObject({
+      type: "frame",
+      position: "absolute",
+      x: 0,
+      y: 4,
+      width: 4,
+      height: 20,
+      radius: 2,
+      fill: "#615FFF",
+    });
+    // A text ::after flows with the text around it, so it reads as one string.
+    expect((nodes.find((n: any) => n.type === "text" && n.text.startsWith("Read")) as any).text).toBe(
+      "Read more \u2192",
+    );
+    expect(warnings).toContain("::before/::after with counter() or attr() content is not converted");
+  });
+
   it("runs no scripts and makes no requests to local servers", async () => {
     const html = `
       <script>document.body.innerHTML = "<p>hacked</p>"</script>

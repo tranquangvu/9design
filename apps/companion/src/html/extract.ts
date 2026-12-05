@@ -56,6 +56,179 @@ export interface RawEl extends RawRect {
 
 export type RawNode = RawEl | RawText;
 
+/**
+ * Styles copied from a ::before / ::after onto the real element that replaces it
+ * (PSEUDO_SCRIPT). Everything that decides where the box sits, how big it is and
+ * how it looks; `content` becomes the element's text or an <img>.
+ */
+const PSEUDO_STYLES = [
+  "display",
+  "position",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "z-index",
+  "width",
+  "height",
+  "min-width",
+  "min-height",
+  "max-width",
+  "max-height",
+  "aspect-ratio",
+  "margin-top",
+  "margin-right",
+  "margin-bottom",
+  "margin-left",
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "border-top-width",
+  "border-right-width",
+  "border-bottom-width",
+  "border-left-width",
+  "border-top-style",
+  "border-right-style",
+  "border-bottom-style",
+  "border-left-style",
+  "border-top-color",
+  "border-right-color",
+  "border-bottom-color",
+  "border-left-color",
+  "border-top-left-radius",
+  "border-top-right-radius",
+  "border-bottom-right-radius",
+  "border-bottom-left-radius",
+  "background-color",
+  "background-image",
+  "background-size",
+  "background-position",
+  "background-repeat",
+  "background-clip",
+  "-webkit-background-clip",
+  "box-shadow",
+  "opacity",
+  "filter",
+  "backdrop-filter",
+  "mix-blend-mode",
+  "transform",
+  "rotate",
+  "scale",
+  "translate",
+  "overflow-x",
+  "overflow-y",
+  "object-fit",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
+  "align-self",
+  "justify-self",
+  "order",
+  "color",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "line-height",
+  "letter-spacing",
+  "text-align",
+  "text-transform",
+  "text-decoration-line",
+  "white-space",
+];
+
+/**
+ * Turn every ::before / ::after into a real element, so the rest of the pipeline
+ * measures and converts it like any other box (Figma has no pseudo-elements, and
+ * a pseudo-element has no DOM node to measure).
+ *
+ * The generated content becomes the element's text (quoted strings) or an <img>
+ * (url()); the pseudo's computed styles are copied as an inline style, and a
+ * stylesheet drops the original so nothing is drawn twice. Content a copy cannot
+ * carry — counters, unresolved attr() — is left alone: EXTRACT_SCRIPT still
+ * flags it and the converter warns about it.
+ */
+export const PSEUDO_SCRIPT = `(() => {
+  const COPY = ${JSON.stringify(PSEUDO_STYLES)};
+  // Elements that take no children (a pseudo-element on them has nowhere to go).
+  const VOID = new Set(["img", "input", "br", "hr", "svg", "iconify-icon", "figma-instance", "textarea", "select", "video", "canvas", "iframe", "source", "track", "embed", "object", "param", "area", "base", "col", "wbr", "script", "style", "link", "meta", "title", "template"]);
+
+  // A CSS string: "…" or '…', with \\" and hex (\\201C ) escapes.
+  const unescape = (raw) => {
+    let out = "";
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] !== "\\\\") { out += raw[i]; continue; }
+      const hex = /^[0-9a-fA-F]{1,6}\\s?/.exec(raw.slice(i + 1));
+      if (hex) { out += String.fromCodePoint(parseInt(hex[0], 16)); i += hex[0].length; continue; }
+      out += raw[++i] ?? "";
+    }
+    return out;
+  };
+
+  // Computed content → { text, url } (null when a copy cannot carry it).
+  const parse = (content) => {
+    let text = "", url = null, i = 0;
+    while (i < content.length) {
+      const c = content[i];
+      if (c === " " || c === "\\t" || c === "\\n") { i++; continue; }
+      if (c === "/") break; // alt text for accessibility: not drawn
+      if (c === '"' || c === "'") {
+        let j = i + 1, raw = "";
+        while (j < content.length && content[j] !== c) { if (content[j] === "\\\\") raw += content[j++]; raw += content[j++]; }
+        if (j >= content.length) return null;
+        text += unescape(raw);
+        i = j + 1;
+        continue;
+      }
+      const u = /^url\\((\\s*"([^"]*)"\\s*|\\s*'([^']*)'\\s*|([^)]*))\\)/.exec(content.slice(i));
+      if (u) { url = (u[2] ?? u[3] ?? u[4] ?? "").trim(); i += u[0].length; continue; }
+      return null; // counter(), attr() Chrome left unresolved, open-quote, …
+    }
+    return { text: text, url: url };
+  };
+
+  let made = 0;
+  for (const el of [...document.querySelectorAll("*")]) {
+    if (VOID.has(el.localName)) continue;
+    const found = [];
+    for (const which of ["before", "after"]) {
+      const cs = getComputedStyle(el, "::" + which);
+      const content = cs.content;
+      if (!content || content === "none" || content === "normal") continue;
+      const parsed = parse(content);
+      if (parsed) found.push({ which: which, cs: cs, parsed: parsed });
+    }
+    // Both pseudos are read before the first one is inserted: inserting changes the layout they resolved against.
+    for (const f of found) {
+      const node = !f.parsed.text && f.parsed.url ? document.createElement("img") : document.createElement("span");
+      if (node.localName === "img") node.setAttribute("src", f.parsed.url);
+      else {
+        node.textContent = f.parsed.text;
+        if (!f.parsed.text) node.setAttribute("data-name", "Decoration");
+      }
+      for (const prop of COPY) {
+        const value = f.cs.getPropertyValue(prop);
+        if (value) node.style.setProperty(prop, value);
+      }
+      // Chrome reports width/height as content-box values, whatever box-sizing says.
+      node.style.setProperty("box-sizing", "content-box");
+      node.setAttribute("data-9d-pseudo", f.which);
+      if (f.which === "before") el.insertBefore(node, el.firstChild);
+      else el.appendChild(node);
+      made++;
+      el.setAttribute("data-9d-host", (el.getAttribute("data-9d-host") || "") + " " + f.which);
+    }
+  }
+
+  if (made) {
+    const sheet = document.createElement("style");
+    sheet.textContent = '[data-9d-host~="before"]::before{content:none !important}[data-9d-host~="after"]::after{content:none !important}';
+    document.head.appendChild(sheet);
+  }
+  return made;
+})()`;
+
 /** Element styles read for every box. */
 export const BOX_STYLES = [
   "display",

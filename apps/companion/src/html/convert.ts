@@ -273,7 +273,9 @@ class Converter {
 
   private normalize(el: RawEl): Item[] {
     if (el.s.visibility === "hidden") return [];
-    if (el.pseudo) this.note("::before/::after content is not converted");
+    // Plain text and url() pseudo-elements became real boxes before measuring (PSEUDO_SCRIPT);
+    // what is left here is content a copy cannot carry.
+    if (el.pseudo) this.note("::before/::after with counter() or attr() content is not converted");
     // Tailwind v4 writes rotate-*, scale-* and translate-* as the individual properties, not `transform`.
     if (["transform", "rotate", "scale", "translate"].some((p) => el.s[p] && el.s[p] !== "none"))
       this.note("CSS transforms are ignored");

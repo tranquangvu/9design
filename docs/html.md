@@ -91,7 +91,9 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 
 Colors are converted from whatever space Chrome reports. Tailwind v4 uses `oklch`, and `color-mix()` resolves to `oklab`. Out-of-gamut colors are clipped to sRGB.
 
-Not converted (reported as warnings): `::before`/`::after` content, transforms, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
+`::before` and `::after` become real elements before anything is measured (`PSEUDO_SCRIPT` in `extract.ts`): the generated content turns into the element's text (quoted strings) or an `<img>` (`url()`), the pseudo's computed styles are copied onto it as an inline style, and a stylesheet drops the original so nothing is drawn twice. A decorative pseudo (`content: ""` with a background or border) becomes a layer named "Decoration"; a text one flows with the text around it and ends up in the same string. Content a copy cannot carry — `counter()`, `attr()` Chrome leaves unresolved — is left alone and warned about.
+
+Not converted (reported as warnings): transforms, `counter()`/`attr()` pseudo-element content, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
 
 ## Text measurement
 
