@@ -20,13 +20,15 @@ const PAGES: Page[] = [
   { href: "/", label: "Home", match: "/" },
   { href: "/get-started", label: "Get started", match: "/get-started" },
   { href: "/docs", label: "Documents", match: "/docs" },
-  { href: "/privacy", label: "Privacy", match: "/privacy" },
 ];
+
+/** Not one of the three: it belongs at the foot, next to GitHub, the way a policy link does. */
+const PRIVACY: Page = { href: "/privacy", label: "Privacy", match: "/privacy" };
 
 /**
  * The site's only navigation: a slim sidebar down the left edge, full height and fixed, with the
- * logo at the top, the pages as text links set vertically (read bottom to top) and GitHub at the
- * foot as an icon. A white surface against the canvas with one hairline on its right, the way
+ * logo at the top, the pages as text links set vertically (read bottom to top), and Privacy and
+ * GitHub at the foot. A white surface against the canvas with one hairline on its right, the way
  * Figma's left panel sits. On phones it folds into one button that opens the same links as a list.
  */
 export function SideRail() {
@@ -48,26 +50,13 @@ export function SideRail() {
         </Link>
         {/* The group separator of a toolbar: the logo is not one of the pages. */}
         <span aria-hidden="true" className="my-1 h-px w-5 bg-line" />
-        {PAGES.map((page) => {
-          const active = isActive(page);
-          return (
-            <Link
-              key={page.href}
-              href={page.href}
-              aria-current={active ? "page" : undefined}
-              className={`relative px-2 py-2.5 text-[13px] font-medium tracking-[0.12em] transition-colors ${
-                active ? "text-brand" : "text-muted hover:text-ink"
-              }`}
-            >
-              {active && <span aria-hidden="true" className="absolute inset-y-2.5 right-0 w-[2px] bg-brand" />}
-              {/* Vertical, read from the bottom up. */}
-              <span className="block rotate-180 [writing-mode:vertical-rl]">{page.label}</span>
-            </Link>
-          );
-        })}
+        {PAGES.map((page) => (
+          <RailLink key={page.href} page={page} active={isActive(page)} />
+        ))}
 
-        {/* GitHub sits at the foot, as a mark: it leaves the site, so it is not one of the pages. */}
-        <span aria-hidden="true" className="mt-auto mb-2 h-px w-5 bg-line" />
+        {/* The foot: the policy, then a separator, then GitHub as a mark, since it leaves the site. */}
+        <RailLink page={PRIVACY} active={isActive(PRIVACY)} className="mt-auto" />
+        <span aria-hidden="true" className="my-1 h-px w-5 bg-line" />
         <Link
           href={GITHUB_URL}
           {...externalProps(GITHUB_URL)}
@@ -102,7 +91,7 @@ export function SideRail() {
               transition={{ duration: 0.18 }}
               className="mt-2 flex w-48 flex-col gap-0.5 border border-line bg-paper p-1.5"
             >
-              {PAGES.map((page) => {
+              {[...PAGES, PRIVACY].map((page) => {
                 const active = isActive(page);
                 return (
                   <Link
@@ -123,5 +112,22 @@ export function SideRail() {
         </AnimatePresence>
       </div>
     </>
+  );
+}
+
+/** One page in the sidebar: its name set vertically, with a bar on the edge when it is the one open. */
+function RailLink({ page, active, className = "" }: { page: Page; active: boolean; className?: string }) {
+  return (
+    <Link
+      href={page.href}
+      aria-current={active ? "page" : undefined}
+      className={`relative px-2 py-2.5 text-[13px] font-medium tracking-[0.12em] transition-colors ${
+        active ? "text-brand" : "text-muted hover:text-ink"
+      } ${className}`}
+    >
+      {active && <span aria-hidden="true" className="absolute inset-y-2.5 right-0 w-[2px] bg-brand" />}
+      {/* Vertical, read from the bottom up. */}
+      <span className="block rotate-180 [writing-mode:vertical-rl]">{page.label}</span>
+    </Link>
   );
 }
