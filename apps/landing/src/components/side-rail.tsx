@@ -18,12 +18,14 @@ const PAGES: Page[] = [
   { href: "/", label: "Home", match: "/" },
   { href: "/get-started", label: "Get started", match: "/get-started" },
   { href: "/docs", label: "Documents", match: "/docs" },
+  { href: "/privacy", label: "Privacy", match: "/privacy" },
 ];
 
 /**
- * The site's only navigation: a slim rail on the left edge with the logo and the pages as text
- * links set vertically, read top to bottom. On phones it folds into one button that opens the
- * same links as a list.
+ * The site's only navigation: a slim rail at the top left with the logo and the pages as text
+ * links set vertically, read top to bottom. It is drawn as a panel on the canvas, the way Figma's
+ * toolbar is — a white surface with a hairline border, no shadow. On phones it folds into one
+ * button that opens the same links as a list.
  */
 export function SideRail() {
   const pathname = usePathname();
@@ -37,11 +39,13 @@ export function SideRail() {
     <>
       <nav
         aria-label="Site"
-        className="fixed top-1/2 left-5 z-40 hidden -translate-y-1/2 flex-col items-center gap-3 md:flex"
+        className="fixed top-6 left-5 z-40 hidden flex-col items-center gap-1 border border-line bg-paper p-1.5 md:flex"
       >
         <Link href="/" aria-label="9design home" className="flex size-8 items-center justify-center">
           <Logo className="size-6" />
         </Link>
+        {/* The group separator of a toolbar: the logo is not one of the pages. */}
+        <span aria-hidden="true" className="my-1 h-px w-5 bg-line" />
         {PAGES.map((page) => {
           const active = isActive(page);
           return (
