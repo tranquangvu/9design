@@ -6,7 +6,7 @@ Publishing is done by the owner, from the Figma desktop app, with two-factor aut
 
 ## Release check
 
-Run `pnpm release:check` before every release. It builds everything, then checks what would ship: the companion's version (package.json, `src/version.ts` and `9design --version` agree), the npm tarball (bundle, license notices, skills, README, LICENSE, CREDITS; no sources, tests, source maps or secrets; size), the plugin build (Zod-free `code.js` without `fetch`, network access only to localhost, the publish dialog's icon and cover). It ends with what still needs you: today, creating the npm organization and putting Figma's plugin id in the manifest.
+Run `pnpm release:check` before every release. It builds everything, then checks what would ship: the companion's version (package.json, `src/version.ts` and `9design --version` agree), the npm tarball (bundle, license notices, skills, README, LICENSE, CREDITS; no sources, tests, source maps or secrets; size), the plugin build (Zod-free `code.js` without `fetch`, network access only to localhost, the publish dialog's icon and cover). It ends with what still needs you.
 
 ## Before publishing: blockers
 
@@ -22,7 +22,9 @@ The dialog has four steps, and it says at the bottom what still blocks the Publi
 
 ### Plugin id
 
-The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. When Figma assigns the plugin its id (at publish time, or with Plugins → Development → New plugin), replace it in `apps/plugin/manifest.json`, rebuild (`pnpm build`) and commit it: every later update is published to that id.
+Figma issued `1710959209351547653`, and `apps/plugin/manifest.json` carries it: every later update is published to that id, so leave it alone.
+
+It came from the last step of the publish dialog, which shows the manifest's placeholder as *"Invalid ID in manifest.json"* next to a **Generate ID…** button. The button only prints the id for you to copy; it does not touch the file, so paste it into the manifest yourself and rebuild (`pnpm build`) before publishing.
 
 ### Describe your resource
 
@@ -65,6 +67,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 - **Support contact:** the owner's choice.
 - **Comments:** the owner's choice (allowed by default).
 - **Publish to:** Community (Public) is the only choice on this plan.
+- **Community profile handle:** the first publish also asks for `figma.com/@handle` (up to 15 characters), the owner's public Community profile. It is the owner's to pick.
 - **Author (Share as):** the owner picks the individual account or the team; the listing carries that name.
 - **Community Terms of Service:** the owner ticks it. So is the "I agree to share this information" box that opens the data security questions in step 3.
 
