@@ -36,6 +36,8 @@ export interface ImportedTokens {
   headingFont?: string;
   /** Token names that were read but have no slot in the design system. */
   ignored: string[];
+  /** Tokens the file sets through a `var()` alias this reader cannot resolve. */
+  aliased: ThemeToken[];
   format: "css" | "json";
 }
 
@@ -138,7 +140,13 @@ function fromCss(css: string): ImportedTokens {
     for (const d of block[2]!.matchAll(decls())) {
       const name = d[1]!;
       const value = d[2]!.trim();
-      if (/\bvar\(/.test(value)) continue; // an alias to another token: nothing to read
+      // An alias to another variable: no value to read here, so say which token it was.
+      if (/\bvar\(/.test(value)) {
+        const token = themeToken(name);
+        if (token && !theme && out.aliased.length < MAX_IGNORED && !out.aliased.includes(token))
+          out.aliased.push(token);
+        continue;
+      }
       if (readMeta(out, name, value) || theme) continue;
       const token = themeToken(name);
       const hex = token && colorHex(value);
@@ -319,13 +327,20 @@ export function importReport(result: TokenImport): string {
     `Read ${matched.light.length} light and ${matched.dark.length} dark color tokens from the ${tokens.format.toUpperCase()}.`,
   ];
   if (tokens.radius !== undefined) lines.push(`Radius: ${tokens.radius}rem.`);
-  if (result.system.font) lines.push(`Font: ${result.system.font}.`);
+  // Only what the file itself asked for: the system's own font is not news.
+  if (tokens.font && !result.unavailableFonts.includes(tokens.font)) lines.push(`Font: ${result.system.font}.`);
   if (result.unavailableFonts.length)
     lines.push(
       `Not on Google Fonts, so ${result.system.font} is kept instead: ${result.unavailableFonts.join(", ")}. Tell the user, and offer the closest curated font.`,
     );
   lines.push(`Tokens the file does not set fall back to the ${result.baseColor} palette.`);
-  const missing = THEME_TOKENS.filter((t) => !matched.light.includes(t));
+  // A token aliased in one block but given a value in another did come across.
+  const aliased = tokens.aliased.filter((t) => !matched.light.includes(t) && !matched.dark.includes(t));
+  if (aliased.length)
+    lines.push(
+      `Set through a var() alias with no value in the file (${aliased.length}): ${aliased.join(", ")}. They keep the palette's values; tell the user, so they can give those by hand if they matter.`,
+    );
+  const missing = THEME_TOKENS.filter((t) => !matched.light.includes(t) && !aliased.includes(t));
   if (missing.length) lines.push(`Not in the file (${missing.length}): ${missing.join(", ")}.`);
   if (tokens.ignored.length)
     lines.push(
@@ -337,6 +352,7 @@ export function importReport(result: TokenImport): string {
 const empty = (format: ImportedTokens["format"]): ImportedTokens => ({
   colors: { light: {}, dark: {} },
   ignored: [],
+  aliased: [],
   format,
 });
 
