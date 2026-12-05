@@ -1,3 +1,6 @@
+/** Where this site is deployed; metadata and anything quoting an absolute URL needs it. */
+export const SITE_URL = "https://9design.vercel.app";
+
 /** Links used across the site; the repository is the source of truth until the plugin is published. */
 export const GITHUB_URL = "https://github.com/tranquangvu/9design";
 export const DOCS_URL = `${GITHUB_URL}/tree/main/docs`;
@@ -15,9 +18,11 @@ export const FIGMA_COMMUNITY_URL = "https://www.figma.com/community/plugin/17109
 
 /**
  * The privacy policy. It lives on this site because the Figma Community listing and its data
- * security form need a public URL, and PRIVACY.md in the repository is not one.
+ * security form need a public URL, and PRIVACY.md in the repository is not one. Those two want the
+ * absolute form; links inside the site use the path, so a preview deployment stays self-contained.
  */
 export const PRIVACY_URL = "/privacy";
+export const PRIVACY_PUBLIC_URL = `${SITE_URL}${PRIVACY_URL}`;
 
 /** Link props that open outside sites (GitHub, Figma) in a new tab, so the site stays open. */
 export function externalProps(href: string) {

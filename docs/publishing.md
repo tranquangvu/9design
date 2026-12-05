@@ -12,7 +12,7 @@ Run `pnpm release:check` before every release. It builds everything, then checks
 
 1. **People must be able to install the companion.** The plugin does nothing without the companion on `localhost:7777`, and Figma's reviewers test the plugin. The companion is on npm as `@9design/companion` (`npm i -g @9design/companion`, then `9design`), so a reviewer can install it; see [Publishing the companion to npm](#publishing-the-companion-to-npm).
 2. **Subscription CLIs.** Running the user's own Claude Code or Codex headless is not explicitly covered by those vendors' terms (see the README's Terms note). Decide whether the published build keeps that option.
-3. **Privacy policy.** `PRIVACY.md` and the site's Privacy page (`apps/landing/src/app/privacy/page.tsx`, served at `/privacy`) carry the same text; the site's page is the one with a URL. The landing site has no deploy target yet, so that URL does not exist publicly until it is deployed — the listing and the data security form need it.
+3. ~~**Privacy policy.**~~ Done: the policy is at <https://9design.vercel.app/privacy>. `PRIVACY.md` carries the same text; change both. The landing site is a Vercel project (`vercel.json` at the repository root builds `apps/landing` and serves its static export), connected to the GitHub repository, so a push to `main` redeploys it.
 
 ## In the publish dialog
 
@@ -56,7 +56,7 @@ It came from the last step of the publish dialog, which shows the manifest's pla
 | --- | --- |
 | Does the plugin access the network? | Only the companion app on the user's own computer (`http://localhost:7777`, `ws://localhost:7777`), as declared in `networkAccess`. |
 | Does the plugin collect or store user data on a server you control? | No. There is no 9design server. Prompts, sessions, memory and settings stay on the user's computer (`~/.9design`); keys are in the OS keychain. |
-| Is data sent to third parties? | Only by the companion, and only for what the user asks: the prompt and design context to the model provider the user picked (with the user's own key or CLI), fonts and icons (Google Fonts, Iconify), photos (Unsplash or Pexels with the user's key), the website named in `/brand`, reference sites the agent looks at, Figma comments (with the user's Figma token), and an npm version check. See the site's Privacy page (`/privacy`). |
+| Is data sent to third parties? | Only by the companion, and only for what the user asks: the prompt and design context to the model provider the user picked (with the user's own key or CLI), fonts and icons (Google Fonts, Iconify), photos (Unsplash or Pexels with the user's key), the website named in `/brand`, reference sites the agent looks at, Figma comments (with the user's Figma token), and an npm version check. See <https://9design.vercel.app/privacy>. |
 | Is file content read? | Yes, the layers the agent works on (selection, page structure, screenshots) are read and sent to the model the user chose. |
 | Is anything stored in the Figma file? | A project id and the team kit (design system, project brief, project memory, project skills) in the file's plugin data. Never keys or personal instructions. |
 
@@ -64,6 +64,7 @@ It came from the last step of the publish dialog, which shows the manifest's pla
 
 - **Network access** shows as *Restricted network access* (two localhost entries). The manifest's `reasoning` explains them.
 - **Permissions:** `teamlibrary`, to read the variables of the team libraries enabled for a file, so designs bind to a team's own library tokens.
+- **Privacy policy:** <https://9design.vercel.app/privacy>.
 - **Support contact:** the owner's choice.
 - **Comments:** the owner's choice (allowed by default).
 - **Publish to:** Community (Public) is the only choice on this plan.

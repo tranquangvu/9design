@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs",
+  "framework": null,
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "installCommand": "pnpm install --frozen-lockfile --filter @9design/landing...",
+  "buildCommand": "pnpm --filter @9design/landing build",
+  "outputDirectory": "apps/landing/out",
   "headers": [
     {
       "source": "/(.*)",

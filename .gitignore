@@ -14,8 +14,10 @@ apps/landing/next-env.d.ts
 
 # Vercel (local project link)
 .vercel/
-apps/landing/.vercel/
+.env.local
 *.tsbuildinfo
 
 # Claude Code tooling (local)
 .claude/
+.vercel
+.env*
