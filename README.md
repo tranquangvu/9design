@@ -25,6 +25,8 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 
 Full list: [docs/features.md](docs/features.md).
 
+The plugin is on the Figma Community as [9design](https://www.figma.com/community/plugin/1710959209351547653/9design). Figma is still reviewing it, so the page is private until it is approved; until then, build it from source as below.
+
 ## Requirements
 
 - Node.js 22+ and pnpm 10+

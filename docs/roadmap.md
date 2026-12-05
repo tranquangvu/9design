@@ -145,7 +145,7 @@
 - ✅ Bundled companion CLI (`dist/9design.mjs`) with `start`, `token`, `service install|uninstall` (macOS login item)
 - ✅ `networkAccess` limited to `localhost:7777`, with a reasoning for review
 - ✅ The companion on npm: `@9design/companion@0.5.0`, public (`npm i -g @9design/companion`, then `9design`)
-- ⬜ Publish the plugin to Figma Community (needs the plugin id Figma issues, and a hosted privacy policy)
+- ⬜ Publish the plugin to Figma Community: submitted on 2026-12-05 under the id Figma issued ([listing](https://www.figma.com/community/plugin/1710959209351547653/9design)), waiting for Figma's review (up to two weeks)
 - ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
 - ⬜ Tray icon with status and quick actions
 
