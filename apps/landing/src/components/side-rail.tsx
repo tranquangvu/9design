@@ -166,7 +166,7 @@ function RailLink({ page, active, className = "" }: { page: Page; active: boolea
     <Link
       href={page.href}
       aria-current={active ? "page" : undefined}
-      className={`relative px-2 py-2.5 font-rail text-[13px] font-medium tracking-[0.08em] transition-colors ${
+      className={`relative px-2 py-2.5 font-rail text-[13px] font-medium tracking-[0.18em] transition-colors ${
         active ? "text-brand" : "text-muted hover:text-ink"
       } ${className}`}
     >
