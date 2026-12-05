@@ -2,10 +2,10 @@
 
 import { motion } from "motion/react";
 import { ArrowRight } from "lucide-react";
-import { GITHUB_URL } from "@/lib/site";
 import { ButtonLink } from "../button";
 import { Logo } from "../logo";
 import { BuildDemo } from "./build-demo";
+import { DemoVideo } from "./demo-video";
 
 const HEADLINE = ["Describe", "it.", "Get", "a", "real", "Figma", "design."];
 const EASE = [0.2, 0.7, 0.2, 1] as const;
@@ -62,9 +62,7 @@ export function Hero() {
             <ButtonLink href="/setup">
               Get 9design <ArrowRight />
             </ButtonLink>
-            <ButtonLink href={GITHUB_URL} variant="outline">
-              View on GitHub
-            </ButtonLink>
+            <DemoVideo />
           </motion.div>
         </div>
       </div>
