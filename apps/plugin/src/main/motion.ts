@@ -200,11 +200,29 @@ export async function prototype(input: PrototypeInput) {
   }
 
   for (const { node, reactions } of byNode.values()) {
+    const kept = input.replace ? [] : node.reactions;
     try {
-      await node.setReactionsAsync(input.replace ? reactions : [...node.reactions, ...reactions]);
+      await node.setReactionsAsync([...kept, ...reactions]);
       applied += reactions.length;
+      continue;
     } catch (err) {
-      warnings.push(`${node.name}: ${err instanceof Error ? err.message : err}`);
+      const message = err instanceof Error ? err.message : String(err);
+      // Figma's Starter plan refuses conditional actions ("You cannot use Conditional actions in
+      // Reactions with your current plan") and refuses the whole call with them, so one if/else
+      // would otherwise cost the node every plain interaction of the same step.
+      const plain = reactions.filter((r) => !r.actions?.some((a) => a.type === "CONDITIONAL"));
+      if (!plain.length || plain.length === reactions.length) {
+        warnings.push(`${node.name}: ${message}`);
+        continue;
+      }
+      try {
+        await node.setReactionsAsync([...kept, ...plain]);
+        applied += plain.length;
+        const dropped = reactions.length - plain.length;
+        warnings.push(`${node.name}: kept ${plain.length} interaction(s), dropped ${dropped} conditional: ${message}`);
+      } catch {
+        warnings.push(`${node.name}: ${message}`);
+      }
     }
   }
 

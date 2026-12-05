@@ -24,6 +24,7 @@ const { auditDesignSystem } = await import("../src/main/audit");
 const { checkDesign } = await import("../src/main/check");
 const { runTool, screenshotScale } = await import("../src/main/tools");
 const { applyDesignSystem } = await import("../src/main/design");
+const { prototype } = await import("../src/main/motion");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -712,5 +713,72 @@ describe("check_design: accessibility", () => {
     link.setRangeTextDecoration(at, at + "terms of service".length, "UNDERLINE" as never);
     const ok = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
     expect(ok.findings.filter((f) => f.rule === "color-only-link")).toEqual([]);
+  });
+});
+
+describe("prototype interactions", () => {
+  /** Figma's Starter plan: conditional actions are refused, and the whole call with them. */
+  const refuseConditionals = (node: Fake) => {
+    const real = node.setReactionsAsync.bind(node);
+    node.setReactionsAsync = (reactions: unknown[]) => {
+      const conditional = (reactions as { actions: { type: string }[] }[]).some((r) =>
+        r.actions.some((a) => a.type === "CONDITIONAL"),
+      );
+      if (conditional) return Promise.reject(new Error("You cannot use Conditional actions in Reactions"));
+      return real(reactions);
+    };
+  };
+
+  it("keeps the plain interactions when the plan refuses a conditional one", async () => {
+    const rootId = await screen("Pricing", "$12");
+    const root = fake.nodes.get(rootId) as unknown as Fake;
+    const button = root.children.find((c) => c.name === "Primary button") as Fake;
+    const other = fake.nodes.get(await screen("Checkout", "$12")) as unknown as Fake;
+    refuseConditionals(button);
+
+    const result = await prototype({
+      variables: [{ name: "cart", type: "number", value: 0 }],
+      interactions: [
+        { nodeId: button.id, trigger: "click", action: "none", set: [{ variable: "cart", add: 1 }] },
+        {
+          nodeId: button.id,
+          trigger: "press",
+          action: "navigate",
+          targetId: other.id,
+          if: { variable: "cart", op: ">", value: 0 },
+        },
+      ],
+    } as PrototypeInput);
+
+    expect(result.applied).toBe(1);
+    expect(result.warnings.join(" ")).toMatch(/kept 1 interaction\(s\), dropped 1 conditional/);
+    expect(button.reactions).toHaveLength(1);
+    expect((button.reactions as { trigger: { type: string } }[])[0]!.trigger.type).toBe("ON_CLICK");
+  });
+
+  it("says nothing was applied when every interaction on the layer is refused", async () => {
+    const rootId = await screen("Pricing", "$12");
+    const button = (fake.nodes.get(rootId) as unknown as Fake).children.find(
+      (c) => c.name === "Primary button",
+    ) as Fake;
+    refuseConditionals(button);
+
+    const result = await prototype({
+      variables: [{ name: "cart", type: "number", value: 0 }],
+      interactions: [
+        {
+          nodeId: button.id,
+          trigger: "click",
+          action: "none",
+          set: [{ variable: "cart", add: 1 }],
+          if: { variable: "cart", op: "<", value: 9 },
+        },
+      ],
+    } as PrototypeInput);
+
+    expect(result.applied).toBe(0);
+    expect(result.warnings.join(" ")).toMatch(/Conditional actions/);
+    expect(result.warnings.join(" ")).not.toMatch(/kept/);
+    expect(button.reactions).toEqual([]);
   });
 });
