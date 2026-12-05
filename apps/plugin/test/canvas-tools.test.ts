@@ -544,12 +544,12 @@ describe("design system: layout grid styles", () => {
     const desktop = styles.find((s) => s.name === "grid/desktop")!;
     // Columns stretch between the margins, so they follow the frame's own width.
     expect(desktop.layoutGrids).toEqual([
-      { pattern: "COLUMNS", alignment: "STRETCH", count: 12, gutterSize: 24, offset: 80, visible: true, color: GRID },
+      { pattern: "COLUMNS", alignment: "STRETCH", count: 12, gutterSize: 24, offset: 80, visible: false, color: GRID },
     ]);
     expect(desktop.description).toContain("12 columns");
     expect(styles.find((s) => s.name === "grid/mobile")!.layoutGrids).toMatchObject([{ count: 4, offset: 16 }]);
     expect(styles.find((s) => s.name === "grid/baseline")!.layoutGrids).toEqual([
-      { pattern: "GRID", sectionSize: 8, visible: true, color: GRID },
+      { pattern: "GRID", sectionSize: 8, visible: false, color: GRID },
     ]);
     // Re-applying updates the same styles instead of adding a second set.
     await applyDesignSystem(payload());
@@ -562,6 +562,67 @@ describe("design system: layout grid styles", () => {
     // Nothing was written: the apply stops before it touches the file.
     expect(theirs.layoutGrids).toEqual([]);
     expect((await figma.getLocalGridStylesAsync()).length).toBe(1);
+  });
+});
+
+describe("check_design: gradients", () => {
+  const pink = {
+    type: "linear",
+    angle: 135,
+    stops: [
+      { color: "#F43F5E", position: 0 },
+      { color: "#A855F7", position: 1 },
+    ],
+  };
+  const scrim = {
+    type: "linear",
+    angle: 180,
+    stops: [
+      { color: "#00000000", position: 0 },
+      { color: "#000000", position: 1 },
+    ],
+  };
+  const page = (cards: number, extra: object[] = []) =>
+    ({
+      nodes: [
+        { id: "s", parent: null, name: "Landing", type: "frame", layout: "vertical", width: 1440 },
+        ...Array.from({ length: cards }, (_, i) => ({
+          id: `c${i}`,
+          parent: "s",
+          name: `Card ${i + 1}`,
+          type: "frame",
+          width: 300,
+          height: 200,
+          fill: pink,
+        })),
+        ...extra,
+      ],
+    }) as RenderInput;
+  const rules = async (input: RenderInput) =>
+    (await checkDesign({ nodeId: (await render(input)).rootId } as CheckDesignInput)).findings
+      .filter((f) => f.rule.startsWith("gradient-"))
+      .map((f) => `${f.rule} ${f.severity}`);
+
+  it("accepts one gradient as atmosphere and neutral scrims over photos", async () => {
+    const shade = [1, 2, 3].map((i) => ({
+      id: `sc${i}`,
+      parent: "s",
+      name: `Scrim ${i}`,
+      type: "frame",
+      width: 300,
+      height: 200,
+      fill: scrim,
+    }));
+    expect(await rules(page(1, shade))).toEqual([]);
+  });
+
+  it("reports gradient text, gradient buttons and gradients on section after section", async () => {
+    const extra = [
+      { id: "h", parent: "s", name: "Headline", type: "text", text: "Seven people", color: pink },
+      { id: "b", parent: "s", name: "Button", type: "frame", width: 160, height: 48, fill: pink },
+    ];
+    expect(await rules(page(1, extra))).toEqual(["gradient-text P2", "gradient-control P2", "gradient-overuse P2"]);
+    expect(await rules(page(6))).toEqual(["gradient-overuse P1"]);
   });
 });
 

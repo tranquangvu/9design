@@ -154,6 +154,7 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   checkKickers(c);
   for (const n of shown) if (isFrameLike(n)) checkFrame(c, n);
   checkGlows(c);
+  checkGradients(c);
   checkReadingOrder(c);
   checkNonTextContrast(c);
   checkControlNames(c);
@@ -273,10 +274,10 @@ function checkText({ top, rootBox, scene, mobile, color, f }: Check, t: TextNode
     ) {
       f.add(
         "gradient-text",
-        "P3",
+        "P2",
         t,
         "Gradient-filled text.",
-        "Emphasize with weight or size and a solid color.",
+        "Use a solid text color from the design system; let size and weight carry the emphasis.",
         "slop",
       );
       continue;
@@ -601,6 +602,50 @@ function checkGlows({ shown, f }: Check) {
         "slop",
       );
   }
+}
+
+/** A visible gradient with color in it; a neutral scrim (black to clear over a photo) does not count. */
+function colorfulGradient(n: SceneNode): boolean {
+  if (!("fills" in n) || !Array.isArray(n.fills)) return false;
+  return (n.fills as Paint[]).some(
+    (p) =>
+      p.visible !== false &&
+      p.type.startsWith("GRADIENT_") &&
+      (p as GradientPaint).gradientStops.some((s) => s.color.a > 0.1 && chroma(s.color) > 0.15),
+  );
+}
+
+/**
+ * Gradients are the loudest tell of a generated design: on text, on buttons, and on section after
+ * section. One soft gradient as light or atmosphere is fine; the rest should be the system's solid
+ * colors.
+ */
+function checkGradients({ top, shown, interactive, f }: Check) {
+  const layers = shown.filter(colorfulGradient);
+  // Gradient text is reported with the other text checks.
+  for (const n of layers) {
+    if (n.type !== "TEXT" && interactive(n))
+      f.add(
+        "gradient-control",
+        "P2",
+        n,
+        "Control filled with a gradient.",
+        "Give buttons and controls a solid fill from the design system (primary token).",
+        "slop",
+      );
+  }
+  if (layers.length > 2)
+    f.add(
+      "gradient-overuse",
+      layers.length > 5 ? "P1" : "P2",
+      top,
+      `${layers.length} layers use colorful gradients (${layers
+        .slice(0, 4)
+        .map((n) => `"${n.name.slice(0, 30)}"`)
+        .join(", ")}${layers.length > 4 ? ", …" : ""}).`,
+      "Keep at most one or two gradients as light or atmosphere (a glow behind the product, a sky behind a photo); make cards, sections, buttons and text solid colors from the design system.",
+      "slop",
+    );
 }
 
 // ---------- phones ----------

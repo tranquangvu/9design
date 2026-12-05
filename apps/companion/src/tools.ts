@@ -49,7 +49,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   sticky_notes:
     "FigJam only: sticky notes in labeled columns (brainstorms, affinity maps, retros, research findings), optionally inside a titled section.",
   check_design:
-    "Measure a design on the real Figma layout and list problems a screenshot hides: text cut off or spilling out, low contrast, tiny text, tight leading, long lines, cards of uneven height or misaligned actions in a row, unbalanced columns, text covered by other layers, blurry (upscaled) or broken images, heavy crops, small tap targets on phones, spacing off the scale, flat type hierarchy, and generic AI-template patterns. Each finding has a severity (P1 major, P2 minor, P3 polish), the layer's Figma id and a fix. Also lists the root's sections for section-by-section screenshots.",
+    "Measure a design on the real Figma layout and list problems a screenshot hides: text cut off or spilling out, low contrast, tiny text, tight leading, long lines, cards of uneven height or misaligned actions in a row, unbalanced columns, text covered by other layers, blurry (upscaled) or broken images, heavy crops, small tap targets on phones, spacing off the scale, flat type hierarchy, and generic AI-template patterns (gradient text, gradient buttons, gradients on layer after layer). Each finding has a severity (P1 major, P2 minor, P3 polish), the layer's Figma id and a fix. Also lists the root's sections for section-by-section screenshots.",
 };
 
 export interface ToolSpec {

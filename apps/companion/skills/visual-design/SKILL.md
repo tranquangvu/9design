@@ -65,7 +65,7 @@ Choosing, so designs differ from each other:
 - **Tint the neutrals** toward the accent or its opposite: warm off-white (`#FAF7F2`) with brown-black text, cool gray-white with ink blue. Pure `#FFFFFF` with `#000000` reads as unstyled unless the direction is Swiss or brutalist.
 - **Flip the surface at least once** on a long page: a dark band on a light page, a full color block, a photograph edge to edge. It gives rhythm and a second focal point. With a design system: `bg-foreground text-background` or `bg-primary text-primary-foreground` sections.
 - **Dark designs** are not inverted light ones: surfaces `#0A0A0B` to `#18181B` with slightly lighter cards, hairline borders in white at 8-12%, text at 90% and 60% white, one luminous accent.
-- **Gradients** as light or atmosphere (a soft glow behind the product, a sky behind a photo), between neighbors on the color wheel. Not as a rainbow across text, buttons and cards at once.
+- **Gradients sparingly**: solid colors from the design system carry the design. At most one or two gradients on a page, as light or atmosphere (a soft glow behind the product, a sky behind a photo), between neighbors on the color wheel. Never on text or buttons, and not on card after card or section after section: that is the first thing that makes a design look generated.
 - Text contrast always meets WCAG AA (4.5:1 body, 3:1 large). Check accent-on-color pairs; yellow or lime needs dark text.
 
 ## 5. Composition

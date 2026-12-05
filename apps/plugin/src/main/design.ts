@@ -232,16 +232,18 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
 /**
  * A grid of the design system as Figma's own. Columns and rows stretch between the margins
  * (`offset`), which is how a designer lays a screen out: the tracks follow the frame's width.
+ * Hidden by default: every screen carries the style, and shown grids cover the designs in
+ * colored stripes. The designer turns them on with the eye in the Layout guide section.
  */
 function layoutGrid(g: ApplyDesignSystemInput["gridStyles"][number]["grids"][number]): LayoutGrid {
-  if (g.pattern === "grid") return { pattern: "GRID", sectionSize: g.size, visible: true, color: GRID_COLOR };
+  if (g.pattern === "grid") return { pattern: "GRID", sectionSize: g.size, visible: false, color: GRID_COLOR };
   return {
     pattern: g.pattern === "rows" ? "ROWS" : "COLUMNS",
     alignment: "STRETCH",
     count: g.count,
     gutterSize: g.gutter,
     offset: g.margin,
-    visible: true,
+    visible: false,
     color: GRID_COLOR,
   };
 }

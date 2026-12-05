@@ -35,10 +35,12 @@ Mark a criterion `null` only when it cannot apply (e.g. imagery on a settings fo
 
 Answer in one or two sentences: does this look authored for this product, or could an unrelated product use it unchanged? Generic is a real problem, not a matter of taste.
 
+**Gradients** are checked on their own, every review: count the layers with a colorful gradient (check_design reports `gradient-*` findings). One or two soft gradients as light or atmosphere are fine. Report as P2: gradient text; a gradient on a button or control; three or more gradient layers (cards, section backgrounds, badges, icons). Report as P1 when gradients dominate the design (more than five layers, or most sections). The fix is always the design system's solid colors; keep at most one gradient where it adds light.
+
 Patterns that read as generated templates (report the ones you see, as P3 unless they dominate the design):
 - Rows of same-size cards with an icon tile above a heading and two lines of text as the whole page structure; cards nested in cards.
 - A tiny uppercase tracked label (eyebrow, kicker, pill chip) above every heading.
-- Gradient text; purple-to-blue or cyan-on-dark gradients and glows as decoration; glass and blur for their own sake.
+- Glass and blur for their own sake; colored glows as decoration.
 - A colored stripe down one side of a rounded card.
 - The hero-metric block: big number, small label, three supporting stats.
 - Section numbers (01 / 02 / 03) that carry no information.
