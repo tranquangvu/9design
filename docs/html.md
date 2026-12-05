@@ -34,6 +34,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Fonts:** any Google Font by name. Defaults are Inter, Source Serif 4 and JetBrains Mono, which are all available in Figma.
 - **Layer names:** `data-name="Hero"`. Without it, semantic tags give names (Header, Navigation, Section, Button, Link, List, …).
 - **Brand assets:** `<img src="asset:logo" class="h-8 w-auto">` places a logo or brand image the user saved (`save_brand_asset`). SVGs become vector layers sized by the img's classes.
+- **Illustrations:** made by the prompt's model. With an OpenAI or Gemini model, `<img data-illustration="…">` is generated with that provider's image model at the box's aspect ratio. Any other model draws them as inline `<svg data-illustration="…" viewBox="…">`, an editable vector layer named "Illustration · …" (the `illustration` skill). The turn's `<context>` has an Illustrations line that says which.
 - **Photos:** `<img data-photo="barista pouring latte art in a sunlit cafe, warm tones" class="h-80 w-full object-cover">`. The converter gives the image a marker URL (`https://photo.9design.invalid/<query>`) and reports the query with the laid-out size. `render_html` then searches Unsplash, then Pexels, with the user's key (`photos.ts`):
   - It picks the candidate closest in aspect ratio among the most relevant, without repeating a photo in one design.
   - It requests a 2× crop from the service's CDN, which `fetchImage` downloads.

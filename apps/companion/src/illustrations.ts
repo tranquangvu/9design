@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { GoogleGenAI, Modality } from "@google/genai";
 import OpenAI from "openai";
+import type { ProviderId } from "@9design/shared";
 import { cacheImage } from "./assets";
 
 /**
- * Illustrations for designs: `<img data-illustration="…">` is generated with
- * an image model through the user's own OpenAI or Gemini key, at the aspect
- * ratio of its laid-out box. The bytes are cached under a synthetic URL so the
- * normal render path (fetchImage → plugin asset) picks them up. Without a key,
- * the box keeps a labeled placeholder.
+ * Illustrations for designs follow the model the user picked for the prompt:
+ *  - An OpenAI or Gemini API model: `<img data-illustration="…">` is generated
+ *    with that provider's image model and the same key, at the aspect ratio of
+ *    its laid-out box. The bytes are cached under a synthetic URL so the normal
+ *    render path (fetchImage → plugin asset) picks them up.
+ *  - Any other model (Claude, Claude Code, Codex, OpenAI-compatible): the model
+ *    draws the illustration itself as inline `<svg data-illustration="…">`,
+ *    which becomes an editable vector layer. An `<img data-illustration>` then
+ *    keeps a labeled placeholder and the model is told to draw it.
  */
 
 export const ILLUSTRATION_PREFIX = "https://illustration.9design.invalid/";
@@ -20,6 +25,23 @@ const OPENAI_MODEL = process.env.NINEDESIGN_OPENAI_IMAGE_MODEL || "gpt-image-2";
 export interface ImageKeys {
   openai?: string;
   gemini?: string;
+}
+
+/** How the prompt's model makes illustrations: its provider's image model, or drawn by itself as SVG. */
+export type IllustrationMode = "openai" | "gemini" | "draw";
+
+/**
+ * Only the prompt's own provider is used: an image model is never called with another provider's
+ * key behind the user's choice. Outside a turn (an MCP client's own model), the model draws.
+ */
+export const illustrationMode = (provider: ProviderId | undefined): IllustrationMode =>
+  provider === "openai" || provider === "gemini" ? provider : "draw";
+
+/** The line in a turn's <context> that tells the model how to make illustrations. */
+export function illustrationContext(mode: IllustrationMode): string {
+  return mode === "draw"
+    ? 'Illustrations: draw them yourself as inline <svg data-illustration="…" viewBox="…"> (load the illustration skill); this model has no image model.'
+    : `Illustrations: <img data-illustration="…"> is generated with this prompt's ${mode === "openai" ? "OpenAI" : "Gemini"} image model.`;
 }
 
 const STYLE_HINT =
@@ -91,7 +113,9 @@ export async function generateIllustrations(
   const warnings: string[] = [];
   if (!keys.openai && !keys.gemini) {
     if (requests.length)
-      warnings.push("Illustrations are placeholders: add an OpenAI or Gemini API key (Models) to generate them.");
+      warnings.push(
+        'Illustrations are placeholders: this model has no image model. Draw each one yourself: replace the <img data-illustration> with an inline <svg data-illustration="…" viewBox="…"> of the same size (the illustration skill).',
+      );
     return { urls: requests.map(() => null), warnings };
   }
   const provider = keys.openai ? "OpenAI" : "Gemini";

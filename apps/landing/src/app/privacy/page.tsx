@@ -102,8 +102,9 @@ export default function PrivacyPage() {
                 from Lorem Picsum (<Code>picsum.photos</Code>).
               </li>
               <li>
-                <b className="text-ink">Illustrations.</b> When a design asks for one and you have an OpenAI or Gemini
-                key, its description is sent to that provider&apos;s image model, with your key.
+                <b className="text-ink">Illustrations.</b> They are made by the model you chose for the prompt. With an
+                OpenAI or Gemini model, an illustration&apos;s description is sent to that provider&apos;s image model,
+                with the same key. Any other model draws them itself as vectors, so nothing extra is sent.
               </li>
               <li>
                 <b className="text-ink">

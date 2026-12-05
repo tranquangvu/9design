@@ -114,6 +114,7 @@ describe("skills", () => {
         "dashboard",
         "design-references",
         "forms",
+        "illustration",
         "landing-page",
         "mobile-app",
         "visual-design",

@@ -29,7 +29,9 @@ const DESIGN_GUIDE = `# Building with render_html (new screens, pages, sections)
 - Fonts: any Google Font by name (font-['Playfair_Display'] or CSS font-family); Inter is the default. They load automatically and exist in Figma.
 - Icons: <iconify-icon icon="lucide:check" class="size-5 text-indigo-600"></iconify-icon> (Iconify ids, prefer lucide; size from width/height, color from text color).
 - Photos: <img data-photo="barista pouring latte art in a sunlit cafe, warm tones" alt="Barista at work" class="h-80 w-full object-cover rounded-2xl"> with an explicit size. Describe each photo concretely in English (subject, setting, light, mood) and keep one tone across a design: a matching photo is found (Unsplash/Pexels) and cropped to the box; the result lists photoCredits. Use <img src="https://..."> only for a specific known image.
-- Illustrations (spot art for empty states, onboarding, features): <img data-illustration="flat illustration of a person sorting colorful notes, soft shapes, brand blue #2563EB and warm neutrals" class="size-48"> with an explicit size. Describe subject, style and colors; use the same style words for every illustration of a product. They are generated with the user's image model (a few per design), so use them where a photo does not fit, not as decoration everywhere.
+- Illustrations (spot art for empty states, onboarding, features, a hero scene) are made by the model chosen for the prompt; the Illustrations line in <context> says how. Use them where a photo does not fit, a few per design, in one style per product, not as decoration everywhere.
+  - Generated (an OpenAI or Gemini model): <img data-illustration="flat illustration of a person sorting colorful notes, soft shapes, brand blue #2563EB and warm neutrals" class="size-48"> with an explicit size. Describe subject, style and colors, with the same style words for every illustration.
+  - Drawn (any other model, and when <context> has no Illustrations line): write the art yourself as inline SVG, <svg data-illustration="person sorting notes" viewBox="0 0 240 240" class="size-48">…</svg>. It becomes an editable vector layer. Load the illustration skill first: it has the styles, the composition rules and what Figma's SVG import keeps.
 - Color: solid fills from the design system carry a design. Use gradients sparingly: at most one or two per page, as light or atmosphere (a soft glow behind the product, a sky behind a photo), never on text or buttons and not on card after card or section after section. check_design reports gradient overuse.
 - Converted: colors with opacity, linear/radial gradients, multiple shadows and rings, blur, backdrop-blur, per-side borders, per-corner radius, rich inline text (strong, em, a, span), line-clamp/truncate, tables, form fields.
 - ::before/::after become real layers (a decorative one its own box, a text one part of the text it sits in); counter() and attr() content is not converted.
@@ -176,7 +178,13 @@ const CLI_NOTE = `# Tools in this session
 The 9design tools may appear with a prefix (mcp__9design__render, 9design.render, …). They are the only tools you have: do not try to run shell commands or edit files.`;
 
 /** Volatile per-turn context goes in the user message, after the cached prefix. */
-export function formatUserMessage(text: string, ctx: PromptContext, selectionHtml?: string): string {
+export function formatUserMessage(
+  text: string,
+  ctx: PromptContext,
+  selectionHtml?: string,
+  /** How this turn's model makes illustrations (illustrationContext). */
+  illustrations?: string,
+): string {
   const selection = ctx.selection.length
     ? ctx.selection.map((n) => `- ${n.name} (${n.type}, id ${n.id})`).join("\n")
     : "none";
@@ -189,7 +197,8 @@ export function formatUserMessage(text: string, ctx: PromptContext, selectionHtm
       : ctx.editor === "slides"
         ? "\nEditor: Figma Slides. Every render_html call becomes a new slide: draw each slide at 1920×1080 (width 1920, height 1080), one message per slide (the presentation skill)."
         : "";
-  return `<context>\nFile: ${ctx.fileName}\nPage: ${ctx.pageName}${editor}\nSelection:\n${selection}${layers}\n</context>\n\n${text}`;
+  const art = illustrations ? `\n${illustrations}` : "";
+  return `<context>\nFile: ${ctx.fileName}\nPage: ${ctx.pageName}${editor}${art}\nSelection:\n${selection}${layers}\n</context>\n\n${text}`;
 }
 
 export const INIT_PROMPT = `Set up this project: write its PROJECT.md brief.

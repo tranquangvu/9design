@@ -528,6 +528,22 @@ describe("html: described photos", () => {
     expect(node.type).toBe("image");
     expect(node.url).toBe("https://photo.9design.invalid/sunlit%20reading%20nook");
   });
+
+  it("keeps an illustration drawn as inline SVG as a vector named after its description", () => {
+    const markup =
+      '<svg data-illustration="two people sharing an umbrella" viewBox="0 0 320 240"><circle cx="160" cy="120" r="40" fill="#E11D48"/></svg>';
+    const svg = el(0, 0, 320, 240, S(), [], {
+      tag: "svg",
+      svg: markup,
+      a: { "data-illustration": "two people sharing an umbrella" },
+    } as any);
+    const { nodes, photos } = convert(el(0, 0, 320, 240, S(), [svg]), { width: 320 });
+    // Drawn by the model: nothing to generate.
+    expect(photos).toEqual([]);
+    const node = nodes.find((n) => n.type === "svg") as any;
+    expect(node).toMatchObject({ name: "Illustration · two people sharing an umbrella", width: 320, height: 240 });
+    expect(node.svg).toContain('fill="#E11D48"');
+  });
 });
 
 describe("html: document and Tailwind", () => {

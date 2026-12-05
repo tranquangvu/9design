@@ -971,7 +971,10 @@ class Converter {
     const given = el.a["data-color"];
     const color = given && isColorValue(given) ? given : (colorHex(el.s.color) ?? "#000000");
     const svg = (el.svg ?? "").replace(/currentColor/g, color.startsWith("#") ? color : "#000000");
-    const out = this.common(item, parent, place, item.names[0] ?? "Vector");
+    // A drawn illustration (inline <svg data-illustration>) is named for what it shows.
+    const drawn = el.a["data-illustration"]?.trim();
+    const name = item.names[0] ?? (drawn ? `Illustration · ${drawn.slice(0, 40)}` : "Vector");
+    const out = this.common(item, parent, place, name);
     Object.assign(out, { type: "svg", svg, width: r2(item.w), height: r2(item.h) });
     this.push(out);
   }

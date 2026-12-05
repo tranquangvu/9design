@@ -29,6 +29,7 @@ import { chatCanvasTools } from "../tool-scope";
 import { planContext, writesCanvas } from "../plan";
 import type { PluginHub } from "../mcp";
 import type { PhotoKeys } from "../photos";
+import { illustrationContext, illustrationMode, type ImageKeys } from "../illustrations";
 import { formatUserMessage } from "../prompt";
 import type { Catalog } from "../providers";
 import type { TurnResult } from "../providers/types";
@@ -117,6 +118,8 @@ export class Connection {
   /** Latest file/page/selection reported by the plugin. */
   context: PromptContext = { fileName: "", pageName: "", selection: [] };
   private turn: AbortController | null = null;
+  /** The model of the running turn: its provider decides how illustrations are made. */
+  private turnModel: ModelRef | null = null;
 
   readonly flows = new FlowRunner(this);
   readonly plans = new PlanGate(this);
@@ -606,7 +609,8 @@ export class Connection {
       : threadFor(session, ref);
     if (!opts.ephemeral) this.renderedRoots = [];
 
-    const request = await this.userMessage(session, modelText, context, withSelection, !!opts.ephemeral);
+    this.turnModel = ref;
+    const request = await this.userMessage(session, modelText, context, withSelection, !!opts.ephemeral, ref);
     const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
     // The log as it was before this prompt: what a recap for it may cover.
     const asked = session.log.length;
@@ -650,6 +654,7 @@ export class Connection {
       this.send({ type: "error", message: errorMessage(err) });
     } finally {
       this.turn = null;
+      this.turnModel = null;
       this.tools.rejectAll("Turn ended", "agent");
       await this.closeTurn(session, api?.thread ?? thread, ref, context, opts, own && ownCaughtUp ? own : undefined);
     }
@@ -666,8 +671,10 @@ export class Connection {
     context: PromptContext,
     withSelection: boolean,
     ephemeral: boolean,
+    ref: ModelRef,
   ): Promise<string> {
     if (ephemeral) return formatUserMessage(modelText, context);
+    const illustrations = illustrationContext(illustrationMode(ref.provider));
 
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
     const selection = withSelection && context.selection.length ? await selectionSnapshot(this.agentCall) : undefined;
@@ -679,7 +686,7 @@ export class Connection {
           context.selection.map((n) => n.id),
         )
       : "";
-    return joinParts(edits, responsive, formatUserMessage(modelText, context, selection));
+    return joinParts(edits, responsive, formatUserMessage(modelText, context, selection, illustrations));
   }
 
   /** Errors for unusual stop reasons, the turn's cost in the monthly ledger, and the turn_end message. */
@@ -785,10 +792,15 @@ export class Connection {
 
   // ---------- keys and context for tools ----------
 
-  /** OpenAI / Gemini keys for illustrations (never sent to the plugin). */
-  async imageKeys(): Promise<{ openai?: string; gemini?: string }> {
-    const [openai, gemini] = await Promise.all([resolveKey(this.config, "openai"), resolveKey(this.config, "gemini")]);
-    return { ...(openai ? { openai } : {}), ...(gemini ? { gemini } : {}) };
+  /**
+   * The key for illustrations: only the running turn's own provider, when it has an image model
+   * (OpenAI, Gemini). Any other model draws its illustrations as SVG. Never sent to the plugin.
+   */
+  async imageKeys(): Promise<ImageKeys> {
+    const mode = illustrationMode(this.turnModel?.provider);
+    if (mode === "draw") return {};
+    const key = await resolveKey(this.config, mode);
+    return key ? { [mode]: key } : {};
   }
 
   /** The user's photo service keys (never sent to the plugin). */

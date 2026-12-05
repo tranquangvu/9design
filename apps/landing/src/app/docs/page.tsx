@@ -96,6 +96,7 @@ const SKILLS = [
   ["forms", "Fields, validation, errors and long forms"],
   ["mobile-app", "iOS and Android conventions, safe areas, tab bars"],
   ["responsive-web", "Breakpoints and how layouts reflow"],
+  ["illustration", "Illustrations any model draws as editable vectors"],
   ["motion", "Transitions, Smart Animate and Motion timelines"],
   ["ux-writing", "Clear labels, errors and empty states"],
   ["accessibility", "Contrast, focus, tap targets and semantics"],
@@ -366,7 +367,8 @@ export default function DocsPage() {
                   photographer in the layer name. Without a key, placeholders are used.
                 </li>
                 <li>
-                  <b className="text-ink">Illustrations.</b> Generated with your OpenAI or Gemini key.
+                  <b className="text-ink">Illustrations.</b> Made by the model you chose for the prompt: OpenAI and
+                  Gemini models generate images, every other model draws editable vectors.
                 </li>
                 <li>
                   <b className="text-ink">Icons</b> from the icon library of your design system.

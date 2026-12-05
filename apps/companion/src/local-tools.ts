@@ -74,7 +74,7 @@ export interface LocalToolContext {
   flow?: FlowHooks;
   /** The Figma editor the plugin runs in. */
   editor?(): "figma" | "figjam" | "slides";
-  /** The user's OpenAI / Gemini keys for generated illustrations (<img data-illustration>). */
+  /** The key of the turn's own provider when it has an image model (<img data-illustration>); empty when the model draws them. */
   imageKeys?(): Promise<ImageKeys>;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
   photoKeys?(): Promise<PhotoKeys>;

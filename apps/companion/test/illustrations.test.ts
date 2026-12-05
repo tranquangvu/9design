@@ -1,14 +1,38 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchImage } from "../src/assets";
-import { generateIllustrations, illustrationMarker, isIllustrationMarker } from "../src/illustrations";
+import {
+  generateIllustrations,
+  illustrationContext,
+  illustrationMarker,
+  illustrationMode,
+  isIllustrationMarker,
+} from "../src/illustrations";
+import { formatUserMessage } from "../src/prompt";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("illustrations", () => {
-  it("uses placeholders without an image key", async () => {
+  it("follows the prompt's model: its own image model, or drawn as SVG", () => {
+    expect(illustrationMode("openai")).toBe("openai");
+    expect(illustrationMode("gemini")).toBe("gemini");
+    for (const p of ["anthropic", "claude-code", "codex", "compatible", undefined] as const)
+      expect(illustrationMode(p)).toBe("draw");
+    expect(illustrationContext("draw")).toMatch(/inline <svg data-illustration/);
+    expect(illustrationContext("gemini")).toMatch(/Gemini image model/);
+    // The line goes in the volatile <context>, so the cached system prompt stays the same across models.
+    const message = formatUserMessage(
+      "Design onboarding",
+      { fileName: "F", pageName: "P", selection: [] },
+      undefined,
+      illustrationContext("draw"),
+    );
+    expect(message).toMatch(/^<context>\nFile: F\nPage: P\nIllustrations: draw them yourself/);
+  });
+
+  it("tells a model without an image model to draw, and keeps placeholders", async () => {
     const r = await generateIllustrations([{ query: "a person sorting notes", width: 300, height: 200 }], {});
     expect(r.urls).toEqual([null]);
-    expect(r.warnings[0]).toMatch(/add an OpenAI or Gemini API key/);
+    expect(r.warnings[0]).toMatch(/Draw each one yourself.*<svg data-illustration/);
     expect(isIllustrationMarker(illustrationMarker("x"))).toBe(true);
   });
 
