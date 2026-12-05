@@ -385,7 +385,22 @@ export function installFakeFigma(): FakeFigma {
   const textStyles: { id: string; name: string; fontName: unknown; getPluginData?: (key: string) => string }[] = [];
   const paintStyles: { id: string; name: string; paints: unknown[] }[] = [];
   const effectStyles: { id: string; name: string; effects: unknown[] }[] = [];
-  const gridStyles: { id: string; name: string }[] = [];
+  const gridStyles: { id: string; name: string; layoutGrids?: unknown[] }[] = [];
+
+  /** A local style: a name, a description and plugin data, which is how the design system marks its own. */
+  const makeStyle = <T extends object>(kind: string, list: { id: string }[], extra: T) => {
+    const data = new Map<string, string>();
+    const style = {
+      id: `S:${kind}-${list.length + 1}`,
+      name: "",
+      description: "",
+      getPluginData: (key: string) => data.get(key) ?? "",
+      setPluginData: (key: string, value: string) => void data.set(key, value),
+      ...extra,
+    };
+    list.push(style);
+    return style;
+  };
   const storage = new Map<string, unknown>();
 
   const styleById = (id: string) =>
@@ -540,6 +555,20 @@ export function installFakeFigma(): FakeFigma {
     getLocalPaintStylesAsync: () => Promise.resolve(paintStyles),
     getLocalEffectStylesAsync: () => Promise.resolve(effectStyles),
     getLocalGridStylesAsync: () => Promise.resolve(gridStyles),
+    createTextStyle: () =>
+      makeStyle("text", textStyles, {
+        fontName: { family: "Inter", style: "Regular" },
+        fontSize: 14,
+        lineHeight: { unit: "PIXELS", value: 20 },
+        letterSpacing: { unit: "PIXELS", value: 0 },
+        textCase: "ORIGINAL",
+        boundVariables: {} as Record<string, unknown>,
+        setBoundVariable(field: string, value: unknown) {
+          (this.boundVariables as Record<string, unknown>)[field] = value;
+        },
+      }),
+    createEffectStyle: () => makeStyle("effect", effectStyles, { effects: [] as unknown[] }),
+    createGridStyle: () => makeStyle("grid", gridStyles, { layoutGrids: [] as unknown[] }),
     loadFontAsync: () => Promise.resolve(),
     listAvailableFontsAsync: () =>
       Promise.resolve(
@@ -607,8 +636,8 @@ export function installFakeFigma(): FakeFigma {
       return style;
     },
     gridStyle(name) {
-      const style = { id: `S:grid-${gridStyles.length + 1}`, name };
-      gridStyles.push(style);
+      const style = makeStyle("grid", gridStyles, { layoutGrids: [] as unknown[] });
+      style.name = name;
       return style;
     },
     reset() {
@@ -619,6 +648,7 @@ export function installFakeFigma(): FakeFigma {
       collections.length = 0;
       variables.length = 0;
       textStyles.length = 0;
+      effectStyles.length = 0;
       gridStyles.length = 0;
     },
   };

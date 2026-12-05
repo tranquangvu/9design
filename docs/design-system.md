@@ -134,6 +134,23 @@ A product's system is usually in the repository before it is in Figma. `import_t
 - **Fonts** must exist on Google Fonts; one that does not is reported with the curated font that is kept instead, for the model to raise with the user.
 - **Round trip:** what `export_tokens` writes, `import_tokens` reads back token for token (`test/tokens-import.test.ts`). `tokens.json` names the base radius `DEFAULT` for that reason.
 
+## Layout grids
+
+A screen a professional hands over sits on a column grid, so the system writes the grid styles too (`GRID_STYLES` and `BASELINE_GRID` in `packages/shared/src/design.ts`, applied by `applyDesignSystem`):
+
+| Style | Grid | For |
+| --- | --- | --- |
+| `grid/desktop` | 12 columns, 24px gutter, 80px margins | 1440px screens (1280px content, Tailwind's `xl` container) |
+| `grid/tablet` | 8 columns, 24px gutter, 32px margins | 768px screens |
+| `grid/mobile` | 4 columns, 16px gutter, 16px margins | 390px screens |
+| `grid/baseline` | 8px square grid | spacing and type |
+
+- The viewports are the ones 9design draws at (`VIEWPORTS`), and every margin and gutter is a step of the Tailwind spacing scale, like the rest of the system.
+- Columns are `STRETCH` with the margin as the offset, so they follow the frame's own width instead of breaking at another size.
+- The design-system prompt lists the names, so a screen carries the grid for its width (`data-grid-style="grid/desktop"` in `render_html`, `gridStyle` in the DSL).
+- Like every other style 9design writes, a grid style is marked with plugin data: a same-named one the designer made stops the first apply instead of being overwritten.
+- They are a guide to look at, not a constraint Figma enforces: layout stays auto layout.
+
 ## A file with its own design system
 
 Many files already have one: local variables, styles and components, or a team library. 9design then designs with it and never adds its own on top.

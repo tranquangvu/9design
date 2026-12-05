@@ -1,7 +1,9 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  BASELINE_GRID,
   FONTS,
+  GRID_STYLES,
   ICON_LIBRARIES,
   STYLE_PRESETS,
   THEME_TOKENS,
@@ -329,6 +331,18 @@ export function applyPayload(ds: DesignSystem): Omit<ApplyDesignSystemInput, "ad
       description: `shadow-${k}`,
       shadows,
     })),
+    gridStyles: [
+      ...GRID_STYLES.map((g) => ({
+        name: g.name,
+        description: `${g.columns} columns, ${g.gutter}px gutter, ${g.margin}px margins — for ${g.width}px screens`,
+        grids: [{ pattern: "columns" as const, count: g.columns, gutter: g.gutter, margin: g.margin }],
+      })),
+      {
+        name: BASELINE_GRID.name,
+        description: `${BASELINE_GRID.size}px baseline — spacing and type land on it`,
+        grids: [{ pattern: "grid" as const, size: BASELINE_GRID.size }],
+      },
+    ],
     renames: {
       variables: Object.keys(radius).map((k) => ({ from: `radius/${k}`, to: `rounded/${k}` })),
       textStyles: Object.entries(LEGACY_TEXT_STYLES).map(([from, to]) => ({ from, to })),
@@ -407,6 +421,7 @@ Colors: ${title(ds.baseColor)} base, ${accentLabel(ds)}${ds.overrides?.light || 
 Fonts: ${ds.font}${ds.headingFont ? `, headings in ${ds.headingFont}` : ""}. Icons: ${icons.title} only (${icons.prefix}:<name>, e.g. ${icons.example}).
 Every token in the file is named like its Tailwind class, so developers can map designs to code at a glance (collection "${COLLECTION}", modes Light/Dark):
 - colors: ${THEME_TOKENS.slice(0, 6).join(", ")}, … (= bg-*/text-*/border-* names); spacing/<step> (p-4 → spacing/4 = 16px); rounded/sm…4xl; text/xs…9xl (font sizes); font-weight/normal…black; font/sans, font/heading, font/mono
+- layout grid styles: ${GRID_STYLES.map((g) => `${g.name} (${g.columns} col)`).join(", ")}, ${BASELINE_GRID.name} — put the one for the screen's width on the screen element (data-grid-style="grid/desktop"; DSL gridStyle), so the designer can see the columns the layout follows
 - text styles "text-<size>/font-<weight>" (+ " tracking-tight" for 2xl and up), e.g. text-sm/font-medium, text-4xl/font-bold tracking-tight, font-mono/text-sm; effect styles shadow/2xs…2xl
 Use these exact Tailwind classes (text-*, font-*, tracking-tight, rounded-*, shadow-*, gap-*/p-*) and the layers bind to the matching tokens. A "${STYLE_GUIDE_PAGE}" page shows them.
 

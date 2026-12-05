@@ -22,12 +22,16 @@ const markOurs = (n: PluginDataMixin) => n.setPluginData(OWNER, OURS);
 
 const TEXT_CASE = { none: "ORIGINAL", upper: "UPPER", lower: "LOWER", title: "TITLE" } as const;
 
+/** Figma's own grid red, at the opacity it uses for a new grid. */
+const GRID_COLOR = { r: 1, g: 0, b: 0, a: 0.1 };
+
 export interface ApplyResult {
   collectionId: string;
   modes: string[];
   variables: number;
   textStyles: number;
   effectStyles: number;
+  gridStyles: number;
   warnings: string[];
 }
 
@@ -199,13 +203,46 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
     }
   }
 
+  const grids = new Map((await figma.getLocalGridStylesAsync()).map((s) => [s.name, s]));
+  let gridStyles = 0;
+  for (const g of input.gridStyles) {
+    try {
+      const style = grids.get(g.name) ?? figma.createGridStyle();
+      markOurs(style);
+      style.name = g.name;
+      if (g.description !== undefined) style.description = g.description;
+      style.layoutGrids = g.grids.map(layoutGrid);
+      gridStyles++;
+    } catch (err) {
+      fail(`Grid style ${g.name}`, err);
+    }
+  }
+
   return {
     collectionId: collection.id,
     modes: collection.modes.map((m) => m.name),
     variables: count,
     textStyles,
     effectStyles,
+    gridStyles,
     warnings,
+  };
+}
+
+/**
+ * A grid of the design system as Figma's own. Columns and rows stretch between the margins
+ * (`offset`), which is how a designer lays a screen out: the tracks follow the frame's width.
+ */
+function layoutGrid(g: ApplyDesignSystemInput["gridStyles"][number]["grids"][number]): LayoutGrid {
+  if (g.pattern === "grid") return { pattern: "GRID", sectionSize: g.size, visible: true, color: GRID_COLOR };
+  return {
+    pattern: g.pattern === "rows" ? "ROWS" : "COLUMNS",
+    alignment: "STRETCH",
+    count: g.count,
+    gutterSize: g.gutter,
+    offset: g.margin,
+    visible: true,
+    color: GRID_COLOR,
   };
 }
 
@@ -224,6 +261,9 @@ async function foreignClashes(input: ApplyDesignSystemInput, collections: Variab
   const effectNames = new Set(input.effectStyles.map((t) => t.name));
   for (const s of await figma.getLocalEffectStylesAsync())
     if (effectNames.has(s.name) && !isOurs(s)) clashes.push(`effect style "${s.name}"`);
+  const gridNames = new Set(input.gridStyles.map((g) => g.name));
+  for (const s of await figma.getLocalGridStylesAsync())
+    if (gridNames.has(s.name) && !isOurs(s)) clashes.push(`grid style "${s.name}"`);
   return clashes;
 }
 

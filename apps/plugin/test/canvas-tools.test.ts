@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
+  ApplyDesignSystemInput,
   AuditInput,
   CheckDesignInput,
   FindLayersInput,
@@ -22,6 +23,7 @@ const { PrototypeVariables } = await import("../src/main/proto-vars");
 const { auditDesignSystem } = await import("../src/main/audit");
 const { checkDesign } = await import("../src/main/check");
 const { runTool, screenshotScale } = await import("../src/main/tools");
+const { applyDesignSystem } = await import("../src/main/design");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -501,5 +503,59 @@ describe("screenshot size", () => {
     const shot = (await runTool("screenshot", { nodeId: root }, {})) as { width: number; height: number };
     // 390 × 844 is a phone screen: the pixel budget leaves room, so the upscale cap decides.
     expect([shot.width, shot.height]).toEqual([488, 1055]);
+  });
+});
+
+/** Figma's own red for a new grid. */
+const GRID = { r: 1, g: 0, b: 0, a: 0.1 };
+
+describe("design system: layout grid styles", () => {
+  // The grid part of what the companion sends (applyPayload); the rest of the system is empty here.
+  const payload = (adopt = true): ApplyDesignSystemInput => ({
+    collection: "Theme",
+    adopt,
+    modes: ["Light"],
+    colors: [],
+    numbers: [],
+    strings: [],
+    textStyles: [],
+    effectStyles: [],
+    gridStyles: [
+      {
+        name: "grid/desktop",
+        description: "12 columns, 24px gutter, 80px margins — for 1440px screens",
+        grids: [{ pattern: "columns", count: 12, gutter: 24, margin: 80 }],
+      },
+      { name: "grid/mobile", grids: [{ pattern: "columns", count: 4, gutter: 16, margin: 16 }] },
+      { name: "grid/baseline", grids: [{ pattern: "grid", size: 8 }] },
+    ],
+    renames: { variables: [], textStyles: [] },
+  });
+
+  it("writes a column grid per viewport and the baseline grid", async () => {
+    const result = await applyDesignSystem(payload());
+    expect(result.gridStyles).toBe(3);
+    const styles = await figma.getLocalGridStylesAsync();
+    const desktop = styles.find((s) => s.name === "grid/desktop")!;
+    // Columns stretch between the margins, so they follow the frame's own width.
+    expect(desktop.layoutGrids).toEqual([
+      { pattern: "COLUMNS", alignment: "STRETCH", count: 12, gutterSize: 24, offset: 80, visible: true, color: GRID },
+    ]);
+    expect(desktop.description).toContain("12 columns");
+    expect(styles.find((s) => s.name === "grid/mobile")!.layoutGrids).toMatchObject([{ count: 4, offset: 16 }]);
+    expect(styles.find((s) => s.name === "grid/baseline")!.layoutGrids).toEqual([
+      { pattern: "GRID", sectionSize: 8, visible: true, color: GRID },
+    ]);
+    // Re-applying updates the same styles instead of adding a second set.
+    await applyDesignSystem(payload());
+    expect((await figma.getLocalGridStylesAsync()).length).toBe(3);
+  });
+
+  it("never overwrites a grid style the designer made", async () => {
+    const theirs = fake.gridStyle("grid/desktop");
+    await expect(applyDesignSystem(payload(false))).rejects.toThrow(/grid style "grid\/desktop"/);
+    // Nothing was written: the apply stops before it touches the file.
+    expect(theirs.layoutGrids).toEqual([]);
+    expect((await figma.getLocalGridStylesAsync()).length).toBe(1);
   });
 });

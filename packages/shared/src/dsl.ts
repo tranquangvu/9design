@@ -985,6 +985,32 @@ export const ApplyDesignSystemInput = z.object({
     )
     .max(20)
     .default([]),
+  /** Layout grid styles: the column grid of a screen, and the baseline grid. */
+  gridStyles: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(80),
+        description: z.string().max(300).optional(),
+        grids: z
+          .array(
+            z.discriminatedUnion("pattern", [
+              z.object({
+                pattern: z.enum(["columns", "rows"]),
+                count: z.number().int().min(1).max(24),
+                /** Space between the tracks (px). */
+                gutter: z.number().min(0).max(400),
+                /** Margin on both sides (px); the tracks stretch between them. */
+                margin: z.number().min(0).max(400).default(0),
+              }),
+              z.object({ pattern: z.literal("grid"), size: z.number().positive().max(400) }),
+            ]),
+          )
+          .min(1)
+          .max(3),
+      }),
+    )
+    .max(8)
+    .default([]),
   /** Earlier names to rename in place (keeps every binding). */
   renames: z
     .object({ variables: z.array(Rename).default([]), textStyles: z.array(Rename).default([]) })

@@ -170,6 +170,32 @@ export const MOBILE_PLATFORMS: { id: MobilePlatform; title: string }[] = [
   { id: "android", title: "Android (Material 3)" },
 ];
 
+/**
+ * Layout grid styles the system writes into the file: the column grid a
+ * designer lays a screen out on, per viewport 9design draws at (390 / 768 /
+ * 1440), plus an 8px baseline grid. Margins and gutters stay on the Tailwind
+ * spacing scale, and the content width is a Tailwind container width.
+ */
+export interface GridStylePreset {
+  name: string;
+  /** The viewport this grid is meant for (px). */
+  width: number;
+  columns: number;
+  /** Left and right margin (px). */
+  margin: number;
+  /** Space between columns (px). */
+  gutter: number;
+}
+
+export const GRID_STYLES: GridStylePreset[] = [
+  { name: "grid/desktop", width: 1440, columns: 12, margin: 80, gutter: 24 },
+  { name: "grid/tablet", width: 768, columns: 8, margin: 32, gutter: 24 },
+  { name: "grid/mobile", width: 390, columns: 4, margin: 16, gutter: 16 },
+];
+
+/** The square grid behind spacing and type: 8px, two steps of the Tailwind scale. */
+export const BASELINE_GRID = { name: "grid/baseline", size: 8 };
+
 export interface DesignSystem {
   version: 1;
   style: StyleId;

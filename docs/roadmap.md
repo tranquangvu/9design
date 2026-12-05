@@ -65,6 +65,7 @@
 - The system prompt carries the design system for every provider and for MCP clients
 - Base components (Button, Badge, Input, Checkbox, Switch, Avatar, Kbd, Separator, Alert) as real component sets with variants and text properties; kit markup becomes instances; re-applying swaps instances to the new sets
 - Tailwind spacing scale: `spacing/*` variables, snapping, gap/padding/radius bound to variables, border-box strokes
+- Layout grid styles (`grid/desktop` 12 col, `grid/tablet` 8, `grid/mobile` 4, `grid/baseline` 8px) written with the system, on the Tailwind spacing scale; screens carry the grid for their width
 - Every token named like its Tailwind class (colors, `spacing/4`, `rounded/md`, `text/sm`, `font-weight/medium`, `font/sans`, text styles `text-sm/font-medium`, effect styles `shadow/md`) with CSS variables as Dev Mode code syntax
 
 ## Editing selections ✅
