@@ -3,6 +3,7 @@ import type { ModelRef, PromptContext } from "@9design/shared";
 import { commentsPrompt, openThreads, parseFileKey, projectFileKey, saveFileKey } from "../comments";
 import { resolveFigmaToken } from "../config";
 import { loadDesignSystem } from "../design/system";
+import { listExamples, saveExample } from "../examples";
 import { responsiveJob, VIEWPORTS, type Viewport } from "../flow";
 import { DEFAULT_LOCAL_TOOLS } from "../local-tools";
 import { addMemory } from "../memory";
@@ -12,6 +13,7 @@ import { runSelfTest, selftestReport } from "../selftest";
 import { createSession, listSessions, loadSession, saveSession, summary, type Session } from "../sessions";
 import { loadSkills, skillBriefing } from "../skills";
 import {
+  A11Y_PROMPT,
   AUDIT_PROMPT,
   BRAND_PROMPT,
   COMMANDS_HELP,
@@ -95,6 +97,14 @@ const COMMANDS: Record<string, Handler> = {
       (selection.length ? `the selected design (${selection.map((n) => `"${n.name}" id ${n.id}`).join(", ")})` : "");
     if (!what) return fail(conn, "Usage: /explore <what to design>, or select a design to explore alternatives for.");
     return turn(conn, c, EXPLORE_PROMPT(what), true);
+  },
+
+  "/a11y": async (conn, c) => {
+    const first = c.context.selection[0];
+    const scope = first
+      ? `the frame "${first.name}" (id ${first.id})`
+      : "the last design, or every frame on the current page";
+    return turn(conn, c, A11Y_PROMPT(scope, first?.id), false);
   },
 
   "/audit": async (conn, c) => {
@@ -253,7 +263,41 @@ const COMMANDS: Record<string, Handler> = {
     await conn.sendWorkspace();
     return endWith("command");
   },
+
+  "/example": example,
 };
+
+/** /example [name]: keep the selected frame as an example of how this project should look. */
+async function example(conn: Connection, c: Command): Promise<TurnEnd> {
+  const target = c.context.selection[0];
+  if (!target) {
+    const saved = await listExamples(conn.projectId);
+    return fail(
+      conn,
+      saved.length
+        ? `Select a design, then run /example to keep it. Kept so far: ${saved.map((e) => e.name).join(", ")}.`
+        : "Select the design to keep, then run /example [name].",
+    );
+  }
+  // The frame as the HTML + Tailwind that would draw it again, without nodeHtml's Figma id comments.
+  const read = (await conn.callTool("get_selection", { ids: [target.id] }, "agent").catch(() => null)) as {
+    html?: { html: string }[];
+  } | null;
+  const html = read?.html?.[0]?.html;
+  if (!html) return fail(conn, `Could not read "${target.name}" as HTML.`);
+  try {
+    const saved = await saveExample(conn.projectId, {
+      name: c.arg || target.name,
+      title: target.name,
+      html,
+    });
+    conn.notify(`Kept "${saved.title}" as the example "${saved.name}". Later designs will follow it.`);
+    await conn.sendWorkspace();
+  } catch (err) {
+    return fail(conn, errorText(err));
+  }
+  return endWith("command");
+}
 
 /** /<skill name> runs the prompt with that skill's guide in hand. */
 async function skillCommand(conn: Connection, name: string, c: Command): Promise<TurnEnd> {

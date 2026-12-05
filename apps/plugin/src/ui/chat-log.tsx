@@ -45,6 +45,7 @@ import {
   type LucideIcon,
   ScanSearchIcon,
   StampIcon,
+  StarIcon,
   Table2Icon,
 } from "lucide-react";
 import type { JobSummary } from "@9design/shared";
@@ -472,7 +473,10 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   brand_from_url: GlobeIcon,
   browse_reference: CompassIcon,
   set_design_system: PaintbrushIcon,
+  import_tokens: PaletteIcon,
   remember: BookmarkIcon,
+  save_example: StarIcon,
+  load_example: StarIcon,
   write_project_brief: BoxIcon,
   get_project_context: BoxIcon,
 };

@@ -45,6 +45,7 @@ type Input = {
   find?: string;
   skill?: string;
   scope?: string;
+  file?: string;
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -172,6 +173,8 @@ export function activityLabel(name: string, input?: unknown): string {
           return "Browsing references";
       }
     }
+    case "import_tokens":
+      return i.file ? `Reading the design tokens in ${i.file}` : "Reading the design tokens";
     case "set_design_system":
       return "Setting up the design system";
     case "read_skill_file":
@@ -182,6 +185,12 @@ export function activityLabel(name: string, input?: unknown): string {
         : i.scope === "project"
           ? "Remembering for this project"
           : "Remembering";
+    case "save_example":
+      return i.delete
+        ? `Removing the example "${i.name ?? ""}"`
+        : `Keeping "${i.title ?? i.name ?? "this design"}" as an example`;
+    case "load_example":
+      return i.name ? `Reading the ${i.name} example` : "Reading a kept example";
     case "write_project_brief":
       return "Writing the project brief";
     case "get_project_context":
@@ -334,6 +343,8 @@ const PHASES: Record<string, Phase> = {
   read_attachment: "research",
   read_data: "research",
   save_brand_asset: "research",
+  save_example: "research",
+  load_example: "research",
   brand_from_url: "research",
   browse_reference: "research",
   plan_design: "plan",
@@ -353,6 +364,7 @@ const PHASES: Record<string, Phase> = {
   draw_diagram: "build",
   make_chart: "build",
   set_design_system: "build",
+  import_tokens: "build",
   apply_design_system: "build",
   wire_states: "build",
   link_flow: "build",

@@ -5,7 +5,8 @@ description: Accessibility review and annotations - contrast, text size, touch t
 # Accessibility (WCAG 2.2 AA)
 
 ## Check
-1. check_design on each screen: low-contrast, tiny-text, touch-target, text-on-image and tight-leading findings are accessibility problems. Fix them (P1 first).
+`/a11y` runs this whole pass on the selection (or the last design).
+1. check_design on each screen: every finding whose kind is "a11y" is an accessibility problem — low-contrast (text), non-text-contrast (a control's border or an icon under 3:1), touch-target, reading-order (layer order against the reading order), control-name (icon-only controls to annotate), color-only-link, tiny-text and safe-area. Fix them, P1 first. text-on-image and tight-leading are readability and belong in the same pass.
 2. Look at screenshots for what checks cannot see:
    - Color is never the only signal: errors also have an icon and text, links are underlined or otherwise distinct, charts have labels or patterns.
    - Every state is visible: focus (a 2-3px ring with 3:1 contrast against its surroundings), hover, pressed, disabled (still readable), selected.

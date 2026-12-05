@@ -3,6 +3,7 @@ import { nodeImage } from "./canvas";
 import { gradientPaint, parseHex, solid } from "./color";
 import { isItalic, loadFont, loadNodeFonts, resolveFont, weightOf } from "./fonts";
 import { applyColor, setPaints, setRangePaints, Tokens } from "./tokens";
+import { applyGridFrame, type GridPlan } from "./grid";
 import { importLibraryComponent, LIB } from "./libraries";
 
 /**
@@ -67,12 +68,26 @@ export function applyCommon(node: SceneNode, p: Props) {
   if (p.visible !== undefined) node.visible = p.visible;
 }
 
-export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p: Props, ctx: Ctx, isNew: boolean) {
+const LAYOUT_MODE = { none: "NONE", vertical: "VERTICAL", horizontal: "HORIZONTAL", grid: "GRID" } as const;
+
+export async function applyFrame(
+  f: FrameNode | ComponentNode | InstanceNode,
+  p: Props,
+  ctx: Ctx,
+  isNew: boolean,
+  grid?: GridPlan,
+) {
   const label = `"${p.id ?? f.name}"`;
   await attempt(ctx, `${label} layout`, () => {
     const layout = p.layout ?? (isNew ? "vertical" : undefined);
-    if (layout) f.layoutMode = layout === "none" ? "NONE" : layout === "vertical" ? "VERTICAL" : "HORIZONTAL";
+    if (layout) f.layoutMode = LAYOUT_MODE[layout];
     if (f.layoutMode === "NONE") return;
+    if (f.layoutMode === "GRID") {
+      // Columns, rows and gaps; the tracks themselves wait until the frame knows its own sizing.
+      if (f.type !== "INSTANCE") applyGridFrame(f, p, grid);
+      if (p.padding !== undefined) applyPadding(f, p.padding);
+      return;
+    }
     if (p.gap !== undefined) {
       unbind(f, ["itemSpacing"]);
       f.itemSpacing = p.gap;
@@ -80,12 +95,7 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     if (p.mainAlign) f.primaryAxisAlignItems = MAIN_ALIGN[p.mainAlign];
     if (p.crossAlign) f.counterAxisAlignItems = CROSS_ALIGN[p.crossAlign];
     if (p.wrap !== undefined && f.layoutMode === "HORIZONTAL") f.layoutWrap = p.wrap ? "WRAP" : "NO_WRAP";
-    if (p.padding !== undefined) {
-      unbind(f, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]);
-      const [top, right, bottom, left] =
-        typeof p.padding === "number" ? [p.padding, p.padding, p.padding, p.padding] : p.padding;
-      Object.assign(f, { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left });
-    }
+    if (p.padding !== undefined) applyPadding(f, p.padding);
   });
   await attempt(ctx, `${label} fill`, async () => {
     if (p.fill !== undefined) await applyFills(f, p.fill, ctx, label);
@@ -117,6 +127,12 @@ export async function applyFrame(f: FrameNode | ComponentNode | InstanceNode, p:
     if (style) await f.setGridStyleIdAsync(style.id);
     else ctx.warnings.push(`${label}: no layout grid style "${p.gridStyle}" in this file`);
   });
+}
+
+function applyPadding(f: FrameNode | ComponentNode | InstanceNode, padding: number | number[]) {
+  unbind(f, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]);
+  const [top, right, bottom, left] = typeof padding === "number" ? [padding, padding, padding, padding] : padding;
+  Object.assign(f, { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left });
 }
 
 /** Fills for frames and shapes: a color (tokens bind to variables/styles), a gradient, an image or a list (bottom to top). */
@@ -245,7 +261,8 @@ function unbind(node: SceneNode, fields: readonly VariableBindableNodeField[]) {
 async function bindNumbers(f: FrameNode | ComponentNode | InstanceNode, p: Props, ctx: Ctx) {
   if (f.type === "INSTANCE") return;
   const fields: VariableBindableNodeField[] = [];
-  if (p.gap !== undefined && f.layoutMode !== "NONE") fields.push("itemSpacing");
+  if (p.gap !== undefined && f.layoutMode === "GRID") fields.push("gridRowGap", "gridColumnGap");
+  else if (p.gap !== undefined && f.layoutMode !== "NONE") fields.push("itemSpacing");
   if (p.padding !== undefined && f.layoutMode !== "NONE")
     fields.push("paddingTop", "paddingRight", "paddingBottom", "paddingLeft");
   for (const field of fields) {
@@ -440,7 +457,15 @@ export const hasTextKeys = (p: Props) => TEXT_KEYS.some((k) => p[k] !== undefine
 
 export function applyLayoutPlacement(
   node: SceneNode,
-  p: { width?: Size; height?: Size; x?: number; y?: number; id?: string; position?: "auto" | "absolute" },
+  p: {
+    width?: Size;
+    height?: Size;
+    x?: number;
+    y?: number;
+    id?: string;
+    position?: "auto" | "absolute";
+    rotation?: number;
+  },
   ctx: Ctx,
   defaults: { width?: Size; height?: Size } = {},
 ) {
@@ -459,16 +484,39 @@ export function applyLayoutPlacement(
 
   if (node.type === "TEXT") {
     const width = p.width ?? defaults.width;
-    if (width === undefined) return;
-    if (width === "hug") node.textAutoResize = "WIDTH_AND_HEIGHT";
-    else {
-      setAxis(node, "width", width, parentAuto, label, ctx);
-      node.textAutoResize = "HEIGHT";
+    if (width !== undefined) {
+      if (width === "hug") node.textAutoResize = "WIDTH_AND_HEIGHT";
+      else {
+        setAxis(node, "width", width, parentAuto, label, ctx);
+        node.textAutoResize = "HEIGHT";
+      }
     }
+  } else {
+    setAxis(node, "width", p.width ?? defaults.width, parentAuto, label, ctx);
+    setAxis(node, "height", p.height ?? defaults.height, parentAuto, label, ctx);
+  }
+
+  // Last: Figma rotates a layer around the x/y it already has, and resizing a rotated node moves it.
+  if (p.rotation !== undefined) applyRotation(node, p.rotation, !parentAuto || absolute, label, ctx);
+}
+
+/**
+ * Rotation, in CSS degrees (clockwise). Figma counts counterclockwise and turns the layer
+ * around its own x/y, so the caller places the unrotated top-left corner and this negates
+ * the angle. A layer in an auto-layout flow cannot be rotated without fighting the layout:
+ * Figma re-lays it out by its bounding box, which is wider and taller than the layer.
+ */
+function applyRotation(node: SceneNode, degrees: number, placeable: boolean, label: string, ctx: Ctx) {
+  if (!("rotation" in node)) return;
+  if (!placeable) {
+    if (degrees) ctx.warnings.push(`${label} is rotated but sits in an auto-layout flow; rotation was not applied.`);
     return;
   }
-  setAxis(node, "width", p.width ?? defaults.width, parentAuto, label, ctx);
-  setAxis(node, "height", p.height ?? defaults.height, parentAuto, label, ctx);
+  try {
+    node.rotation = -degrees;
+  } catch (err) {
+    ctx.warnings.push(`Could not rotate ${label}: ${err instanceof Error ? err.message : err}`);
+  }
 }
 
 function setAxis(

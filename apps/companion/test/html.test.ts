@@ -5,6 +5,7 @@ import { RenderInput } from "@9design/shared";
 import { browserPool, findBrowser, previewHtml } from "../src/html/browser";
 import { colorHex, parseColor, toHex } from "../src/html/color";
 import { convert, buildText } from "../src/html/convert";
+import { Binder, cssVarNames } from "../src/html/convert-binder";
 import { parseBackgroundImage, parseShadows, primaryFamily } from "../src/html/css";
 import type { RawEl, RawNode, RawRun } from "../src/html/extract";
 import { buildDocument, htmlToDsl, splitTailwindBlocks } from "../src/html";
@@ -28,6 +29,30 @@ describe("html: CSS colors", () => {
     expect(colorHex("rgba(0, 0, 0, 0)")).toBeNull();
     expect(colorHex("transparent")).toBeNull();
     expect(parseColor("var(--x)")).toBeNull();
+  });
+});
+
+describe("html: CSS variables → file tokens", () => {
+  it("names every variable a token could be written as", () => {
+    expect(cssVarNames("primary")).toEqual(["--primary", "--color-primary"]);
+    // A nested token binds by its full path and by its last segment.
+    expect(cssVarNames("color/brand/primary")).toEqual([
+      "--brand-primary",
+      "--color-brand-primary",
+      "--primary",
+      "--color-primary",
+    ]);
+  });
+
+  it("binds a color to the token its variable is named after, and keeps an exact match first", () => {
+    const binder = new Binder({ brand: "#1D4ED8", primary: "#111111" }, {}, { brand: "#FF0055", primary: "#222222" });
+    // The variable's own color binds by name, even though the token's value has drifted away from it.
+    expect(binder.bind("#FF0055", "fill")).toBe("$brand");
+    expect(binder.bind("#FF005580", "fill")).toBe("$brand/50");
+    // The token's own color still wins: nothing about this changed.
+    expect(binder.bind("#1D4ED8", "fill")).toBe("$brand");
+    expect(binder.bind("#111111", "text")).toBe("$primary");
+    expect(binder.bind("#00FF00", "fill")).toBe("#00FF00");
   });
 });
 
@@ -312,15 +337,48 @@ describe("html: box tree → DSL", () => {
     expect(nodes.filter((n: any) => n.parent === nodes[0].id).map((n: any) => n.width)).toEqual([100, 100, 100]);
   });
 
-  it("warns about transforms, including Tailwind v4's individual rotate / scale / translate", () => {
+  it("warns about the transforms it cannot keep (translate, scale, 3D)", () => {
+    // The extractor resolves a plain rotation into `rot` and leaves the style at "none"; what still
+    // arrives as a transform is something the DSL has no place for.
     const box = (over: Record<string, string>) =>
       el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)", ...over }), [], { autoW: false, autoH: false });
     const warned = (over: Record<string, string>) =>
       convert(el(0, 0, 100, 100, S(), [box(over)]), { width: 100 }).warnings.some((w) => w.includes("transforms"));
     expect(warned({ transform: "matrix(1, 0, 0, 1, 10, 0)" })).toBe(true);
-    expect(warned({ rotate: "3deg" })).toBe(true);
+    expect(warned({ scale: "1.5" })).toBe(true);
     expect(warned({ translate: "-50% 0px" })).toBe(true);
-    expect(warned({ transform: "none", rotate: "none", scale: "none", translate: "none" })).toBe(false);
+    expect(warned({ rotate: "none" })).toBe(false);
+  });
+
+  it("rotates an absolutely positioned layer, placing it where the browser drew it", () => {
+    // A tilted ribbon: the measured rect is the box before the rotation, and CSS turns it around
+    // its center, so the layer's x/y (the corner Figma turns it around) moves.
+    const ribbon = el(20, 30, 200, 100, S({ position: "absolute", "background-color": "rgb(0, 0, 0)" }), [], {
+      autoW: false,
+      autoH: false,
+      rot: 10,
+    });
+    const card = el(0, 0, 400, 300, S({ display: "flex", "flex-direction": "column" }), [
+      el(0, 0, 400, 40, S({ "background-color": "rgb(240, 240, 240)" }), [], { autoW: false, autoH: false }),
+      ribbon,
+    ]);
+    const { nodes, warnings } = convert(el(0, 0, 400, 300, S(), [card]), { width: 400 });
+    const rotated = nodes.find((n: any) => n.rotation !== undefined) as any;
+    expect(rotated).toMatchObject({ position: "absolute", rotation: 10, width: 200, height: 100 });
+    expect(rotated.x).toBeCloseTo(30.2, 1);
+    expect(rotated.y).toBeCloseTo(13.39, 1);
+    expect(warnings).toEqual([]);
+  });
+
+  it("drops a rotation in the flow, where it would fight auto layout", () => {
+    const tilted = el(0, 0, 100, 100, S({ "background-color": "rgb(0, 0, 0)" }), [], {
+      autoW: false,
+      autoH: false,
+      rot: 6,
+    });
+    const { nodes, warnings } = convert(el(0, 0, 100, 100, S(), [tilted]), { width: 100 });
+    expect(nodes.some((n: any) => n.rotation !== undefined)).toBe(false);
+    expect(warnings).toEqual(["rotation is kept only on absolutely positioned layers (it fights auto layout)"]);
   });
 
   it("turns uneven vertical gaps into a gap plus spacers, and stretches full-width children", () => {
@@ -365,6 +423,61 @@ describe("html: box tree → DSL", () => {
     expect(cards).toHaveLength(3);
     for (const c of cards) expect(c).toMatchObject({ width: "fill" });
     expect(byName(nodes, "Badge")).toMatchObject({ position: "absolute", x: 380, y: -8, width: 24, height: 24 });
+  });
+
+  it("keeps a real CSS grid as grid auto layout, with the cell each child landed in", () => {
+    const tile = (x: number, y: number, w: number) =>
+      el(x, y, w, 100, S({ "background-color": "rgb(255, 255, 255)" }), [], { autoW: false, autoH: false });
+    const grid = el(
+      0,
+      0,
+      400,
+      220,
+      S({
+        display: "grid",
+        "grid-template-columns": "190px 190px",
+        "grid-template-rows": "100px 100px",
+        "row-gap": "20px",
+        "column-gap": "20px",
+      }),
+      // A banner across both columns, then two tiles on the row below it.
+      [tile(0, 0, 400), tile(0, 120, 190), tile(210, 120, 190)],
+    );
+    const { nodes } = convert(el(0, 0, 400, 220, S(), [grid]), { width: 400 });
+    const root = nodes[0] as any;
+    // Equal columns that fill the row are fr tracks, so they need no explicit sizes.
+    expect(root).toMatchObject({ layout: "grid", columns: 2, gap: 20 });
+    expect(root.columnSizes).toBeUndefined();
+    expect(root.columnGap).toBeUndefined();
+    const cells = nodes.filter((n: any) => n.parent === root.id).map((n: any) => [n.row, n.column, n.columnSpan]);
+    expect(cells).toEqual([
+      [0, 0, 2],
+      [1, 0, undefined],
+      [1, 1, undefined],
+    ]);
+    // A child that covers its whole span fills the cell.
+    expect((nodes[1] as any).width).toBe("fill");
+  });
+
+  it("reads a sidebar grid's fixed column and leaves the flexible one to fill", () => {
+    const tile = (x: number, y: number, w: number) =>
+      el(x, y, w, 100, S({ "background-color": "rgb(255, 255, 255)" }), [], { autoW: false, autoH: false });
+    const grid = el(
+      0,
+      0,
+      1000,
+      220,
+      S({
+        display: "grid",
+        "grid-template-columns": "240px 736px",
+        "grid-template-rows": "100px 100px",
+        "row-gap": "20px",
+        "column-gap": "24px",
+      }),
+      [tile(0, 0, 240), tile(264, 0, 736), tile(0, 120, 240), tile(264, 120, 736)],
+    );
+    const { nodes } = convert(el(0, 0, 1000, 220, S(), [grid]), { width: 1000 });
+    expect(nodes[0]).toMatchObject({ layout: "grid", columns: 2, gap: 20, columnGap: 24, columnSizes: [240, "fill"] });
   });
 
   it("maps HTML ids and design-system attributes", () => {
@@ -615,6 +728,17 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
       "Read more \u2192",
     );
     expect(warnings).toContain("::before/::after with counter() or attr() content is not converted");
+  });
+
+  it("binds a color written as a CSS variable to the file token of that name", async () => {
+    // The designer edited the brand color in Figma, so the file's token and the page's variable differ.
+    const html = `<div class="h-20 w-40 bg-[var(--brand)]"></div>`;
+    const { nodes } = await htmlToDsl({
+      html,
+      width: 400,
+      design: { css: ":root { --brand: #FF0055 }", tokens: { brand: "#1D4ED8" } },
+    });
+    expect(nodes.find((n: any) => n.width === 160)).toMatchObject({ fill: "$brand" });
   });
 
   it("runs no scripts and makes no requests to local servers", async () => {

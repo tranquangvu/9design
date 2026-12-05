@@ -21,9 +21,11 @@ import { shareBlocks } from "./design/shared";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./export-code";
 import { codeConnectFile, pascal, tokensCss, tokensJson, tokensReadme } from "./tokens-export";
+import { designSystemFrom, importReport, parseTokens } from "./tokens-import";
 import { projectFileKey } from "./comments";
 import { brandFromUrl } from "./brand";
 import { assetName, deleteBrandAsset, inlineBrandAssets, saveBrandAsset } from "./brand-assets";
+import { deleteExample, readExample, saveExample } from "./examples";
 import { parseData } from "./data-files";
 import { chartHtml, ChartInput } from "./chart";
 import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
@@ -895,6 +897,35 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  import_tokens: define({
+    description:
+      "Set the project's design system from the one the product already has in code: an attached Tailwind v4 / shadcn CSS file (`:root` and `.dark` custom properties) or a design tokens JSON (W3C / Style Dictionary / Tokens Studio). Use it whenever the user attaches or pastes their theme instead of picking a style by hand. The file's tokens win; what it does not set falls back to the closest palette. Returns what came across and what has no slot, which you must tell the user.",
+    schema: z.object({
+      file: z.string().max(300).optional().describe("Path of an attached .css or .json file"),
+      text: z.string().max(200_000).optional().describe("The CSS or JSON itself, when the user pasted it"),
+      apply: z
+        .boolean()
+        .optional()
+        .describe("Default true: write it into the file. false only reads the tokens and reports them"),
+    }),
+    async run({ file, text, apply = true }, ctx) {
+      const source = file ? ctx.attachedFile?.(file) : text;
+      if (file && source == null) throw new Error(`No attached file "${file}" in this conversation.`);
+      if (!source?.trim()) throw new Error("Pass file (an attached .css or .json) or text.");
+      const current = (await loadDesignSystem(ctx.projectId))?.system;
+      const result = designSystemFrom(parseTokens(source), current);
+      if (!result.matched.light.length && !result.matched.dark.length)
+        throw new Error(
+          "No design tokens were found in that file. Expected Tailwind v4 / shadcn custom properties (--background, --primary, …) or a design tokens JSON.",
+        );
+      const report = importReport(result);
+      if (!apply) return report;
+      if (!ctx.setDesignSystem) throw new Error("Not available here.");
+      const applied = await ctx.setDesignSystem(result.system);
+      return `${report}\n\n${applied}`;
+    },
+  }),
+
   plan_variants: define({
     description:
       "Plan several versions of existing work, built one per turn: kind 'states' for the states of a screen (empty, loading, error, success, long content, permissions), kind 'directions' for 2-4 genuinely different design directions to choose from. Directions go into one section; states sit below their screen.",
@@ -962,6 +993,47 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  save_example: define({
+    description:
+      "Keep a design of this project as an example of how it should look: the frame is read back as HTML + Tailwind and saved under a name, and every later turn sees it in the Examples list. Only when the user says a design is right, good or the reference to follow; delete: true removes one.",
+    schema: z.object({
+      name: z.string().min(1).max(48).describe("Short kebab-case name, e.g. 'dashboard', 'settings-page'"),
+      nodeId: z.string().optional().describe("Figma id of the frame to keep (from get_selection or a render result)"),
+      title: z.string().max(80).optional().describe("What the design is, e.g. 'Dashboard — dark, data-dense'"),
+      note: z.string().max(300).optional().describe("One line on what to follow from it"),
+      delete: z.boolean().optional(),
+    }),
+    async run({ name, nodeId, title, note, delete: remove }, ctx) {
+      if (remove) return { deleted: await deleteExample(ctx.projectId, name) };
+      if (!nodeId) throw new Error("Pass nodeId: the frame to keep as the example.");
+      const read = (await ctx.callTool("get_selection", { ids: [nodeId] })) as {
+        nodes?: { name: string }[];
+        html?: { id: string; html: string }[];
+      };
+      const html = read.html?.[0]?.html;
+      if (!html) throw new Error(`Could not read ${nodeId} as HTML.`);
+      const saved = await saveExample(ctx.projectId, {
+        name,
+        title: title ?? read.nodes?.[0]?.name ?? name,
+        ...(note ? { note } : {}),
+        html,
+      });
+      ctx.notify(`Saved example: ${saved.title}`);
+      ctx.workspaceChanged();
+      return { saved: saved.name, title: saved.title, load: `load_example with name "${saved.name}"` };
+    },
+  }),
+
+  load_example: define({
+    description:
+      "Read a kept example of this project in full: the HTML + Tailwind of a design the user approved. Call it before designing something of the same kind and follow its structure, spacing, type scale and components.",
+    schema: z.object({ name: z.string().min(1).max(48).describe("Example name from the Examples list") }),
+    async run({ name }, ctx) {
+      const example = await readExample(ctx.projectId, name);
+      return `# ${example.title}\n${example.note ? `${example.note}\n` : ""}\n\`\`\`html\n${example.html}\n\`\`\``;
+    },
+  }),
+
   write_project_brief: define({
     description: "Write the project's PROJECT.md brief (replaces the existing one). Only used by /init.",
     schema: z.object({ markdown: z.string().min(20).max(20_000) }),
@@ -1005,9 +1077,12 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "brand_from_url",
   "browse_reference",
   "set_design_system",
+  "import_tokens",
   "load_skill",
   "read_skill_file",
   "remember",
+  "save_example",
+  "load_example",
   "plan_design",
 ];
 

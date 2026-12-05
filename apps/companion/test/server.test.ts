@@ -19,7 +19,9 @@ import {
 } from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
 import { browserPool, findBrowser } from "../src/html/browser";
+import { readExample } from "../src/examples";
 import { readMemory } from "../src/memory";
+import { workspaceSections } from "../src/prompt";
 import { loadGroups, saveGroup } from "../src/responsive";
 import { startServer, type ServerOptions } from "../src/server";
 import { startMockAnthropic, type MockAnthropic } from "./mock-anthropic";
@@ -343,9 +345,12 @@ describe("agent turn", () => {
       "brand_from_url",
       "browse_reference",
       "set_design_system",
+      "import_tokens",
       "load_skill",
       "read_skill_file",
       "remember",
+      "save_example",
+      "load_example",
       "plan_design",
     ]);
     // sticky_notes is FigJam-only and refuses in a design file: its schema is not sent here.
@@ -2092,6 +2097,35 @@ describe("commands and workspace", () => {
     expect((await p.next("workspace")).workspace.memory.project[0]).toMatch(/^Buttons use sentence case/);
     expect((await p.next("turn_end")).stopReason).toBe("command");
     expect(api.requests.length).toBe(before);
+    p.close();
+  });
+
+  it("/example keeps the selected frame as the example later designs follow", async () => {
+    const p = new FakePlugin("null", (name, input: any) =>
+      name === "get_selection"
+        ? {
+            nodes: [{ id: "7:7", name: "Dashboard" }],
+            html: [{ id: input.ids[0], html: '<main class="p-6">x</main>' }],
+          }
+        : {},
+    );
+    await p.pair("proj-example");
+    const before = api.requests.length;
+    p.send({
+      type: "prompt",
+      sessionId: null,
+      text: "/example",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "7:7", name: "Dashboard" }] },
+    });
+    expect((await p.next("notice")).text).toContain('Kept "Dashboard" as the example "dashboard"');
+    expect((await p.next("turn_end")).stopReason).toBe("command");
+    // Mechanical: the model is not asked, and the next turn's system prompt carries the list.
+    expect(api.requests.length).toBe(before);
+    expect((await workspaceSections("proj-example")).join("\n")).toContain("- dashboard: Dashboard");
+    expect(await readExample("proj-example", "dashboard")).toMatchObject({
+      html: '<main class="p-6">x</main>',
+    });
     p.close();
   });
 

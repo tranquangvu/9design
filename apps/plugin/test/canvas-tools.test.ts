@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
+  ApplyDesignSystemInput,
   AuditInput,
   CheckDesignInput,
   FindLayersInput,
@@ -22,6 +23,7 @@ const { PrototypeVariables } = await import("../src/main/proto-vars");
 const { auditDesignSystem } = await import("../src/main/audit");
 const { checkDesign } = await import("../src/main/check");
 const { runTool, screenshotScale } = await import("../src/main/tools");
+const { applyDesignSystem } = await import("../src/main/design");
 
 const screen = async (name: string, price: string): Promise<string> => {
   const result = await render({
@@ -501,5 +503,210 @@ describe("screenshot size", () => {
     const shot = (await runTool("screenshot", { nodeId: root }, {})) as { width: number; height: number };
     // 390 × 844 is a phone screen: the pixel budget leaves room, so the upscale cap decides.
     expect([shot.width, shot.height]).toEqual([488, 1055]);
+  });
+});
+
+/** Figma's own red for a new grid. */
+const GRID = { r: 1, g: 0, b: 0, a: 0.1 };
+
+describe("design system: layout grid styles", () => {
+  // The grid part of what the companion sends (applyPayload); the rest of the system is empty here.
+  const payload = (adopt = true): ApplyDesignSystemInput => ({
+    collection: "Theme",
+    adopt,
+    modes: ["Light"],
+    colors: [],
+    numbers: [],
+    strings: [],
+    textStyles: [],
+    effectStyles: [],
+    gridStyles: [
+      {
+        name: "grid/desktop",
+        description: "12 columns, 24px gutter, 80px margins — for 1440px screens",
+        grids: [{ pattern: "columns", count: 12, gutter: 24, margin: 80 }],
+      },
+      { name: "grid/mobile", grids: [{ pattern: "columns", count: 4, gutter: 16, margin: 16 }] },
+      { name: "grid/baseline", grids: [{ pattern: "grid", size: 8 }] },
+    ],
+    renames: { variables: [], textStyles: [] },
+  });
+
+  it("writes a column grid per viewport and the baseline grid", async () => {
+    const result = await applyDesignSystem(payload());
+    expect(result.gridStyles).toBe(3);
+    const styles = await figma.getLocalGridStylesAsync();
+    const desktop = styles.find((s) => s.name === "grid/desktop")!;
+    // Columns stretch between the margins, so they follow the frame's own width.
+    expect(desktop.layoutGrids).toEqual([
+      { pattern: "COLUMNS", alignment: "STRETCH", count: 12, gutterSize: 24, offset: 80, visible: true, color: GRID },
+    ]);
+    expect(desktop.description).toContain("12 columns");
+    expect(styles.find((s) => s.name === "grid/mobile")!.layoutGrids).toMatchObject([{ count: 4, offset: 16 }]);
+    expect(styles.find((s) => s.name === "grid/baseline")!.layoutGrids).toEqual([
+      { pattern: "GRID", sectionSize: 8, visible: true, color: GRID },
+    ]);
+    // Re-applying updates the same styles instead of adding a second set.
+    await applyDesignSystem(payload());
+    expect((await figma.getLocalGridStylesAsync()).length).toBe(3);
+  });
+
+  it("never overwrites a grid style the designer made", async () => {
+    const theirs = fake.gridStyle("grid/desktop");
+    await expect(applyDesignSystem(payload(false))).rejects.toThrow(/grid style "grid\/desktop"/);
+    // Nothing was written: the apply stops before it touches the file.
+    expect(theirs.layoutGrids).toEqual([]);
+    expect((await figma.getLocalGridStylesAsync()).length).toBe(1);
+  });
+});
+
+describe("check_design: accessibility", () => {
+  const white = { r: 1, g: 1, b: 1 };
+  const solid = (c: { r: number; g: number; b: number }) => [{ type: "SOLID", color: c }];
+
+  it("reports layer order that does not follow the reading order", async () => {
+    // Hand-placed children: the layer list says 3, 1, 2 while the eye reads 1, 2, 3.
+    const root = (
+      await render({
+        nodes: [
+          { id: "s", parent: null, name: "Screen", type: "frame", layout: "none", width: 390, height: 600 },
+          { id: "c", parent: "s", name: "Footer note", type: "text", text: "Third on screen", x: 0, y: 400 },
+          { id: "a", parent: "s", name: "Title", type: "text", text: "First on screen", x: 0, y: 0 },
+          { id: "b", parent: "s", name: "Body", type: "text", text: "Second on screen", x: 0, y: 200 },
+        ],
+      } as RenderInput)
+    ).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+    const found = result.findings.find((f) => f.rule === "reading-order")!;
+    expect(found).toMatchObject({ kind: "a11y", severity: "P2", layer: "Screen" });
+    // The layer that moved, not the one it pushed down: "Footer note" is what the designer has to drag.
+    expect(found.detail).toContain('"Footer note" is 1st in the layer list but 3rd on screen');
+  });
+
+  it("reads a tall layer beside a column as one row, and blames the layer that moved", async () => {
+    // The shape every landing page has: a text column on the left, a screenshot spanning it on the right.
+    const hero = (order: "in order" | "shot first" | "headline last") => {
+      const column = [
+        { id: "h", parent: "s", name: "Headline", type: "text", text: "Notes that write themselves", x: 48, y: 180 },
+        { id: "p", parent: "s", name: "Subhead", type: "text", text: "Capture a thought", x: 48, y: 320 },
+        { id: "b", parent: "s", name: "Button", type: "text", text: "Start free", x: 48, y: 408 },
+      ];
+      // A frame, so the fake keeps the height that makes it span the column.
+      const shot = [
+        {
+          id: "shot",
+          parent: "s",
+          name: "Product screenshot",
+          type: "frame",
+          layout: "none",
+          x: 760,
+          y: 160,
+          width: 632,
+          height: 420,
+        },
+        { id: "cap", parent: "shot", name: "Caption", type: "text", text: "Your workspace", x: 24, y: 24 },
+      ];
+      const kids =
+        order === "shot first"
+          ? [...shot, ...column]
+          : order === "headline last"
+            ? [...column.slice(1), ...shot, column[0]!]
+            : [...column, ...shot];
+      return {
+        nodes: [
+          { id: "s", parent: null, name: "Landing", type: "frame", layout: "none", width: 1440, height: 1024 },
+          ...kids,
+        ],
+      } as RenderInput;
+    };
+    const order = async (o: Parameters<typeof hero>[0]) =>
+      (await checkDesign({ nodeId: (await render(hero(o))).rootId } as CheckDesignInput)).findings.filter(
+        (f) => f.rule === "reading-order",
+      );
+
+    // The screenshot's band covers the whole column: one row, so nothing is out of order here.
+    expect(await order("in order")).toEqual([]);
+    expect((await order("shot first"))[0]?.detail).toContain(
+      '"Product screenshot" is 1st in the layer list but 4th on screen',
+    );
+    // The one layer that was dragged away, not the first layer its move pushed up.
+    expect((await order("headline last"))[0]?.detail).toContain(
+      '"Headline" is 4th in the layer list but 1st on screen',
+    );
+  });
+
+  it("says nothing about reading order when the layers are in it", async () => {
+    const root = (
+      await render({
+        nodes: [
+          { id: "s", parent: null, name: "Screen", type: "frame", layout: "none", width: 390, height: 600 },
+          { id: "a", parent: "s", name: "Title", type: "text", text: "First", x: 0, y: 0 },
+          { id: "b", parent: "s", name: "Left", type: "text", text: "Second", x: 0, y: 200 },
+          { id: "c", parent: "s", name: "Right", type: "text", text: "Third", x: 200, y: 210 },
+        ],
+      } as RenderInput)
+    ).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+    // "Left" and "Right" overlap vertically: one row, read left to right.
+    expect(result.findings.filter((f) => f.rule === "reading-order")).toEqual([]);
+  });
+
+  it("measures the boundary of a control and the icon inside it (WCAG 1.4.11)", async () => {
+    const icon = fake.vector("Search", { r: 0.95, g: 0.95, b: 0.95 });
+    const button = fake.frame("Icon button", [icon]);
+    Object.assign(button, { fills: solid(white), strokes: solid({ r: 0.96, g: 0.96, b: 0.96 }), strokeWeight: 1 });
+    const screen = fake.frame("Screen", [button]);
+    Object.assign(screen, { fills: solid(white), width: 390, height: 600 });
+
+    const result = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    const found = result.findings.filter((f) => f.rule === "non-text-contrast");
+    expect(found.map((f) => f.layer)).toEqual(["Icon button", "Search"]);
+    expect(found.every((f) => f.kind === "a11y" && f.severity === "P1")).toBe(true);
+    expect(found[0]!.detail).toMatch(/border is 1\.\d+:1/);
+    expect(found[1]!.detail).toMatch(/icon is 1\.\d+:1/);
+
+    // A border that carries against the surface is not reported.
+    Object.assign(button, { strokes: solid({ r: 0.4, g: 0.4, b: 0.4 }) });
+    Object.assign(icon, { fills: solid({ r: 0.2, g: 0.2, b: 0.2 }) });
+    const ok = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    expect(ok.findings.filter((f) => f.rule === "non-text-contrast")).toEqual([]);
+  });
+
+  it("lists icon-only controls once, so the developer gets an accessible name", async () => {
+    const screen = fake.frame("Screen", [
+      fake.frame("Icon button Close", [fake.vector("Close")]),
+      fake.frame("Button Share", [fake.vector("Share")]),
+      // A control with a label announces itself: it is not listed.
+      fake.frame("Button Save", [fake.vector("Disk"), fake.text("Label", "Save")]),
+    ]);
+    Object.assign(screen, { fills: solid(white), width: 390, height: 600 });
+
+    const result = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    const found = result.findings.filter((f) => f.rule === "control-name");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: "a11y", severity: "P3", layer: "Screen" });
+    expect(found[0]!.detail).toBe('2 icon-only controls with no visible text: "Icon button Close", "Button Share".');
+  });
+
+  it("finds an inline link set apart by color alone (WCAG 1.4.1)", async () => {
+    const copy = "By continuing you accept the terms of service today.";
+    const link = fake.text("Paragraph", copy);
+    Object.assign(link, { fills: solid({ r: 0.1, g: 0.1, b: 0.1 }) });
+    const at = copy.indexOf("terms of service");
+    link.setRangeFills(at, at + "terms of service".length, solid({ r: 0.15, g: 0.39, b: 0.92 }) as never);
+    const screen = fake.frame("Screen", [link]);
+    Object.assign(screen, { fills: solid(white), width: 390, height: 600 });
+
+    const result = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    const found = result.findings.find((f) => f.rule === "color-only-link")!;
+    expect(found).toMatchObject({ kind: "a11y", severity: "P2", layer: "Paragraph" });
+    expect(found.fix).toContain("Underline");
+
+    // Underlined: colour is no longer the only cue.
+    link.setRangeTextDecoration(at, at + "terms of service".length, "UNDERLINE" as never);
+    const ok = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    expect(ok.findings.filter((f) => f.rule === "color-only-link")).toEqual([]);
   });
 });

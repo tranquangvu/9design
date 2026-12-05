@@ -49,8 +49,11 @@ An auto-layout container by default.
 
 | Field | Type | Default | Figma mapping |
 | --- | --- | --- | --- |
-| `layout` | `vertical` \| `horizontal` \| `none` | `vertical` | `layoutMode` |
-| `gap` | number (negative overlaps children) | 0 | `itemSpacing` |
+| `layout` | `vertical` \| `horizontal` \| `grid` \| `none` | `vertical` | `layoutMode` |
+| `gap` | number (negative overlaps children) | 0 | `itemSpacing`, or `gridRowGap` in a grid |
+| `columns` | number | 2 | Grid: `gridColumnCount`. Rows come from the children, as in CSS |
+| `columnSizes`, `rowSizes` | (number \| `fill` \| `hug`)[] | columns `fill`, rows `hug` | Grid: `gridColumnSizes` / `gridRowSizes` — `FIXED` px, `FLEX` (CSS `1fr`) or `HUG` (`auto`) |
+| `columnGap` | number | `gap` | Grid: `gridColumnGap` |
 | `padding` | number \| `[t, r, b, l]` | 0 | `padding*` |
 | `mainAlign` | `start` \| `center` \| `end` \| `space-between` | — | `primaryAxisAlignItems` |
 | `crossAlign` | `start` \| `center` \| `end` | — | `counterAxisAlignItems` |
@@ -119,6 +122,16 @@ Inside a frame marked `component`: `visible: false` hides a layer, `toggle: "Lea
 ### Common fields
 
 `name` (layer name, defaults to `id`), `opacity` (0–1), `x`/`y` (children of `layout: "none"` frames, or absolute children), and `position`: `"absolute"` takes a child of an auto-layout frame out of the flow (`layoutPositioning = ABSOLUTE`) and places it at `x`/`y` relative to the parent: badges, overlays, floating buttons. `fixed: true` keeps an absolute child (or a child of a `layout: "none"` frame) in place while its frame scrolls in the prototype: the plugin moves fixed children to the end of the frame (on top) and sets `numberOfFixedChildren`; reading a frame back marks its last `numberOfFixedChildren` children `fixed`.
+
+## Grid auto layout
+
+`layout: "grid"` is Figma's own CSS-grid mode. Set `columns`; the rows follow from the children, the way CSS implicit rows do. A child names its cell with `column` and `row` (0-based) and covers more of it with `columnSpan` / `rowSpan` — a banner across a dashboard, a feature card twice as tall. Children that name no cell are auto-placed into the next free one, row by row, exactly as CSS auto-placement does; explicit and auto-placed children can be mixed. The whole placement is worked out in `grid.ts` before anything is created, because Figma appends a grid child at a row and a column (`appendChildAt`) rather than at an index.
+
+Track types come after the frame is sized: Figma refuses a flexible (`FLEX`) track on an axis that hugs its content, so a grid that hugs gets `HUG` tracks on that axis. Rows hug by default, which means a grid child should not ask to fill its row — the row and the child would chase each other.
+
+An absolute child of a grid frame is not in the grid at all: it sits on top, placed by x/y, as in any other frame.
+
+`rotation` turns a layer by that many degrees clockwise, the way CSS counts them. It applies only to absolute children and to children of `layout: "none"` frames; in an auto-layout flow Figma re-lays the layer out by its bounding box, which is wider and taller than the layer itself, so it would push its siblings around — the plugin warns and leaves it unrotated. Figma counts counterclockwise and turns the layer around the `x`/`y` it is placed at, while CSS turns a box around its center, so the plugin negates the angle and the HTML converter places the rotated corner (`rotatedTopLeft` / `unrotatedTopLeft` in `convert-items.ts`).
 
 ## Sizing
 

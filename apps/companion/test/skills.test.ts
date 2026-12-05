@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOME } from "../src/config";
+import { existsSync } from "node:fs";
+import { buildClaudePlugin, withoutHooks } from "../src/claude-plugin";
+import { HOME, loadConfig, writePrivate } from "../src/config";
 import { installSkills, parseGithubUrl, pickFiles, removeSkill } from "../src/skill-install";
 import {
   loadSkills,
@@ -12,6 +14,8 @@ import {
   skillBriefing,
   skillsIndex,
 } from "../src/skills";
+
+const config = await loadConfig();
 
 const SKILL_MD = `---
 name: design-taste
@@ -175,5 +179,50 @@ describe("skills: install, use, switch off, remove", () => {
     await expect(installSkills("acme/skills", "user", "p")).rejects.toThrow(/No SKILL.md found/);
     await expect(installSkills("not a url", "user", "p")).rejects.toThrow(/Paste a GitHub repository/);
     await expect(removeSkill("user", "p", "../etc")).rejects.toThrow(/Invalid skill name/);
+  });
+});
+
+describe("claude code plugin", () => {
+  it("packages the built-in skills with both manifests", async () => {
+    const out = join(HOME, "plugin-test");
+    const built = await buildClaudePlugin(out);
+    expect(built.skills).toContain("visual-design");
+    expect(built.skills.length).toBeGreaterThan(5);
+    expect(built.files).toBeGreaterThan(built.skills.length);
+
+    const market = JSON.parse(await readFile(join(out, ".claude-plugin", "marketplace.json"), "utf8"));
+    // Claude Code's schema: a marketplace needs a name, an owner and plugins with a name and a source.
+    expect(market).toMatchObject({ name: "9design", owner: { name: "9design" } });
+    expect(market.plugins).toEqual([{ name: "9design", source: "./plugins/9design", description: expect.any(String) }]);
+    const manifest = JSON.parse(await readFile(join(built.pluginDir, ".claude-plugin", "plugin.json"), "utf8"));
+    expect(manifest.name).toBe("9design");
+
+    // Skills keep Claude Code's own layout, reference files included.
+    const skill = await readFile(join(built.pluginDir, "skills", "visual-design", "SKILL.md"), "utf8");
+    expect(parseSkill(skill, "builtin")?.name).toBe("visual-design");
+    expect(
+      await readFile(join(built.pluginDir, "skills", "visual-design", "references", "techniques.md"), "utf8"),
+    ).not.toBe("");
+    // No credentials in the folder: the MCP server is registered separately.
+    const readme = await readFile(join(built.pluginDir, "README.md"), "utf8");
+    expect(readme).toContain("9design claude-code");
+    expect(JSON.stringify([market, manifest, readme])).not.toContain(config.token);
+
+    // A rebuild drops a skill that is no longer there.
+    await writePrivate(join(built.pluginDir, "skills", "gone", "SKILL.md"), "---\nname: gone\n---\n");
+    await buildClaudePlugin(out);
+    expect(existsSync(join(built.pluginDir, "skills", "gone"))).toBe(false);
+  });
+
+  it("never carries a skill's hooks into the plugin", () => {
+    const stripped = withoutHooks(SKILL_MD);
+    expect(stripped).not.toMatch(/hooks|gate\.mjs|type: command/);
+    // Everything else survives, frontmatter and body.
+    expect(parseSkill(stripped, "builtin")).toMatchObject({
+      name: "design-taste",
+      description: "The anti-slop frontend skill. Builds professional company websites at the level of figma.com.",
+    });
+    expect(stripped).toContain("Read references/layout.md first.");
+    expect(withoutHooks("no frontmatter")).toBe("no frontmatter");
   });
 });

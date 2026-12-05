@@ -123,6 +123,34 @@ How they are made: `components.ts` writes the sheet as HTML with `data-component
   - the companion snaps `gap`/`padding` in DSL `render`/`update` calls from any model;
   - the plugin binds values that match a `spacing/*` or `radius/*` variable to it, so they are tokens in Figma.
 
+## A design system that already lives in code
+
+A product's system is usually in the repository before it is in Figma. `import_tokens` reads it instead of asking the designer to rebuild it by hand (`tokens-import.ts`, the other direction of `tokens-export.ts`):
+
+- **What it takes:** a Tailwind v4 / shadcn CSS file (`:root` and `.dark` custom properties, or `@media (prefers-color-scheme: dark)`; `--radius`, `--font-sans`, `--font-heading`), or a design tokens JSON (W3C / Style Dictionary / Tokens Studio: `$value` leaves, a `light` / `dark` level anywhere in the path). The user attaches or pastes it; the model calls the tool.
+- **Colors** are parsed through the same color reader as `render_html` (`html/color.ts`), so `oklch()`, `hsl()`, `rgb()`, `color-mix()` results and hex all work. A value that is `var(--something-else)` is an alias with nothing to read, and is skipped.
+- **Names:** a token keeps its own name when 9design has one for it; `bg`, `fg`, `text`, `brand`, `danger`, `outline`, `focus`, `surface`, `on-primary`, `chart1`, `sidebarAccent` and the other usual spellings are mapped (`themeToken`). Anything else — a color ramp step, a spacing scale, type sizes — has no slot and is **reported, never silently dropped**.
+- **Where the values land:** in the system's own `overrides`, per appearance, with `accent` and `brandColor` cleared (either would generate a primary of its own and fight the import). Tokens the file does not set fall back to the base palette closest to what it does set (`nearestBase`), so every design still binds to a full theme.
+- **Fonts** must exist on Google Fonts; one that does not is reported with the curated font that is kept instead, for the model to raise with the user.
+- **Round trip:** what `export_tokens` writes, `import_tokens` reads back token for token (`test/tokens-import.test.ts`). `tokens.json` names the base radius `DEFAULT` for that reason.
+
+## Layout grids
+
+A screen a professional hands over sits on a column grid, so the system writes the grid styles too (`GRID_STYLES` and `BASELINE_GRID` in `packages/shared/src/design.ts`, applied by `applyDesignSystem`):
+
+| Style | Grid | For |
+| --- | --- | --- |
+| `grid/desktop` | 12 columns, 24px gutter, 80px margins | 1440px screens (1280px content, Tailwind's `xl` container) |
+| `grid/tablet` | 8 columns, 24px gutter, 32px margins | 768px screens |
+| `grid/mobile` | 4 columns, 16px gutter, 16px margins | 390px screens |
+| `grid/baseline` | 8px square grid | spacing and type |
+
+- The viewports are the ones 9design draws at (`VIEWPORTS`), and every margin and gutter is a step of the Tailwind spacing scale, like the rest of the system.
+- Columns are `STRETCH` with the margin as the offset, so they follow the frame's own width instead of breaking at another size.
+- The design-system prompt lists the names, so a screen carries the grid for its width (`data-grid-style="grid/desktop"` in `render_html`, `gridStyle` in the DSL).
+- Like every other style 9design writes, a grid style is marked with plugin data: a same-named one the designer made stops the first apply instead of being overwritten.
+- They are a guide to look at, not a constraint Figma enforces: layout stays auto layout.
+
 ## A file with its own design system
 
 Many files already have one: local variables, styles and components, or a team library. 9design then designs with it and never adds its own on top.
@@ -188,7 +216,7 @@ A file can have screens without any variables, styles or style guide. Then 9desi
 | `ds-breadcrumb`, `-item`, `-current` | breadcrumb |
 | `ds-alert` (+ `-destructive`), `ds-avatar`, `ds-separator`, `ds-kbd` | feedback and misc |
 
-- **Binding:** converted colors that equal a theme token become `$token` fills, strokes and text colors, so they are bound to the `Theme` variables. A theme color at a lower alpha (an opacity modifier such as `bg-primary/10`) becomes `$primary/10`: bound to the variable, with that paint opacity. A class that names the token (`bg-card`, `border-input`) or a kit class (`ds-card` → card, `ds-menu` and `ds-toast` → popover, `ds-sidebar` → sidebar, `ds-dialog` → background, `ds-tooltip` → foreground) decides between tokens that share a value. Otherwise each use has a preferred order: fills prefer background, strokes prefer border, text prefers foreground. Text whose font, weight, size and line height match a text style gets that style. `data-text-style` forces one.
+- **Binding:** converted colors that equal a theme token become `$token` fills, strokes and text colors, so they are bound to the `Theme` variables. A color written as a CSS variable named after a token (`--primary`, `--color-brand`) binds to it by name even when the two values have drifted apart (see [html.md](html.md)). A theme color at a lower alpha (an opacity modifier such as `bg-primary/10`) becomes `$primary/10`: bound to the variable, with that paint opacity. A class that names the token (`bg-card`, `border-input`) or a kit class (`ds-card` → card, `ds-menu` and `ds-toast` → popover, `ds-sidebar` → sidebar, `ds-dialog` → background, `ds-tooltip` → foreground) decides between tokens that share a value. Otherwise each use has a preferred order: fills prefer background, strokes prefer border, text prefers foreground. Text whose font, weight, size and line height match a text style gets that style. `data-text-style` forces one.
 - **Appearance:** once applied, `render_html` renders with `mode: "Light"` or `"Dark"`, so frames use that mode of the collection.
 
 ## Not yet

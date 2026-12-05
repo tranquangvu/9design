@@ -127,6 +127,26 @@ const base = {
     .boolean()
     .optional()
     .describe("false hides the layer (it stays in the tree; in auto layout it takes no space)"),
+  column: z
+    .number()
+    .int()
+    .min(0)
+    .max(50)
+    .optional()
+    .describe(
+      "Grid parent only: 0-based column this layer starts in. Omitted, layers flow left to right, top to bottom",
+    ),
+  row: z.number().int().min(0).max(200).optional().describe("Grid parent only: 0-based row this layer starts in"),
+  columnSpan: z.number().int().min(1).max(50).optional().describe("Grid parent only: columns this layer covers"),
+  rowSpan: z.number().int().min(1).max(50).optional().describe("Grid parent only: rows this layer covers"),
+  rotation: z
+    .number()
+    .min(-180)
+    .max(180)
+    .optional()
+    .describe(
+      "Clockwise degrees, like CSS rotate (a tilted card, a ribbon). Only for absolute children and children of layout 'none' frames: a rotated layer in the flow fights auto layout, so it is ignored there",
+    ),
   toggle: z
     .string()
     .min(1)
@@ -137,8 +157,41 @@ const base = {
 
 // ---------- property groups (shared by node schemas and the update tool) ----------
 
+const GridTrack = z
+  .union([z.number().positive(), z.enum(["fill", "hug"])])
+  .describe("Pixels, 'fill' (an equal share of the leftover space, like 1fr) or 'hug' (fit the content)");
+
 const frameProps = {
-  layout: z.enum(["vertical", "horizontal", "none"]).optional().describe("Auto layout direction; default vertical"),
+  layout: z
+    .enum(["vertical", "horizontal", "grid", "none"])
+    .optional()
+    .describe(
+      "Auto layout direction; default vertical. 'grid' is Figma's grid auto layout (CSS grid): set columns, and children can span cells",
+    ),
+  columns: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe("Grid layout: number of columns (default 2). Rows come from the children, as in CSS grid"),
+  columnSizes: z
+    .array(GridTrack)
+    .max(50)
+    .optional()
+    .describe(
+      "Grid layout: width of each column, left to right (default: every column 'fill', i.e. equal columns). Fewer entries than columns leaves the rest 'fill'",
+    ),
+  rowSizes: z
+    .array(GridTrack)
+    .max(50)
+    .optional()
+    .describe("Grid layout: height of each row, top to bottom (default: every row 'hug')"),
+  columnGap: z
+    .number()
+    .min(0)
+    .optional()
+    .describe("Grid layout: space between columns; gap is the space between rows. Default: the same as gap"),
   gap: z.number().optional().describe("Space between children; negative values overlap them (avatar stacks)"),
   padding: Padding.optional(),
   mainAlign: z.enum(["start", "center", "end", "space-between"]).optional(),
@@ -341,6 +394,11 @@ export const UpdateProps = z
     x: z.number(),
     y: z.number(),
     position: base.position,
+    rotation: base.rotation,
+    column: base.column,
+    row: base.row,
+    columnSpan: base.columnSpan,
+    rowSpan: base.rowSpan,
     ...frameUpdateProps,
     text: textProps.text,
     textStyle: textProps.textStyle,
@@ -927,6 +985,32 @@ export const ApplyDesignSystemInput = z.object({
     )
     .max(20)
     .default([]),
+  /** Layout grid styles: the column grid of a screen, and the baseline grid. */
+  gridStyles: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(80),
+        description: z.string().max(300).optional(),
+        grids: z
+          .array(
+            z.discriminatedUnion("pattern", [
+              z.object({
+                pattern: z.enum(["columns", "rows"]),
+                count: z.number().int().min(1).max(24),
+                /** Space between the tracks (px). */
+                gutter: z.number().min(0).max(400),
+                /** Margin on both sides (px); the tracks stretch between them. */
+                margin: z.number().min(0).max(400).default(0),
+              }),
+              z.object({ pattern: z.literal("grid"), size: z.number().positive().max(400) }),
+            ]),
+          )
+          .min(1)
+          .max(3),
+      }),
+    )
+    .max(8)
+    .default([]),
   /** Earlier names to rename in place (keeps every binding). */
   renames: z
     .object({ variables: z.array(Rename).default([]), textStyles: z.array(Rename).default([]) })
@@ -1077,11 +1161,11 @@ export interface RenderResult {
   components?: CreatedComponent[];
 }
 
-/** One problem found by check_design. Severity P0 (worst) to P3: P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns. */
+/** One problem found by check_design. Severity P0 (worst) to P3: P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns, "a11y" what a screen reader or a keyboard meets. */
 export interface CheckFinding {
   rule: string;
   severity: "P0" | "P1" | "P2" | "P3";
-  kind: "quality" | "slop";
+  kind: "quality" | "slop" | "a11y";
   nodeId: string;
   layer: string;
   detail: string;

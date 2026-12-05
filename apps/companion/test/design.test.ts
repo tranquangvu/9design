@@ -11,6 +11,7 @@ import {
   radiusPx,
   snapSpacing,
   resolveColors,
+  TAILWIND_SPACING,
   type DesignSystem,
 } from "@9design/shared";
 import { componentsHtml, instanceResolver } from "../src/design/components";
@@ -168,6 +169,23 @@ describe("design system: choices and tokens", () => {
     expect(light.colors.find((c) => c.name === "primary")!.values).toEqual(["#171717", "#E5E5E5"]);
     expect(light.textStyles.map((t) => t.name)).toContain("text-4xl/font-bold tracking-tight");
     expect(applyPayload(ds({ mode: "dark" })).modes).toEqual(["Dark", "Light"]);
+
+    // Layout grid styles: a column grid per viewport 9design draws at, plus the baseline grid.
+    expect(light.gridStyles.map((g) => g.name)).toEqual([
+      "grid/desktop",
+      "grid/tablet",
+      "grid/mobile",
+      "grid/baseline",
+    ]);
+    expect(light.gridStyles[0]!.grids).toEqual([{ pattern: "columns", count: 12, gutter: 24, margin: 80 }]);
+    expect(light.gridStyles.at(-1)!.grids).toEqual([{ pattern: "grid", size: 8 }]);
+    // Margins and gutters stay on the Tailwind spacing scale, like every other measure in the system.
+    const steps = Object.values(TAILWIND_SPACING);
+    for (const g of light.gridStyles)
+      for (const grid of g.grids)
+        if (grid.pattern !== "grid") expect(steps).toEqual(expect.arrayContaining([grid.gutter, grid.margin]));
+    // The model is told the names, so screens carry the grid their width belongs to.
+    expect(designSystemPrompt(ds())).toContain('data-grid-style="grid/desktop"');
   });
 
   it("describes the system to the model with icons from the chosen library", () => {

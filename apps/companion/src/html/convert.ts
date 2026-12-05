@@ -19,6 +19,7 @@ import {
   padValue,
   pads,
   r2,
+  rotatedTopLeft,
   sameRect,
   snapPads,
   solidBehind,
@@ -70,6 +71,8 @@ export interface ConvertOptions {
   tokens?: Record<string, string>;
   /** Class → token that class paints its fill with (component kits), checked before guessing from the color. */
   classTokens?: Record<string, string>;
+  /** File token → the color of the page's CSS variable of that name: it binds by name, whatever its value. */
+  cssVars?: Record<string, string>;
   /** Text styles in the file: text whose font, size, weight and line height match gets the style. */
   textStyles?: {
     name: string;
@@ -158,7 +161,7 @@ class Converter {
   private bindText = (hex: string, classes?: string) => this.binder.bind(hex, "text", classes);
 
   constructor(private opts: ConvertOptions) {
-    this.binder = new Binder(opts.tokens ?? {}, opts.classTokens ?? {});
+    this.binder = new Binder(opts.tokens ?? {}, opts.classTokens ?? {}, opts.cssVars ?? {});
   }
 
   run(body: RawEl): ConvertResult {
@@ -268,6 +271,7 @@ class Converter {
       fixed: pos === "fixed",
       z: parseInt(el.s["z-index"] ?? "", 10) || 0,
       names: [el.a["data-name"] ?? ""].filter(Boolean),
+      rot: el.rot ?? 0,
     };
   }
 
@@ -281,6 +285,12 @@ class Converter {
       this.note("CSS transforms are ignored");
 
     const base = this.base(el);
+    // Figma re-lays out a rotated child by its bounding box, which is wider and taller than the
+    // layer: in a flow it would push its siblings around. Only absolute layers keep the angle.
+    if (base.rot && !base.absolute) {
+      this.note("rotation is kept only on absolutely positioned layers (it fights auto layout)");
+      base.rot = 0;
+    }
     if (el.src !== undefined) return [{ ...base, k: "img", el }];
     if (el.svg !== undefined) return [{ ...base, k: "svg", el }];
     if (el.icon !== undefined) return [{ ...base, k: "icon", el }];
@@ -319,6 +329,7 @@ class Converter {
           absolute: base.absolute,
           fixed: base.fixed || only!.fixed,
           z: base.z,
+          rot: base.rot || only!.rot,
           names: [...base.names, ...only!.names],
           grow: only!.grow || base.grow,
         },
@@ -482,6 +493,7 @@ class Converter {
       if (parent?.auto) out.position = "absolute";
       out.x = r2(place.absolute.x);
       out.y = r2(place.absolute.y);
+      if (place.rotation) out.rotation = r2(place.rotation);
       if (item.fixed) out.fixed = true;
     }
     return out;
@@ -493,12 +505,15 @@ class Converter {
     const width = bump(place.width, place.extraPad ? place.extraPad[1] + place.extraPad[3] : 0);
     const height = bump(place.height, place.extraPad ? place.extraPad[0] + place.extraPad[2] : 0);
 
-    const layout = item.flow.length ? this.direction(item) : null;
-    Object.assign(out, { type: "frame", layout: layout?.dir ?? "none", width, height });
+    // A real CSS grid of rows and columns becomes Figma's grid auto layout; everything else (a single
+    // row or column of grid items included) reads better as a plain horizontal or vertical frame.
+    const grid = item.flow.length ? gridOf(item) : null;
+    const layout = !grid && item.flow.length ? this.direction(item) : null;
+    Object.assign(out, { type: "frame", layout: grid ? "grid" : (layout?.dir ?? "none"), width, height });
     applyVisual(out, vis);
     markComponent(out, el);
-    const grid = el.a["data-grid-style"]?.trim();
-    if (grid) out.gridStyle = grid.slice(0, 120);
+    const gridStyle = el.a["data-grid-style"]?.trim();
+    if (gridStyle) out.gridStyle = gridStyle.slice(0, 120);
     const shared = el.a["data-shared"]?.trim();
     if (shared) this.shared.push({ id: out.id as string, name: shared.slice(0, 80) });
     // A kit block that is no component: the model is told to mark it (unless a shared block holds it).
@@ -509,8 +524,9 @@ class Converter {
     // Where the frame's children start in `nodes` (the frame was just pushed).
     const childrenAt = this.nodes.length;
 
-    const frame: Frame = { id: out.id as string, auto: !!layout, width, height };
-    if (layout) this.layoutChildren(item, layout, frame, out, place.extraPad);
+    const frame: Frame = { id: out.id as string, auto: !!layout || !!grid, width, height };
+    if (grid) this.gridChildren(item, grid, frame, out, place.extraPad);
+    else if (layout) this.layoutChildren(item, layout, frame, out, place.extraPad);
 
     // Negative z-index children paint behind the flow: Figma paints children in order.
     const back = item.abs.filter((a) => a.z < 0).sort((a, b) => a.z - b.z);
@@ -518,7 +534,11 @@ class Converter {
     const position = (a: Item): Placement => ({
       width: a.k === "text" ? (a.lines > 1 ? r2(a.wrapW) : "hug") : r2(a.w),
       height: r2(a.h),
-      absolute: { x: a.x - item.x, y: a.y - item.y },
+      // The measured rect is the unrotated box; Figma turns the layer around the corner it is placed at.
+      absolute: a.rot
+        ? rotatedTopLeft(a.x - item.x, a.y - item.y, a.w, a.h, a.rot)
+        : { x: a.x - item.x, y: a.y - item.y },
+      ...(a.rot ? { rotation: a.rot } : {}),
     });
     if (back.length && layout) {
       // Emitted after the flow they would end up on top; move them to just after the frame itself.
@@ -527,6 +547,90 @@ class Converter {
       this.nodes.push(...tail);
     } else for (const a of back) this.emit(a, frame, position(a));
     for (const a of front) this.emit(a, frame, position(a));
+  }
+
+  /**
+   * Grid children name the cell they landed in. The browser resolved the tracks to pixels, so each
+   * child's column and row come from which track boundaries its measured box sits between, and a card
+   * that covers two tracks gets the span — the case that used to break the row grouping entirely.
+   */
+  private gridChildren(item: BoxItem, grid: Grid, frame: Frame, out: Out, extraPad?: Pad) {
+    const pad: Pad = [...item.pad];
+    if (extraPad) for (let i = 0; i < 4; i++) pad[i]! += extraPad[i]!;
+    if (item.vis.borderStroke) {
+      subtractBorders(pad, item.el);
+      out.strokeInLayout = true;
+    }
+    if (this.opts.snapSpacing) snapPads(pad);
+    const snap = (v: number) => (this.opts.snapSpacing ? snapSpacing(v) : v);
+    const columnSizes = trackSizes(grid.columns, item.w - item.pad[1] - item.pad[3], grid.columnGap);
+    Object.assign(out, {
+      columns: grid.columns.length,
+      ...(pad.some((p) => p > 0.01) ? { padding: padValue(pad) } : {}),
+      ...(grid.rowGap > 0.01 ? { gap: r2(snap(grid.rowGap)) } : {}),
+      ...(Math.abs(grid.columnGap - grid.rowGap) > 0.01 ? { columnGap: r2(snap(grid.columnGap)) } : {}),
+      ...(columnSizes.some((c) => c !== "fill") ? { columnSizes } : {}),
+    });
+
+    // Track boundaries, so a measured box can say which cells it covers.
+    const edges = (sizes: number[], from: number, gap: number) => {
+      const starts: number[] = [];
+      let at = from;
+      for (const size of sizes) {
+        starts.push(at);
+        at += size + gap;
+      }
+      return starts;
+    };
+    const columnStarts = edges(grid.columns, item.x + item.pad[3], grid.columnGap);
+    const rowStarts = edges(grid.rows, item.y + item.pad[0], grid.rowGap);
+    const index = (starts: number[], at: number) => {
+      let best = 0;
+      for (let i = 0; i < starts.length; i++) if (at >= starts[i]! - 1) best = i;
+      return best;
+    };
+    const span = (starts: number[], sizes: number[], from: number, extent: number) => {
+      const first = index(starts, from);
+      let last = first;
+      for (let i = first; i < starts.length; i++) if (starts[i]! + sizes[i]! <= from + extent + 1) last = i;
+      return Math.max(1, last - first + 1);
+    };
+
+    for (const child of [...item.flow].sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const column = index(columnStarts, child.x);
+      const row = index(rowStarts, child.y);
+      const columnSpan = span(columnStarts, grid.columns, child.x, child.w);
+      const rowSpan = span(rowStarts, grid.rows, child.y, child.h);
+      // The width of the cells the child covers, gaps between them included.
+      const cellW = grid.columns
+        .slice(column, column + columnSpan)
+        .reduce((sum, w) => sum + w, grid.columnGap * (columnSpan - 1));
+      const fills = Math.abs(child.w - cellW) < 2 && columnSizes[column] === "fill";
+      const place: Placement = {
+        width:
+          child.k === "text"
+            ? fills
+              ? "fill"
+              : child.lines > 1
+                ? r2(child.wrapW)
+                : "hug"
+            : fills
+              ? "fill"
+              : r2(child.w),
+        // Rows hug their content in Figma, so a child cannot fill one without the two chasing each other.
+        height: child.k === "text" ? "hug" : child.autoH ? "hug" : r2(child.h),
+      };
+      const at = this.nodes.length;
+      this.emit(child, frame, place);
+      const node = this.nodes[at];
+      if (node)
+        Object.assign(node, {
+          column,
+          row,
+          ...(columnSpan > 1 ? { columnSpan } : {}),
+          ...(rowSpan > 1 ? { rowSpan } : {}),
+        });
+    }
   }
 
   /** Flex maps directly; grid, tables and block flow are read from where the children ended up. */
@@ -988,6 +1092,45 @@ class Converter {
     if (el.a["data-component"]) text.property = "Text";
     this.push(text);
   }
+}
+
+/** A CSS grid the browser resolved to pixel tracks. */
+interface Grid {
+  columns: number[];
+  rows: number[];
+  columnGap: number;
+  rowGap: number;
+}
+
+const TRACK_PX = /(-?[0-9.]+)px/g;
+
+/**
+ * The grid of a box, when it is worth keeping as one: `display: grid` with more than one column and
+ * more than one row. A single row or column of grid items is a plain auto-layout frame — fewer
+ * concepts, and the same result. Chrome resolves grid-template-* to the used track sizes in pixels.
+ */
+function gridOf(item: BoxItem): Grid | null {
+  const s = item.el.s;
+  if (!(s.display ?? "").endsWith("grid")) return null;
+  const tracks = (value: string | undefined) =>
+    [...(value ?? "").matchAll(TRACK_PX)].map((m) => Number(m[1])).filter((n) => n >= 0);
+  const columns = tracks(s["grid-template-columns"]);
+  const rows = tracks(s["grid-template-rows"]);
+  if (columns.length < 2 || rows.length < 2) return null;
+  return { columns, rows, columnGap: px(s["column-gap"] ?? ""), rowGap: px(s["row-gap"] ?? "") };
+}
+
+/**
+ * Which tracks are `fr` tracks. The computed value is pixels either way, so the tracks that share the
+ * largest size are the flexible ones whenever the row is full: that reads `grid-cols-3` as three equal
+ * columns, `[240px_1fr]` as a fixed sidebar beside a flexible column, and a grid that does not fill
+ * its box as fixed throughout.
+ */
+function trackSizes(sizes: number[], extent: number, gap: number): (number | "fill")[] {
+  const used = sizes.reduce((a, b) => a + b, 0) + gap * Math.max(0, sizes.length - 1);
+  const largest = Math.max(...sizes);
+  const fills = Math.abs(used - extent) < 2;
+  return sizes.map((size) => (fills && Math.abs(size - largest) < EPS ? "fill" : r2(size)));
 }
 
 /** The frame's main-axis alignment from justify-content (non-flex boxes start). */

@@ -53,6 +53,7 @@
 - Locked-down page: CSP without scripts, request interception (document, Google Fonts, SSRF-guarded images only)
 - Richer DSL for every model: gradients and image fills, fill lists, shadow lists and inner shadows, layer/background blur, per-corner radius, per-side and dashed strokes, negative gaps, absolute children, italic, decoration, text case, max lines, spans
 - `9design convert` and `9design browser` for debugging
+- `::before`/`::after` become real layers; rotation for absolutely positioned layers; CSS grids of rows and columns become Figma grid auto layout; a CSS variable named after a file token binds to it
 
 ## Design system setup ✅
 
@@ -64,6 +65,7 @@
 - The system prompt carries the design system for every provider and for MCP clients
 - Base components (Button, Badge, Input, Checkbox, Switch, Avatar, Kbd, Separator, Alert) as real component sets with variants and text properties; kit markup becomes instances; re-applying swaps instances to the new sets
 - Tailwind spacing scale: `spacing/*` variables, snapping, gap/padding/radius bound to variables, border-box strokes
+- Layout grid styles (`grid/desktop` 12 col, `grid/tablet` 8, `grid/mobile` 4, `grid/baseline` 8px) written with the system, on the Tailwind spacing scale; screens carry the grid for their width
 - Every token named like its Tailwind class (colors, `spacing/4`, `rounded/md`, `text/sm`, `font-weight/medium`, `font/sans`, text styles `text-sm/font-medium`, effect styles `shadow/md`) with CSS variables as Dev Mode code syntax
 
 ## Editing selections ✅
@@ -84,6 +86,7 @@
 - Install Claude Code-format skills from a GitHub repository, folder or `SKILL.md` link (all projects or one project); every SKILL.md in a repo becomes a skill; text kept within a budget, binaries skipped, nothing executed
 - Skills panel: on/off per project, update from source, remove; `/<skill>` in the chat applies one to the prompt (selection included); slash suggestions list skills
 - `load_skill` explains how a skill applies in 9design and lists its files; `read_skill_file` reads references
+- `9design plugin` packages the built-in skills as a Claude Code plugin (marketplace + plugin manifest, `skills/<name>/SKILL.md` with its references); Markdown only, `hooks:` stripped, no credentials in the folder
 
 ## Web and app platforms ✅
 
@@ -103,6 +106,7 @@
 - Plugin UI without Zod (445 KB of the bundle): the companion validates every tool input against the DSL schemas, so the UI only checks the tool name and that the input is an object
 - Canvas code tested against a fake Figma (`apps/plugin/test/fake-figma.ts`): render, get_selection, update, find_layers, prototype variables and the prototype kept across a replace
 - Generated illustrations; FigJam boards and diagrams; Figma Slides
+- `import_tokens`: the design system a product already has in code (Tailwind v4 / shadcn CSS, W3C design tokens JSON) becomes the project's, in its own token names; the export round-trips back token for token
 - Design system for a codebase (`export_tokens`, `/handoff`): Tailwind v4 `tokens.css` in both modes, W3C `tokens.json`, and a Code Connect file per component with its variants mapped to props. The files are written to the project's exports folder; copying them into a repository stays the user's move
 
 ## A whole product ✅
@@ -123,6 +127,7 @@
 ## Design review ✅
 
 - `check_design`: measured checks on the real Figma layout (overflow, contrast, uneven cards, misaligned actions, unbalanced columns, occlusion, blurry/broken images, tap targets, spacing scale, type hierarchy, template tells); stragglers and unbalanced headings measured in Chrome
+- Accessibility beyond contrast: findings marked `kind: "a11y"`, with reading order (layer order against the reading order), non-text contrast of a control's border and its icon (WCAG 1.4.11), icon-only controls to name, and inline links set apart by colour alone (1.4.1); `/a11y` runs the pass and leaves Dev Mode annotations
 - Fresh-context reviewer with read-only tools and the `design-review` rubric (8 criteria 0-4, P0-P3, specificity, evidence), fix rounds with a verdict pass; per flow page; `/review`; Review switch
 - Content-aware photos: `<img data-photo="…">` → Unsplash / Pexels (user keys), best aspect fit, 2× crop, photographer credit
 - A second opinion from another vendor's model (`/second-opinion`), and every width of a responsive design reviewed in the same pass
@@ -143,11 +148,14 @@
 - ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
 - ⬜ Tray icon with status and quick actions
 
+## Project examples ✅
+
+- `/example [name]` and `save_example` keep an approved design as the HTML + Tailwind that would draw it again (`projects/<id>/examples/<name>.md`, editable by hand)
+- The system prompt lists names, titles and notes; `load_example` hands one over in full, so later designs of the same kind follow the project's own language instead of the model's taste
+
 ## Next
 
-- **HTML conversion:** `::before`/`::after` boxes, rotation (for absolutely positioned layers only — it fights auto layout), Figma grid auto layout, CSS variables mapped to file tokens automatically
-- **Reference frames:** "save as example" to keep few-shot DSL samples per project
-- **Claude Code plugin** bundling 9design's skills as native Claude Code skills (in addition to `load_skill` over MCP)
+- What is left is distribution: the ⬜ items of [Phase 3](#phase-3-distribution-in-progress). Nothing else is planned yet.
 
 ## Known limitations
 

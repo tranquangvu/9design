@@ -17,6 +17,7 @@ import {
   type Props,
 } from "./props";
 import { applyMode, usePage } from "./design";
+import { appendToGrid, applyGridTracks, planGrids, type GridPlan } from "./grid";
 import { nodeImage, placeBeside } from "./canvas";
 import { fitSection, LINK_KEY, placeInSection } from "./flow";
 import { importLibraryComponent, LIB } from "./libraries";
@@ -40,15 +41,23 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
 
   const created = new Map<string, SceneNode>();
   let root: SceneNode | null = null;
+  // Grid frames place their children by cell, so the cells are worked out before anything is created.
+  const grids = planGrids(input.nodes);
   /** Prototype of the layers being replaced, put back once the new tree is final. */
   let carried: ProtoSnapshot | null;
   try {
     // 1. Create every node and build the hierarchy.
     for (const spec of input.nodes) {
-      const node = await create(spec, ctx);
+      const node = await create(spec, ctx, grids.get(spec.id));
       created.set(spec.id, node);
-      if (spec.parent) (created.get(spec.parent) as FrameNode).appendChild(node);
-      else root = node;
+      if (!spec.parent) {
+        root = node;
+        continue;
+      }
+      const parent = created.get(spec.parent) as FrameNode;
+      const cell = spec.parent ? grids.get(spec.parent)?.cells.get(spec.id) : undefined;
+      if (cell) appendToGrid(parent, node, cell, ctx);
+      else parent.appendChild(node);
     }
 
     // 2. Put the root in place so sizing can see whether it sits in auto layout.
@@ -64,6 +73,8 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
         width: spec.type === "text" ? "hug" : auto ? "hug" : undefined,
         height: auto ? "hug" : undefined,
       });
+      // A flexible track needs an axis that does not hug, so the tracks follow the frame's own sizing.
+      if (grids.has(spec.id)) applyGridTracks(node as FrameNode, spec as Props, ctx);
     }
 
     // A replacement keeps the way the old node sat in its auto-layout parent (fill, absolute position).
@@ -291,13 +302,13 @@ function validateTree(nodes: DslNode[]) {
   if (roots !== 1) throw new Error(`Expected exactly one root node, got ${roots}`);
 }
 
-async function create(spec: DslNode, ctx: Ctx): Promise<SceneNode> {
+async function create(spec: DslNode, ctx: Ctx, grid?: GridPlan): Promise<SceneNode> {
   const p = spec as Props;
   let node: SceneNode;
   switch (spec.type) {
     case "frame": {
       const f = figma.createFrame();
-      await applyFrame(f, p, ctx, true);
+      await applyFrame(f, p, ctx, true, grid);
       node = f;
       break;
     }

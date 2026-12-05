@@ -29,6 +29,10 @@ export const COMMANDS: Command[] = [
   { name: "/translate", help: "/translate <language>: translated copies of the selected frames, layout checked" },
   { name: "/organize", help: "Pages (Cover, Flows, Screens, Archive…), clear names and a cover" },
   { name: "/snapshot", help: "/snapshot [title]: save a named version in the file history" },
+  {
+    name: "/a11y",
+    help: "Accessibility pass: measured checks, fixes, and Dev Mode notes for the developer",
+  },
   { name: "/selftest", help: "Check every canvas tool in this Figma (scratch page, removed afterwards)" },
   {
     name: "/kit",
@@ -41,6 +45,10 @@ export const COMMANDS: Command[] = [
   },
   { name: "/compact", help: "Summarize this session into a fresh one" },
   { name: "/remember", help: "/remember <text>: save to project memory" },
+  {
+    name: "/example",
+    help: "/example [name]: keep the selected design as the example later designs follow",
+  },
   { name: "/clear", help: "Start a new, empty session (the current one stays in History)" },
   { name: "/help", help: "List commands" },
 ];

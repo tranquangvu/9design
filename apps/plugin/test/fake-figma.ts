@@ -66,6 +66,13 @@ class FakeNode {
   layoutPositioning = "AUTO";
   layoutSizingHorizontal = "FIXED";
   layoutSizingVertical = "FIXED";
+  /** Grid auto layout, from the child's side: the cell it was appended at. */
+  gridRowAnchorIndex = 0;
+  gridColumnAnchorIndex = 0;
+  gridRowSpan = 1;
+  gridColumnSpan = 1;
+  gridChildHorizontalAlign = "AUTO";
+  gridChildVerticalAlign = "AUTO";
   layoutGrow = 0;
   layoutAlign = "INHERIT";
   reactions: unknown[] = [];
@@ -146,6 +153,56 @@ class FakeContainer extends FakeNode {
   numberOfFixedChildren = 0;
   itemReverseZIndex = false;
   gridStyleId = "";
+  /** Grid auto layout, from the frame's side. Tracks are objects the caller mutates, as in Figma. */
+  gridAutoTracks = "NONE";
+  gridItemsPositioning = "MANUAL";
+  gridRowGap = 0;
+  gridColumnGap = 0;
+  #gridRowSizes: { type: string; value?: number }[] = [{ type: "FLEX" }];
+  #gridColumnSizes: { type: string; value?: number }[] = [{ type: "FLEX" }];
+
+  get gridRowCount() {
+    return this.#gridRowSizes.length;
+  }
+  set gridRowCount(count: number) {
+    if (count < 1) throw new Error("gridRowCount must be at least 1");
+    if (this.gridAutoTracks === "ROWS") throw new Error("gridRowCount is managed automatically");
+    const occupied = Math.max(0, ...this.children.map((c) => c.gridRowAnchorIndex + c.gridRowSpan));
+    if (count < occupied) throw new Error("Cannot remove rows that hold children");
+    this.#gridRowSizes = resizeTracks(this.#gridRowSizes, count);
+  }
+  get gridColumnCount() {
+    return this.#gridColumnSizes.length;
+  }
+  set gridColumnCount(count: number) {
+    if (count < 1) throw new Error("gridColumnCount must be at least 1");
+    const occupied = Math.max(0, ...this.children.map((c) => c.gridColumnAnchorIndex + c.gridColumnSpan));
+    if (count < occupied) throw new Error("Cannot remove columns that hold children");
+    this.#gridColumnSizes = resizeTracks(this.#gridColumnSizes, count);
+  }
+  get gridRowSizes() {
+    return this.#gridRowSizes;
+  }
+  get gridColumnSizes() {
+    return this.#gridColumnSizes;
+  }
+
+  appendChildAt(child: FakeNode, rowIndex: number, columnIndex: number) {
+    if (this.layoutMode !== "GRID") throw new Error("appendChildAt needs a grid frame");
+    if (rowIndex < 0 || rowIndex >= this.gridRowCount || columnIndex < 0 || columnIndex >= this.gridColumnCount)
+      throw new Error(`Cell ${rowIndex},${columnIndex} is outside the grid`);
+    const clash = this.children.find(
+      (c) =>
+        rowIndex < c.gridRowAnchorIndex + c.gridRowSpan &&
+        c.gridRowAnchorIndex <= rowIndex &&
+        columnIndex < c.gridColumnAnchorIndex + c.gridColumnSpan &&
+        c.gridColumnAnchorIndex <= columnIndex,
+    );
+    if (clash) throw new Error(`Cell ${rowIndex},${columnIndex} is taken by "${clash.name}"`);
+    this.appendChild(child);
+    child.gridRowAnchorIndex = rowIndex;
+    child.gridColumnAnchorIndex = columnIndex;
+  }
 
   override get children(): FakeNode[] {
     return this.#children;
@@ -182,6 +239,13 @@ class FakeContainer extends FakeNode {
   }
 }
 
+/** Figma adds flexible tracks when a grid grows and drops them from the end when it shrinks. */
+function resizeTracks(tracks: { type: string; value?: number }[], count: number) {
+  const out = tracks.slice(0, count);
+  while (out.length < count) out.push({ type: "FLEX" });
+  return out;
+}
+
 class FakeText extends FakeNode {
   characters = "";
   fontName: unknown = { family: "Inter", style: "Regular" };
@@ -212,9 +276,19 @@ class FakeText extends FakeNode {
   }
   setRangeFontName() {}
   setRangeFontSize() {}
-  setRangeFills() {}
+  /** Per-character overrides, so a span set by the renderer comes back as its own styled segment. */
+  private overrides = new Map<number, { fills?: unknown; textDecoration?: string }>();
+  private override(start: number, end: number, patch: { fills?: unknown; textDecoration?: string }) {
+    for (let i = Math.max(0, start); i < Math.min(end, this.characters.length); i++)
+      this.overrides.set(i, { ...this.overrides.get(i), ...patch });
+  }
+  setRangeFills(start: number, end: number, fills: unknown) {
+    this.override(start, end, { fills });
+  }
   setRangeFillStyleId() {}
-  setRangeTextDecoration() {}
+  setRangeTextDecoration(start: number, end: number, textDecoration: string) {
+    this.override(start, end, { textDecoration });
+  }
   setRangeTextCase() {}
   setRangeLetterSpacing() {}
   setRangeBoundVariable() {}
@@ -222,22 +296,31 @@ class FakeText extends FakeNode {
     return this.fills;
   }
   getStyledTextSegments() {
-    return [
-      {
-        characters: this.characters,
-        start: 0,
-        end: this.characters.length,
-        fontName: this.fontName,
-        fontSize: this.fontSize,
-        fills: this.fills,
-        textDecoration: this.textDecoration,
-        textCase: this.textCase,
-        letterSpacing: this.letterSpacing,
-        lineHeight: this.lineHeight,
-        fillStyleId: this.fillStyleId,
-        textStyleId: this.textStyleId,
-      },
-    ];
+    const base = {
+      fontName: this.fontName,
+      fontSize: this.fontSize,
+      fontWeight: 400,
+      fills: this.fills,
+      textDecoration: this.textDecoration,
+      textCase: this.textCase,
+      letterSpacing: this.letterSpacing,
+      lineHeight: this.lineHeight,
+      fillStyleId: this.fillStyleId,
+      textStyleId: this.textStyleId,
+    };
+    if (!this.overrides.size || !this.characters.length)
+      return [{ ...base, characters: this.characters, start: 0, end: this.characters.length }];
+    // One segment per run of characters that share their overrides, the way Figma reports spans.
+    const segments: (typeof base & { characters: string; start: number; end: number })[] = [];
+    for (let i = 0; i < this.characters.length; i++) {
+      const style = { ...base, ...this.overrides.get(i) };
+      const last = segments.at(-1);
+      if (last && last.fills === style.fills && last.textDecoration === style.textDecoration) {
+        last.end = i + 1;
+        last.characters = this.characters.slice(last.start, i + 1);
+      } else segments.push({ ...style, characters: this.characters[i]!, start: i, end: i + 1 });
+    }
+    return segments;
   }
   setTextStyleIdAsync(id: string) {
     this.textStyleId = id;
@@ -289,6 +372,8 @@ export interface FakeFigma {
   page: FakePage;
   frame(name: string, children?: FakeNode[]): FakeContainer;
   text(name: string, characters: string): FakeText;
+  /** A vector, as an icon in a control: what the accessibility checks look for. */
+  vector(name: string, fill?: { r: number; g: number; b: number }): FakeNode;
   variable(name: string, type?: string): FakeVariable;
   collection(name: string): FakeCollection;
   textStyle(name: string): {
@@ -321,7 +406,22 @@ export function installFakeFigma(): FakeFigma {
   const textStyles: { id: string; name: string; fontName: unknown; getPluginData?: (key: string) => string }[] = [];
   const paintStyles: { id: string; name: string; paints: unknown[] }[] = [];
   const effectStyles: { id: string; name: string; effects: unknown[] }[] = [];
-  const gridStyles: { id: string; name: string }[] = [];
+  const gridStyles: { id: string; name: string; layoutGrids?: unknown[] }[] = [];
+
+  /** A local style: a name, a description and plugin data, which is how the design system marks its own. */
+  const makeStyle = <T extends object>(kind: string, list: { id: string }[], extra: T) => {
+    const data = new Map<string, string>();
+    const style = {
+      id: `S:${kind}-${list.length + 1}`,
+      name: "",
+      description: "",
+      getPluginData: (key: string) => data.get(key) ?? "",
+      setPluginData: (key: string, value: string) => void data.set(key, value),
+      ...extra,
+    };
+    list.push(style);
+    return style;
+  };
   const storage = new Map<string, unknown>();
 
   const styleById = (id: string) =>
@@ -476,6 +576,20 @@ export function installFakeFigma(): FakeFigma {
     getLocalPaintStylesAsync: () => Promise.resolve(paintStyles),
     getLocalEffectStylesAsync: () => Promise.resolve(effectStyles),
     getLocalGridStylesAsync: () => Promise.resolve(gridStyles),
+    createTextStyle: () =>
+      makeStyle("text", textStyles, {
+        fontName: { family: "Inter", style: "Regular" },
+        fontSize: 14,
+        lineHeight: { unit: "PIXELS", value: 20 },
+        letterSpacing: { unit: "PIXELS", value: 0 },
+        textCase: "ORIGINAL",
+        boundVariables: {} as Record<string, unknown>,
+        setBoundVariable(field: string, value: unknown) {
+          (this.boundVariables as Record<string, unknown>)[field] = value;
+        },
+      }),
+    createEffectStyle: () => makeStyle("effect", effectStyles, { effects: [] as unknown[] }),
+    createGridStyle: () => makeStyle("grid", gridStyles, { layoutGrids: [] as unknown[] }),
     loadFontAsync: () => Promise.resolve(),
     listAvailableFontsAsync: () =>
       Promise.resolve(
@@ -523,6 +637,13 @@ export function installFakeFigma(): FakeFigma {
       node.characters = characters;
       return node;
     },
+    vector(name, fill = { r: 0, g: 0, b: 0 }) {
+      const node = register(new FakeNode());
+      node.type = "VECTOR";
+      node.name = name;
+      Object.assign(node, { fills: [{ type: "SOLID", color: fill }], width: 16, height: 16 });
+      return node;
+    },
     variable(name, type = "FLOAT") {
       const collection = collections[0] ?? makeCollection("Theme");
       return makeVariable(name, collection, type);
@@ -543,8 +664,8 @@ export function installFakeFigma(): FakeFigma {
       return style;
     },
     gridStyle(name) {
-      const style = { id: `S:grid-${gridStyles.length + 1}`, name };
-      gridStyles.push(style);
+      const style = makeStyle("grid", gridStyles, { layoutGrids: [] as unknown[] });
+      style.name = name;
       return style;
     },
     reset() {
@@ -555,6 +676,7 @@ export function installFakeFigma(): FakeFigma {
       collections.length = 0;
       variables.length = 0;
       textStyles.length = 0;
+      effectStyles.length = 0;
       gridStyles.length = 0;
     },
   };

@@ -212,6 +212,49 @@ describe.skipIf(!browser)("selection round trip (HTML → canvas → HTML → ca
     expect(sig(second.nodes)).toEqual(sig(first.nodes));
   });
 
+  it("keeps a rotated layer where the browser drew it, both ways", async () => {
+    const promo = `<div data-name="Promo" class="relative h-[300px] w-[400px] bg-white">
+      <div data-name="Ribbon" class="absolute top-[30px] left-[20px] h-[100px] w-[200px] rotate-[10deg] bg-indigo-500"></div>
+      <div data-name="Stamp" class="absolute top-[180px] left-[260px] h-[80px] w-[80px] bg-amber-500" style="transform: rotate(-8deg)"></div>
+    </div>`;
+    const first = await htmlToDsl({ html: promo, width: 400, height: 300 });
+    const ribbon = (nodes: any[]) => nodes.find((n) => n.name === "Ribbon");
+    // The only child is absolute, so the frame holds no flow and places it by x/y.
+    expect(ribbon(first.nodes)).toMatchObject({ rotation: 10, width: 200, height: 100 });
+    // CSS turns the box around its center, so Figma's corner is not the CSS left/top.
+    const sig = (n: any) => [Math.round(n.x), Math.round(n.y), n.rotation].join("|");
+    expect(sig(ribbon(first.nodes))).toBe("30|13|10");
+
+    // A transform that only rotates is read the same way as the rotate property.
+    const stamp = (nodes: any[]) => nodes.find((n) => n.name === "Stamp");
+    expect(stamp(first.nodes)).toMatchObject({ rotation: -8 });
+
+    const [back] = dslToHtml(first.nodes as any, { radius: radiusScale(DEFAULT_DESIGN_SYSTEM), fonts: ["Inter"] });
+    expect(back!.html).toContain("rotate-[10deg]");
+    const second = await htmlToDsl({ html: back!.html, width: 400, height: 300 });
+    expect(sig(ribbon(second.nodes))).toBe(sig(ribbon(first.nodes)));
+    expect(sig(stamp(second.nodes))).toBe(sig(stamp(first.nodes)));
+  });
+
+  it("keeps a CSS grid as grid auto layout through the round trip", async () => {
+    const dashboard = `<div data-name="Dashboard" class="grid w-[960px] grid-cols-3 gap-6 bg-white p-6">
+      <div data-name="Banner" class="col-span-3 h-24 rounded-xl bg-slate-200"></div>
+      ${'<div class="h-40 rounded-xl bg-slate-100"></div>'.repeat(3)}
+    </div>`;
+    const first = await htmlToDsl({ html: dashboard, width: 960 });
+    expect(first.nodes[0]).toMatchObject({ layout: "grid", columns: 3, gap: 24, padding: 24 });
+    const cells = (nodes: any[]) =>
+      nodes.filter((n) => n.parent === nodes[0].id).map((n) => [n.row, n.column, n.columnSpan ?? 1].join(","));
+    expect(cells(first.nodes as any)).toEqual(["0,0,3", "1,0,1", "1,1,1", "1,2,1"]);
+
+    const [back] = dslToHtml(first.nodes as any, { radius: radiusScale(DEFAULT_DESIGN_SYSTEM), fonts: ["Inter"] });
+    expect(back!.html).toContain("grid-cols-3");
+    expect(back!.html).toContain("col-span-3");
+    const second = await htmlToDsl({ html: back!.html, width: 960 });
+    expect(second.nodes[0]).toMatchObject({ layout: "grid", columns: 3, gap: 24 });
+    expect(cells(second.nodes as any)).toEqual(cells(first.nodes as any));
+  });
+
   it("keeps scrolling regions and fixed layers", async () => {
     const screen = `<div data-name="Feed" class="flex flex-col bg-white">
       <div data-name="Cards" class="flex gap-3 overflow-x-auto p-4">${'<div class="h-24 w-48 shrink-0 rounded-xl bg-slate-200"></div>'.repeat(4)}</div>

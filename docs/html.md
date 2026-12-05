@@ -48,6 +48,7 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 - **Shared blocks:** `data-shared="Header"` on a block makes every copy an instance of one component (made the first time, kept on the Design System page, reused on later pages; see design-system.md).
 - **Design system:**
   - `data-fill`, `data-color` and `data-stroke` take a `$token`, which binds to the file's variables and styles.
+  - A CSS variable named after one of the file's tokens binds to that token whatever its value: before measuring, the page is asked for the variables a token could be written as (`--primary`, `--color-primary`, and a nested `color/brand/primary` also by its last segment), and their colors join the binder by name. So `bg-[var(--brand)]` binds to the file's `brand` variable even after the designer edited it in Figma, and a `@theme { --color-brand: … }` the model wrote itself binds too. A token whose own value is on the page matches on that value first, as before.
   - A theme color binds to the token that fits how it is used, not to the first token with that hex: `bg-white` on a card is `$background`, and a class that names a token (`bg-card`, `text-muted-foreground`) wins over both. A color no token of its use covers stays a literal color — a theme that tints `primary-foreground` has no token for `text-white`, and binding the label to `$background` would make it vanish in dark mode.
   - `data-grid-style` on a screen applies one of the file's layout grid styles (DSL `gridStyle`).
   - `<figma-instance component="<id>" props='{"Variant":"Primary"}'>` places a component instance.
@@ -60,7 +61,8 @@ Result: `{ rootId, layers, ids?, warnings? }`. `ids` maps each HTML `id` attribu
 | `justify-content` | `mainAlign` (between/around/evenly → space-between, with outer space kept as padding). A frame that hugs on that axis keeps the measured gaps instead, since it has no free space to share out; items spread by space-between keep their own widths |
 | `align-items` / per-child position | `crossAlign`. A child aligned differently from its siblings gets a transparent "Align" wrapper |
 | `flex-grow` | `fill` on the main axis |
-| `flex-wrap`, `grid`, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |
+| `display: grid` with more than one column *and* row | grid auto layout: `columns` plus `column` / `row` / `columnSpan` / `rowSpan` per child, read from which resolved track boundaries each measured box sits between. Tracks that share the largest size are `fill` (CSS `1fr`) when the tracks fill the box, so `grid-cols-3` is three equal columns and `[240px_1fr]` is a fixed sidebar beside a flexible column |
+| `flex-wrap`, a single row or column of grid items, inline-block flow | rows: a vertical frame of horizontal "Row" frames. Equal columns that fill the row become `fill` |
 | block flow | inferred from geometry: stacked → vertical, side by side → horizontal |
 | `gap`, margins, `space-y-*` | measured from the laid-out boxes. The smallest gap becomes `gap`. Larger gaps are absorbed into a plain neighbour's padding, or become a "Spacer" |
 | padding, border | `padding` = CSS padding; borders become inside strokes with `strokeInLayout` (border-box), transparent borders too |
@@ -93,7 +95,9 @@ Colors are converted from whatever space Chrome reports. Tailwind v4 uses `oklch
 
 `::before` and `::after` become real elements before anything is measured (`PSEUDO_SCRIPT` in `extract.ts`): the generated content turns into the element's text (quoted strings) or an `<img>` (`url()`), the pseudo's computed styles are copied onto it as an inline style, and a stylesheet drops the original so nothing is drawn twice. A decorative pseudo (`content: ""` with a background or border) becomes a layer named "Decoration"; a text one flows with the text around it and ends up in the same string. Content a copy cannot carry — `counter()`, `attr()` Chrome leaves unresolved — is left alone and warned about.
 
-Not converted (reported as warnings): transforms, `counter()`/`attr()` pseudo-element content, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
+A plain rotation (`rotate-*`, or a `transform` that only rotates) is kept on absolutely positioned layers: the whole subtree is measured with the rotation switched off, so the rect is the box the layout gave it and the children sit in unrotated space, and the angle travels as the DSL's `rotation`. A rotation in an auto-layout flow is dropped with a warning, because Figma would re-lay the layer out by its bounding box.
+
+Not converted (reported as warnings): transforms that also scale, translate or work in 3D, `counter()`/`attr()` pseudo-element content, conic and repeating gradients, video/canvas/iframe content, non-https images. Pages that would produce more than 1500 layers are rejected with a hint to split them.
 
 ## Text measurement
 

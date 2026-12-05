@@ -71,6 +71,102 @@ describe("render", () => {
     expect(child(result.rootId, "Cta").getPluginData(LINK_KEY)).toBe("checkout");
   });
 
+  it("rotates an absolute layer the other way round, and reads the angle back", async () => {
+    const result = await render({
+      nodes: [
+        { id: "a", parent: null, name: "Card", type: "frame", layout: "vertical", width: 400, height: 300 },
+        {
+          id: "b",
+          parent: "a",
+          name: "Ribbon",
+          type: "frame",
+          layout: "none",
+          position: "absolute",
+          x: 30,
+          y: 13,
+          width: 200,
+          height: 100,
+          rotation: 10,
+        },
+      ],
+    } as RenderInput);
+
+    // The DSL counts clockwise like CSS; Figma counts counterclockwise.
+    expect(result.warnings).toEqual([]);
+    expect(child(result.rootId, "Ribbon").rotation).toBe(-10);
+    const { nodes } = await serializeSelection([result.rootId]);
+    expect((nodes as Record<string, unknown>[])[1]).toMatchObject({ x: 30, y: 13, rotation: 10 });
+  });
+
+  it("warns instead of rotating a layer that sits in an auto-layout flow", async () => {
+    const result = await render({
+      nodes: [
+        { id: "a", parent: null, name: "Row", type: "frame", layout: "horizontal", width: 400, height: 100 },
+        { id: "b", parent: "a", name: "Tile", type: "frame", layout: "none", width: 80, height: 80, rotation: 6 },
+      ],
+    } as RenderInput);
+
+    expect(child(result.rootId, "Tile").rotation).toBe(0);
+    expect(result.warnings).toEqual([expect.stringContaining("sits in an auto-layout flow")]);
+  });
+
+  it("places grid children by cell, auto-placing the ones that name none", async () => {
+    const tile = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+      id,
+      parent: "g",
+      name,
+      type: "frame",
+      layout: "none",
+      width: "fill",
+      height: 80,
+      ...over,
+    });
+    const result = await render({
+      nodes: [
+        {
+          id: "g",
+          parent: null,
+          name: "Grid",
+          type: "frame",
+          layout: "grid",
+          columns: 2,
+          columnSizes: ["fill", 200],
+          gap: 16,
+          columnGap: 24,
+          width: 400,
+          height: "hug",
+        },
+        tile("a", "Wide", { columnSpan: 2 }),
+        tile("b", "B"),
+        tile("c", "C"),
+        // An explicit cell, two rows past the auto-placed ones.
+        tile("d", "D", { row: 3, column: 1 }),
+      ],
+    } as unknown as RenderInput);
+
+    const grid = node(result.rootId);
+    expect(result.warnings).toEqual([]);
+    expect(grid.layoutMode).toBe("GRID");
+    expect([grid.gridColumnCount, grid.gridRowCount]).toEqual([2, 4]);
+    expect([grid.gridRowGap, grid.gridColumnGap]).toEqual([16, 24]);
+    // Tracks follow the frame's own sizing: a fixed-width grid can hold a flexible column.
+    expect(grid.gridColumnSizes.map((t) => `${t.type}${t.value ?? ""}`)).toEqual(["FLEX", "FIXED200"]);
+    expect(grid.gridRowSizes.map((t) => t.type)).toEqual(["HUG", "HUG", "HUG", "HUG"]);
+
+    const cell = (name: string) => {
+      const c = child(result.rootId, name);
+      return `${c.gridRowAnchorIndex},${c.gridColumnAnchorIndex} ${c.gridRowSpan}x${c.gridColumnSpan}`;
+    };
+    // The wide tile takes both columns, so the next two start on the row below it.
+    expect([cell("Wide"), cell("B"), cell("C"), cell("D")]).toEqual(["0,0 1x2", "1,0 1x1", "1,1 1x1", "3,1 1x1"]);
+
+    const { nodes } = await serializeSelection([result.rootId]);
+    const read = nodes as Record<string, unknown>[];
+    expect(read[0]).toMatchObject({ layout: "grid", columns: 2, gap: 16, columnGap: 24, columnSizes: ["fill", 200] });
+    expect(read[1]).toMatchObject({ row: 0, column: 0, columnSpan: 2 });
+    expect(read[4]).toMatchObject({ row: 3, column: 1 });
+  });
+
   it("refuses a tree that is not one rooted list", async () => {
     await expect(render({ nodes: [] } as unknown as RenderInput)).rejects.toThrow(/exactly one root/);
     await expect(

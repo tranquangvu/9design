@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { claudeMcpAddCommand } from "@9design/shared";
 import { HOME, loadConfig, migrateApiKey } from "./config";
 import { htmlToDsl } from "./html";
@@ -19,6 +20,7 @@ Usage:
   9design models                       List providers and models you can use
   9design model [<provider> <model>]   Show or set the default model (e.g. "model openai gpt-5", "model claude-code opus")
   9design claude-code                  Print the command that registers 9design in a Claude Code terminal
+  9design plugin [dir]                 Write 9design's design skills as a Claude Code plugin (default ~/.9design/claude-plugin)
   9design browser [install]            Show the browser used by render_html, or download Chrome Headless Shell
   9design convert <file.html> [width]  Print the DSL that render_html would draw (for debugging)
   9design eval [--model <provider>/<model>] [--limit N] [--only id,id]
@@ -114,6 +116,17 @@ switch (command) {
   case "claude-code":
     console.log(claudeMcpAddCommand(`http://localhost:${config.port}/mcp`, config.token));
     break;
+  case "plugin": {
+    const { buildClaudePlugin, PLUGIN_NAME } = await import("./claude-plugin");
+    const built = await buildClaudePlugin(args[0] ? resolve(args[0]) : undefined);
+    console.log(`Wrote ${built.skills.length} skills (${built.files} files) to ${built.pluginDir}\n`);
+    console.log("In Claude Code:\n");
+    console.log(`  /plugin marketplace add ${built.dir}`);
+    console.log(`  /plugin install ${PLUGIN_NAME}@${PLUGIN_NAME}\n`);
+    // The skills guide; the canvas tools come from the MCP server, with the token the user adds themselves.
+    console.log("To design in Figma from there, register the MCP server too: 9design claude-code");
+    break;
+  }
   case "browser": {
     if (args[0] === "install") {
       console.log("Downloading Chrome Headless Shell (about 100 MB) into ~/.9design/browsers…");

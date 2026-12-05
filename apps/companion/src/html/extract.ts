@@ -52,6 +52,8 @@ export interface RawEl extends RawRect {
   component?: { id: string; props?: string };
   field?: { text: string; placeholder: boolean; color: string; type: string };
   pseudo?: boolean;
+  /** Clockwise degrees of a plain rotation (rotate, or a transform that only rotates); the rect is the unrotated box. */
+  rot?: number;
 }
 
 export type RawNode = RawEl | RawText;
@@ -243,6 +245,8 @@ export const BOX_STYLES = [
   "align-self",
   "row-gap",
   "column-gap",
+  "grid-template-columns",
+  "grid-template-rows",
   "padding-top",
   "padding-right",
   "padding-bottom",
@@ -309,6 +313,24 @@ export const RUN_STYLES = [
   "-webkit-background-clip",
   "-webkit-text-fill-color",
 ];
+
+/**
+ * The page's CSS variables, by the file token each one is named after. The pairs are
+ * [token name, the --names to try]: the companion knows the file's tokens, the page does not.
+ * getPropertyValue resolves var() chains, so a theme written as --primary: var(--brand) is a color
+ * here either way.
+ */
+export const CSS_VARS_SCRIPT = (wanted: [token: string, names: string[]][]) => `(() => {
+  const cs = getComputedStyle(document.documentElement);
+  const out = {};
+  for (const pair of ${JSON.stringify(wanted)}) {
+    for (const name of pair[1]) {
+      const value = cs.getPropertyValue(name).trim();
+      if (value) { out[pair[0]] = value; break; }
+    }
+  }
+  return out;
+})()`;
 
 /** Primary font families used by text, for loading them from Google Fonts before measuring. */
 export const FAMILIES_SCRIPT = `(() => {
@@ -425,7 +447,46 @@ export const EXTRACT_SCRIPT = `(() => {
     return Math.abs(after - before) < 0.5;
   };
 
+  // Clockwise degrees when the element is only rotated, 0 when it is not transformed at all,
+  // null for anything else (scale, translate, 3D): those stay a warning in the converter.
+  const DEG = /^(-?[0-9.]+)deg$/;
+  const angleOf = (cs) => {
+    let deg = 0;
+    const r = DEG.exec((cs.rotate || "").trim());
+    if (r) deg += parseFloat(r[1]);
+    else if (cs.rotate && cs.rotate !== "none") return null;
+    if ((cs.scale && cs.scale !== "none") || (cs.translate && cs.translate !== "none")) return null;
+    const t = (cs.transform || "").trim();
+    if (t && t !== "none") {
+      const m = /^matrix\\(([^)]*)\\)$/.exec(t);
+      const n = m ? m[1].split(",").map(Number) : null;
+      if (!n || n.length !== 6 || n.some(isNaN)) return null;
+      // A rotation matrix only: unit scale, no shear (determinant 1) and no translation.
+      if (Math.abs(n[0] * n[3] - n[1] * n[2] - 1) > 0.01) return null;
+      if (Math.abs(Math.sqrt(n[0] * n[0] + n[1] * n[1]) - 1) > 0.01) return null;
+      if (Math.abs(n[4]) > 0.01 || Math.abs(n[5]) > 0.01) return null;
+      deg += (Math.atan2(n[1], n[0]) * 180) / Math.PI;
+    }
+    return Math.round(deg * 100) / 100;
+  };
+
+  // A rotated element's rect is the bounding box of the rotation, and its children's rects are in
+  // rotated space. Figma nests children inside the rotated frame, so the whole subtree is measured
+  // with the rotation switched off (transforms never affect layout, so nothing reflows).
   const walk = (el) => {
+    const turn = SKIP.has(el.localName) ? 0 : angleOf(getComputedStyle(el));
+    if (!turn) return walkBox(el, turn);
+    const prev = el.getAttribute("style");
+    el.style.setProperty("transform", "none", "important");
+    el.style.setProperty("rotate", "none", "important");
+    try {
+      return walkBox(el, turn);
+    } finally {
+      if (prev === null) el.removeAttribute("style"); else el.setAttribute("style", prev);
+    }
+  };
+
+  const walkBox = (el, turn) => {
     const tag = el.localName;
     if (SKIP.has(tag)) return [];
     const cs = getComputedStyle(el);
@@ -434,6 +495,7 @@ export const EXTRACT_SCRIPT = `(() => {
     const a = {};
     for (const k of ATTRS) { const v = el.getAttribute(k); if (v !== null) a[k] = v; }
     const node = { t: "el", tag, ...rect(el.getBoundingClientRect()), s: pick(cs, BOX), a, kids: [] };
+    if (turn) node.rot = turn;
     for (const p of ["::before", "::after"]) {
       const c = getComputedStyle(el, p).content;
       if (c && c !== "none" && c !== "normal") node.pseudo = true;
