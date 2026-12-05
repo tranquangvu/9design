@@ -160,17 +160,16 @@ function MenuMark({ open }: { open: boolean }) {
   );
 }
 
-/** One page in the sidebar: its name set vertically, with a bar on the edge when it is the one open. */
+/** One page in the sidebar: its name set vertically, in the brand colour when it is the one open. */
 function RailLink({ page, active, className = "" }: { page: Page; active: boolean; className?: string }) {
   return (
     <Link
       href={page.href}
       aria-current={active ? "page" : undefined}
-      className={`relative px-2 py-2.5 font-rail text-[13px] font-medium tracking-[0.18em] transition-colors ${
+      className={`px-2 py-2.5 font-rail text-[13px] font-medium tracking-[0.18em] transition-colors ${
         active ? "text-brand" : "text-muted hover:text-ink"
       } ${className}`}
     >
-      {active && <span aria-hidden="true" className="absolute inset-y-2.5 right-0 w-[2px] bg-brand" />}
       {/* Vertical, read from the bottom up. */}
       <span className="block rotate-180 [writing-mode:vertical-rl]">{page.label}</span>
     </Link>
