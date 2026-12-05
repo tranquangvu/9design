@@ -18,3 +18,5 @@ The mark is one bowl and one stem: the stem rises above the bowl like a d and fa
 Figma does not let a development plugin set its icon: the Tools list and the plugin window show a placeholder until the plugin is published. The icon and the cover are uploaded in Figma's publish dialog (Plugins → Manage plugins → Publish).
 
 The PNGs are rendered from the SVGs with headless Chrome (wordmarks and cover with Inter from `@fontsource-variable/inter`).
+
+`figma-cover.png` carries the tagline, so it is rebuilt with `node scripts/gen-cover.mjs`, which reads the tagline from `docs/publishing.md`: change it there and re-run, so the cover and the Community listing cannot drift apart.

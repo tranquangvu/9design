@@ -27,7 +27,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 ### Describe your resource
 
 - **Name:** 9design
-- **Tagline:** The AI design agent that draws on your canvas
+- **Tagline:** Describe a screen. Get real Figma layers, built on your design system.
 - **Category:** Design tools → Content generation. "Design tools" is a parent with a submenu; the plugin generates designs, so Content generation fits it better than Product and brand or Prototyping & animation.
 - **Description:**
 
