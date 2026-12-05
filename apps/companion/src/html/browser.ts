@@ -315,17 +315,20 @@ export interface Snapshot {
   vars: Record<string, string>;
 }
 
-/** Serve the document in the locked-down page (see `answer`) and wait for it to load. */
+/**
+ * Serve the document in the locked-down page (see `answer`) and wait for it to load. A draft
+ * skips the web fonts (quick, every few seconds) but still shows its images.
+ */
 async function loadDocument(
   page: Page,
   document: string,
   viewport: { width: number; height: number; deviceScaleFactor?: number },
   failedImages: Set<string>,
-  documentOnly = false,
+  draft = false,
 ) {
   await page.setViewport({ deviceScaleFactor: 1, ...viewport });
   await page.setRequestInterception(true);
-  page.on("request", (req) => void answer(req, document, failedImages, documentOnly));
+  page.on("request", (req) => void answer(req, document, failedImages, draft));
   await page.goto(ORIGIN, { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
 }
 
@@ -451,7 +454,7 @@ function fontUrls(family: string): string[] {
   ];
 }
 
-async function answer(req: HTTPRequest, document: string, failedImages: Set<string>, documentOnly = false) {
+async function answer(req: HTTPRequest, document: string, failedImages: Set<string>, draft = false) {
   try {
     const url = req.url();
     if (url === ORIGIN) {
@@ -462,10 +465,15 @@ async function answer(req: HTTPRequest, document: string, failedImages: Set<stri
         body: document,
       });
     }
-    if (req.isNavigationRequest() || documentOnly) return await req.abort("blockedbyclient");
+    if (req.isNavigationRequest()) return await req.abort("blockedbyclient");
     const parsed = new URL(url);
     const type = req.resourceType();
-    if (parsed.protocol === "https:" && FONT_HOSTS.has(parsed.hostname) && (type === "stylesheet" || type === "font"))
+    if (
+      !draft &&
+      parsed.protocol === "https:" &&
+      FONT_HOSTS.has(parsed.hostname) &&
+      (type === "stylesheet" || type === "font")
+    )
       return await req.continue();
     if (type === "image" && parsed.protocol === "https:") {
       const asset = await fetchImage(url);

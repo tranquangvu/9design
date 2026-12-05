@@ -88,6 +88,24 @@ export function trimPartialHtml(html: string): string {
   return open > html.lastIndexOf(">") ? html.slice(0, open) : html;
 }
 
+/**
+ * A soft picture with a landscape mark, for described photos and illustrations in a draft. They are
+ * only found after layout (they need the laid-out size), so without a stand-in the draft shows the
+ * broken-image alt text where every photo goes.
+ */
+const STAND_IN = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eceef2"/><stop offset="1" stop-color="#d5d9e0"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><g fill="none" stroke="#a3a9b4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="160" y="115" width="80" height="70" rx="10"/><circle cx="182" cy="137" r="7"/><path d="M162 178l26-26 22 20 12-12 18 18"/></g></svg>`,
+)}`;
+
+/** Gives every <img data-photo> / <img data-illustration> without a src the stand-in picture. */
+export function withPhotoStandIns(html: string): string {
+  return html.replace(/<img\b[^>]*>/gi, (tag) =>
+    /\sdata-(photo|illustration)\s*=/i.test(tag) && !/\ssrc\s*=/i.test(tag)
+      ? tag.replace(/^<img\b/i, `<img src="${STAND_IN}"`)
+      : tag,
+  );
+}
+
 type Render = (
   document: string,
   width: number,
@@ -166,7 +184,7 @@ export class DraftPreview {
       const device = deviceId ? DEVICES[deviceId] : undefined;
       const width = Number(partialScalar(json, "width")) || device?.width || 1440;
       const height = Number(partialScalar(json, "height")) || device?.height;
-      const split = splitTailwindBlocks(trimPartialHtml(raw));
+      const split = splitTailwindBlocks(withPhotoStandIns(trimPartialHtml(raw)));
       const blocks = split.blocks;
       const ds = await loadDesignSystem(this.opts.projectId);
       const html = device

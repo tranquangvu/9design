@@ -611,7 +611,7 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     expect(names.slice(-3)).toEqual(["Tab bar", "Status bar", "Home indicator"]);
   });
 
-  it("previews half-written HTML as a JPEG without fetching anything", async () => {
+  it("previews half-written HTML as a JPEG without reaching local addresses", async () => {
     const before = hits;
     const doc = `<!doctype html><html><body><div style="width:1440px;padding:24px"><h1>Draft</h1><img src="${canaryUrl}/photo.png"><section style="height:400px;background:#ddd"`;
     const shot = await previewHtml(doc, 1440, 900, 3600);
@@ -619,7 +619,7 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     const jpeg = Buffer.from(shot.base64, "base64");
     expect(jpeg.subarray(0, 2).toString("hex")).toBe("ffd8"); // JPEG
     expect(jpegWidth(jpeg)).toBe(1440); // a desktop design at 1x
-    expect(hits).toBe(before); // no request left the page
+    expect(hits).toBe(before); // images go through fetchImage, which refuses local hosts
   });
 
   it("lets a flex-1 truncated title fill its row without a spacer squeezing it", async () => {

@@ -1,6 +1,13 @@
 import type { ServerMessage } from "@9design/shared";
 import { describe, expect, it } from "vitest";
-import { DraftPreview, partialScalar, partialString, ToolInputStream, trimPartialHtml } from "../src/preview";
+import {
+  DraftPreview,
+  partialScalar,
+  partialString,
+  ToolInputStream,
+  trimPartialHtml,
+  withPhotoStandIns,
+} from "../src/preview";
 
 describe("partial tool input", () => {
   it("decodes a string field that is still arriving", () => {
@@ -49,6 +56,20 @@ describe("partial tool input", () => {
       ["render_html", '{"html":"<div>"}'],
     ]);
     expect(ended).toEqual(["render_html"]);
+  });
+});
+
+describe("photo stand-ins", () => {
+  it("gives described photos and illustrations a picture until the real one is found", () => {
+    const html = `<img data-photo="couple laughing at a cafe" alt="Maya" class="h-80 w-full object-cover"><img data-illustration="a spark" alt="">`;
+    const out = withPhotoStandIns(html);
+    expect(out.match(/<img src="data:image\/svg\+xml,/g)).toHaveLength(2);
+    expect(out).toContain('data-photo="couple laughing at a cafe"');
+  });
+
+  it("leaves images with their own src and plain images alone", () => {
+    const html = `<img src="https://example.com/a.png" data-photo="x"><img alt="logo">`;
+    expect(withPhotoStandIns(html)).toBe(html);
   });
 });
 
