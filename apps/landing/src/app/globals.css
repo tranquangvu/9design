@@ -17,7 +17,7 @@
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --font-rail: var(--font-rail-face), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-rail: var(--font-rail-face), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   --animate-caret: caret 1.1s steps(1) infinite;
   --animate-marquee: marquee 40s linear infinite;
