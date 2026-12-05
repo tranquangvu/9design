@@ -18,7 +18,7 @@ interface Page {
 
 const PAGES: Page[] = [
   { href: "/", label: "Home", match: "/" },
-  { href: "/get-started", label: "Start", match: "/get-started" },
+  { href: "/get-started", label: "Setup", match: "/get-started" },
   { href: "/docs", label: "Documents", match: "/docs" },
 ];
 
@@ -121,7 +121,7 @@ function RailLink({ page, active, className = "" }: { page: Page; active: boolea
     <Link
       href={page.href}
       aria-current={active ? "page" : undefined}
-      className={`relative px-2 py-2.5 text-[13px] font-medium tracking-[0.12em] transition-colors ${
+      className={`relative px-2 py-2.5 font-rail text-[12px] font-medium tracking-[0.1em] uppercase transition-colors ${
         active ? "text-brand" : "text-muted hover:text-ink"
       } ${className}`}
     >
