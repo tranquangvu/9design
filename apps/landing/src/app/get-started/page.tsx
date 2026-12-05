@@ -15,7 +15,7 @@ import {
 import { Code, Outline } from "@/components/prose";
 import { ArrowUpRight } from "lucide-react";
 import { ButtonLink } from "@/components/button";
-import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, GITHUB_URL, externalProps } from "@/lib/site";
+import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, GITHUB_URL, PRIVACY_URL, externalProps } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Get started",
@@ -84,7 +84,12 @@ export default function GetStartedPage() {
             <Step id="install" title="1. Install the companion" n={1}>
               <p>
                 The companion runs the model you pick, keeps your keys in the system keychain and stores each
-                project&apos;s brief, memory and sessions. It only listens on your own computer.
+                project&apos;s brief, memory and sessions. It only listens on your own computer: nothing is sent to us,
+                because there is nothing to send it to. What does leave your computer, and when, is on the{" "}
+                <Link href={PRIVACY_URL} className="text-brand underline-offset-4 hover:underline">
+                  Privacy
+                </Link>{" "}
+                page.
               </p>
               <p className="mt-5">
                 Open a terminal (on macOS: Spotlight, then <b className="text-ink">Terminal</b>; on Windows:{" "}
@@ -109,6 +114,20 @@ export default function GetStartedPage() {
                 <ButtonLink href={FIGMA_COMMUNITY_URL}>
                   Open in Figma Community <ArrowUpRight />
                 </ButtonLink>
+              </p>
+              <p className="mt-4 text-[15px]">
+                Figma is still reviewing the listing, so that link opens only for its author until the review is
+                through. Until then, clone the{" "}
+                <a
+                  href={GITHUB_URL}
+                  className="text-brand underline-offset-4 hover:underline"
+                  {...externalProps(GITHUB_URL)}
+                >
+                  repository
+                </a>
+                , run <Code>pnpm build</Code>, and in Figma desktop choose{" "}
+                <b className="text-ink">Plugins → Development → Import plugin from manifest…</b> with{" "}
+                <Code>apps/plugin/manifest.json</Code>.
               </p>
               <FigmaMenuShot />
             </Step>

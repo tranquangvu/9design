@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CodeBlock } from "@/components/code-block";
 import { Frame } from "@/components/frame";
 import { Bullets, Code, DocSection, Ext, Note, Outline, SubHeading, Table } from "@/components/prose";
-import { DOCS_URL, GITHUB_URL } from "@/lib/site";
+import { DOCS_URL, GITHUB_URL, PRIVACY_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Documents",
@@ -504,6 +504,10 @@ export default function DocsPage() {
                 <li>Designs are laid out in a locked-down browser: no scripts run in it.</li>
                 <li>9design runs no server and collects no telemetry.</li>
               </Bullets>
+              <Note>
+                The full policy — what leaves your computer, and only when you use it — is on the{" "}
+                <Ext href={PRIVACY_URL}>Privacy</Ext> page.
+              </Note>
             </DocSection>
 
             <DocSection id="troubleshooting" title="Troubleshooting">

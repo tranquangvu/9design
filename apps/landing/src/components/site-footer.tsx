@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GITHUB_URL, externalProps } from "@/lib/site";
+import { GITHUB_URL, PRIVACY_URL, externalProps } from "@/lib/site";
 
 /** One quiet line at the bottom of every page. */
 export function SiteFooter() {
@@ -12,6 +12,9 @@ export function SiteFooter() {
         </Link>
         <Link href="/docs" className="transition-colors hover:text-ink">
           Documents
+        </Link>
+        <Link href={PRIVACY_URL} className="transition-colors hover:text-ink">
+          Privacy
         </Link>
         <Link href={GITHUB_URL} {...externalProps(GITHUB_URL)} className="transition-colors hover:text-ink">
           GitHub
