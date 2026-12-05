@@ -580,7 +580,60 @@ describe("check_design: accessibility", () => {
     const result = await checkDesign({ nodeId: root } as CheckDesignInput);
     const found = result.findings.find((f) => f.rule === "reading-order")!;
     expect(found).toMatchObject({ kind: "a11y", severity: "P2", layer: "Screen" });
-    expect(found.detail).toContain('"Title" is 2nd in the layer list but 1st on screen');
+    // The layer that moved, not the one it pushed down: "Footer note" is what the designer has to drag.
+    expect(found.detail).toContain('"Footer note" is 1st in the layer list but 3rd on screen');
+  });
+
+  it("reads a tall layer beside a column as one row, and blames the layer that moved", async () => {
+    // The shape every landing page has: a text column on the left, a screenshot spanning it on the right.
+    const hero = (order: "in order" | "shot first" | "headline last") => {
+      const column = [
+        { id: "h", parent: "s", name: "Headline", type: "text", text: "Notes that write themselves", x: 48, y: 180 },
+        { id: "p", parent: "s", name: "Subhead", type: "text", text: "Capture a thought", x: 48, y: 320 },
+        { id: "b", parent: "s", name: "Button", type: "text", text: "Start free", x: 48, y: 408 },
+      ];
+      // A frame, so the fake keeps the height that makes it span the column.
+      const shot = [
+        {
+          id: "shot",
+          parent: "s",
+          name: "Product screenshot",
+          type: "frame",
+          layout: "none",
+          x: 760,
+          y: 160,
+          width: 632,
+          height: 420,
+        },
+        { id: "cap", parent: "shot", name: "Caption", type: "text", text: "Your workspace", x: 24, y: 24 },
+      ];
+      const kids =
+        order === "shot first"
+          ? [...shot, ...column]
+          : order === "headline last"
+            ? [...column.slice(1), ...shot, column[0]!]
+            : [...column, ...shot];
+      return {
+        nodes: [
+          { id: "s", parent: null, name: "Landing", type: "frame", layout: "none", width: 1440, height: 1024 },
+          ...kids,
+        ],
+      } as RenderInput;
+    };
+    const order = async (o: Parameters<typeof hero>[0]) =>
+      (await checkDesign({ nodeId: (await render(hero(o))).rootId } as CheckDesignInput)).findings.filter(
+        (f) => f.rule === "reading-order",
+      );
+
+    // The screenshot's band covers the whole column: one row, so nothing is out of order here.
+    expect(await order("in order")).toEqual([]);
+    expect((await order("shot first"))[0]?.detail).toContain(
+      '"Product screenshot" is 1st in the layer list but 4th on screen',
+    );
+    // The one layer that was dragged away, not the first layer its move pushed up.
+    expect((await order("headline last"))[0]?.detail).toContain(
+      '"Headline" is 4th in the layer list but 1st on screen',
+    );
   });
 
   it("says nothing about reading order when the layers are in it", async () => {

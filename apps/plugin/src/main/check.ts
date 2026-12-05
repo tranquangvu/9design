@@ -821,9 +821,20 @@ function checkReadingOrder({ scene, shown, interactive, f }: Check) {
     );
     if (kids.length < 3) continue;
     const expected = visualOrder(kids);
-    const at = expected.findIndex((k, i) => k !== kids[i]);
-    if (at < 0) continue;
-    const layer = expected[at]!;
+    // The layer furthest from where the eye meets it: the one that moved, not the first one it pushed down.
+    let layer: SceneNode | undefined;
+    let at = -1;
+    let worst = 0;
+    kids.forEach((k, i) => {
+      const drift = Math.abs(expected.indexOf(k) - i);
+      if (drift > worst) {
+        worst = drift;
+        layer = k;
+        at = expected.indexOf(k);
+      }
+    });
+    if (!layer) continue;
+    // One layer in the wrong place shifts every layer after it, so a count of them would overstate it.
     f.add(
       "reading-order",
       "P2",
