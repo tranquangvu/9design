@@ -20,7 +20,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
       {/* The sidebar is fixed to the left edge at md and up, so the page starts after its width. */}
-      <body className="md:pl-14">
+      <body className="md:pl-12">
         <SideRail />
         <main>{children}</main>
         <SiteFooter />

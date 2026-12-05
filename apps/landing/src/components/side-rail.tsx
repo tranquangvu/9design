@@ -43,7 +43,7 @@ export function SideRail() {
     <>
       <nav
         aria-label="Site"
-        className="fixed inset-y-0 left-0 z-40 hidden w-14 flex-col items-center gap-1 border-r border-line bg-paper py-3 md:flex"
+        className="fixed inset-y-0 left-0 z-40 hidden w-12 flex-col items-center gap-1 border-r border-line bg-paper py-3 md:flex"
       >
         <Link href="/" aria-label="9design home" className="flex size-8 items-center justify-center">
           <Logo className="size-6" />
