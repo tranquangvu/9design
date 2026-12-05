@@ -13,6 +13,7 @@ import { runSelfTest, selftestReport } from "../selftest";
 import { createSession, listSessions, loadSession, saveSession, summary, type Session } from "../sessions";
 import { loadSkills, skillBriefing } from "../skills";
 import {
+  A11Y_PROMPT,
   AUDIT_PROMPT,
   BRAND_PROMPT,
   COMMANDS_HELP,
@@ -96,6 +97,14 @@ const COMMANDS: Record<string, Handler> = {
       (selection.length ? `the selected design (${selection.map((n) => `"${n.name}" id ${n.id}`).join(", ")})` : "");
     if (!what) return fail(conn, "Usage: /explore <what to design>, or select a design to explore alternatives for.");
     return turn(conn, c, EXPLORE_PROMPT(what), true);
+  },
+
+  "/a11y": async (conn, c) => {
+    const first = c.context.selection[0];
+    const scope = first
+      ? `the frame "${first.name}" (id ${first.id})`
+      : "the last design, or every frame on the current page";
+    return turn(conn, c, A11Y_PROMPT(scope, first?.id), false);
   },
 
   "/audit": async (conn, c) => {

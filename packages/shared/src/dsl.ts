@@ -1161,11 +1161,11 @@ export interface RenderResult {
   components?: CreatedComponent[];
 }
 
-/** One problem found by check_design. Severity P0 (worst) to P3: P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns. */
+/** One problem found by check_design. Severity P0 (worst) to P3: P1 major, P2 minor, P3 polish; "slop" marks generic AI-template patterns, "a11y" what a screen reader or a keyboard meets. */
 export interface CheckFinding {
   rule: string;
   severity: "P0" | "P1" | "P2" | "P3";
-  kind: "quality" | "slop";
+  kind: "quality" | "slop" | "a11y";
   nodeId: string;
   layer: string;
   detail: string;

@@ -29,6 +29,10 @@ export const COMMANDS: Command[] = [
   { name: "/translate", help: "/translate <language>: translated copies of the selected frames, layout checked" },
   { name: "/organize", help: "Pages (Cover, Flows, Screens, Archive…), clear names and a cover" },
   { name: "/snapshot", help: "/snapshot [title]: save a named version in the file history" },
+  {
+    name: "/a11y",
+    help: "Accessibility pass: measured checks, fixes, and Dev Mode notes for the developer",
+  },
   { name: "/selftest", help: "Check every canvas tool in this Figma (scratch page, removed afterwards)" },
   {
     name: "/kit",

@@ -276,9 +276,19 @@ class FakeText extends FakeNode {
   }
   setRangeFontName() {}
   setRangeFontSize() {}
-  setRangeFills() {}
+  /** Per-character overrides, so a span set by the renderer comes back as its own styled segment. */
+  private overrides = new Map<number, { fills?: unknown; textDecoration?: string }>();
+  private override(start: number, end: number, patch: { fills?: unknown; textDecoration?: string }) {
+    for (let i = Math.max(0, start); i < Math.min(end, this.characters.length); i++)
+      this.overrides.set(i, { ...this.overrides.get(i), ...patch });
+  }
+  setRangeFills(start: number, end: number, fills: unknown) {
+    this.override(start, end, { fills });
+  }
   setRangeFillStyleId() {}
-  setRangeTextDecoration() {}
+  setRangeTextDecoration(start: number, end: number, textDecoration: string) {
+    this.override(start, end, { textDecoration });
+  }
   setRangeTextCase() {}
   setRangeLetterSpacing() {}
   setRangeBoundVariable() {}
@@ -286,22 +296,31 @@ class FakeText extends FakeNode {
     return this.fills;
   }
   getStyledTextSegments() {
-    return [
-      {
-        characters: this.characters,
-        start: 0,
-        end: this.characters.length,
-        fontName: this.fontName,
-        fontSize: this.fontSize,
-        fills: this.fills,
-        textDecoration: this.textDecoration,
-        textCase: this.textCase,
-        letterSpacing: this.letterSpacing,
-        lineHeight: this.lineHeight,
-        fillStyleId: this.fillStyleId,
-        textStyleId: this.textStyleId,
-      },
-    ];
+    const base = {
+      fontName: this.fontName,
+      fontSize: this.fontSize,
+      fontWeight: 400,
+      fills: this.fills,
+      textDecoration: this.textDecoration,
+      textCase: this.textCase,
+      letterSpacing: this.letterSpacing,
+      lineHeight: this.lineHeight,
+      fillStyleId: this.fillStyleId,
+      textStyleId: this.textStyleId,
+    };
+    if (!this.overrides.size || !this.characters.length)
+      return [{ ...base, characters: this.characters, start: 0, end: this.characters.length }];
+    // One segment per run of characters that share their overrides, the way Figma reports spans.
+    const segments: (typeof base & { characters: string; start: number; end: number })[] = [];
+    for (let i = 0; i < this.characters.length; i++) {
+      const style = { ...base, ...this.overrides.get(i) };
+      const last = segments.at(-1);
+      if (last && last.fills === style.fills && last.textDecoration === style.textDecoration) {
+        last.end = i + 1;
+        last.characters = this.characters.slice(last.start, i + 1);
+      } else segments.push({ ...style, characters: this.characters[i]!, start: i, end: i + 1 });
+    }
+    return segments;
   }
   setTextStyleIdAsync(id: string) {
     this.textStyleId = id;
@@ -353,6 +372,8 @@ export interface FakeFigma {
   page: FakePage;
   frame(name: string, children?: FakeNode[]): FakeContainer;
   text(name: string, characters: string): FakeText;
+  /** A vector, as an icon in a control: what the accessibility checks look for. */
+  vector(name: string, fill?: { r: number; g: number; b: number }): FakeNode;
   variable(name: string, type?: string): FakeVariable;
   collection(name: string): FakeCollection;
   textStyle(name: string): {
@@ -614,6 +635,13 @@ export function installFakeFigma(): FakeFigma {
       const node = register(new FakeText());
       node.name = name;
       node.characters = characters;
+      return node;
+    },
+    vector(name, fill = { r: 0, g: 0, b: 0 }) {
+      const node = register(new FakeNode());
+      node.type = "VECTOR";
+      node.name = name;
+      Object.assign(node, { fills: [{ type: "SOLID", color: fill }], width: 16, height: 16 });
       return node;
     },
     variable(name, type = "FLOAT") {

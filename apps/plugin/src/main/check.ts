@@ -154,6 +154,10 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   checkKickers(c);
   for (const n of shown) if (isFrameLike(n)) checkFrame(c, n);
   checkGlows(c);
+  checkReadingOrder(c);
+  checkNonTextContrast(c);
+  checkControlNames(c);
+  checkColorOnlyLinks(c);
   if (c.mobile) checkTouchTargets(c);
   if (c.fixedLayers.length) checkSafeAreas(c);
   await checkImages(c);
@@ -290,6 +294,7 @@ function checkText({ top, rootBox, scene, mobile, color, f }: Check, t: TextNode
         t,
         `Contrast ${ratio.toFixed(2)}:1 (needs ${need}:1) for ${s.fontSize}px text on ${hex(bg.color)}.`,
         "Darken/lighten the text or the background (WCAG AA).",
+        "a11y",
       );
       break;
     }
@@ -613,6 +618,7 @@ function checkTouchTargets({ shown, interactive, f }: Check) {
         n,
         `Tap target ${Math.round(b.width)}×${Math.round(b.height)}px.`,
         "Make tap targets at least 44×44px (pad the hit area).",
+        "a11y",
       );
   }
 }
@@ -715,6 +721,7 @@ const SEGMENT_FIELDS = [
   "lineHeight",
   "letterSpacing",
   "textCase",
+  "textDecoration",
 ] as const;
 type Segment = Pick<StyledTextSegment, (typeof SEGMENT_FIELDS)[number] | "characters" | "start" | "end">;
 
@@ -793,6 +800,163 @@ function countOf(findings: CheckFinding[]) {
   for (const i of findings) c[i.severity]++;
   return c;
 }
+
+// ---------- accessibility ----------
+
+/**
+ * What a screen reader and a keyboard meet, which no screenshot shows: the order the layers are read
+ * in, a boundary that is drawn but invisible, and a control with nothing to announce. Text contrast,
+ * text size and tap targets are checked with the text and the controls above.
+ */
+function checkReadingOrder({ scene, shown, interactive, f }: Check) {
+  for (const n of shown) {
+    // Auto layout is the reading order; only hand-placed children can drift from it.
+    if (!isFrameLike(n) || (n as FrameNode).layoutMode !== "NONE") continue;
+    const kids = (n as FrameNode).children.filter(
+      (k) =>
+        scene.isShown(k) &&
+        !("layoutPositioning" in k && k.layoutPositioning === "ABSOLUTE") &&
+        box(k) &&
+        (interactive(k) || textsIn(k).some((t) => t.characters.trim())),
+    );
+    if (kids.length < 3) continue;
+    const expected = visualOrder(kids);
+    const at = expected.findIndex((k, i) => k !== kids[i]);
+    if (at < 0) continue;
+    const layer = expected[at]!;
+    f.add(
+      "reading-order",
+      "P2",
+      n,
+      `Layer order does not follow the reading order: "${layer.name}" is ${ordinal(kids.indexOf(layer) + 1)} in the layer list but ${ordinal(at + 1)} on screen.`,
+      "A screen reader and the tab key follow the layer order: reorder the children top to bottom, left to right, or put them in auto layout.",
+      "a11y",
+    );
+  }
+}
+
+/** Top to bottom, left to right: children that overlap vertically are one row the eye reads across. */
+function visualOrder(kids: SceneNode[]): SceneNode[] {
+  const byTop = kids.map((k) => ({ k, b: box(k)! })).sort((a, b) => a.b.y - b.b.y);
+  const rows: { bottom: number; items: { k: SceneNode; b: Box }[] }[] = [];
+  for (const item of byTop) {
+    const row = rows.at(-1);
+    if (row && item.b.y < row.bottom - 4) {
+      row.items.push(item);
+      row.bottom = Math.max(row.bottom, item.b.y + item.b.height);
+    } else rows.push({ bottom: item.b.y + item.b.height, items: [item] });
+  }
+  return rows.flatMap((r) => r.items.sort((a, b) => a.b.x - b.b.x).map((i) => i.k));
+}
+
+/**
+ * WCAG 1.4.11: the boundary that identifies a control, and an icon that carries its meaning, need
+ * 3:1 against what is behind them. A border drawn at 1.2:1 is a border the user cannot see.
+ */
+function checkNonTextContrast({ shown, top, interactive, color, f }: Check) {
+  for (const n of shown) {
+    if (!interactive(n)) continue;
+    const behind = background(n, top, color);
+    const weight = "strokeWeight" in n && typeof n.strokeWeight === "number" ? n.strokeWeight : 1;
+    const solid = ("strokes" in n ? (n.strokes as Paint[]) : [])
+      .filter((p) => p.visible !== false && (p.opacity ?? 1) > 0.01)
+      .find((p): p is SolidPaint => p.type === "SOLID");
+    if (behind.kind === "solid" && solid && weight > 0) {
+      const fg = mix(color(solid), behind.color, (solid.opacity ?? 1) * opacityChain(n, top));
+      const ratio = contrast(fg, behind.color);
+      if (ratio < 3)
+        f.add(
+          "non-text-contrast",
+          ratio < 1.5 ? "P1" : "P2",
+          n,
+          `The control's border is ${ratio.toFixed(2)}:1 against ${hex(behind.color)}.`,
+          "A control's boundary needs 3:1 (WCAG 1.4.11): use border-border on a surface that carries it, or drop the border and mark the control another way.",
+          "a11y",
+        );
+    }
+    for (const icon of iconsIn(n)) {
+      const iconBg = background(icon, top, color);
+      const paint = visiblePaints(icon).find((p): p is SolidPaint => p.type === "SOLID");
+      if (iconBg.kind !== "solid" || !paint) continue;
+      const fg = mix(color(paint), iconBg.color, (paint.opacity ?? 1) * opacityChain(icon, top));
+      const ratio = contrast(fg, iconBg.color);
+      if (ratio < 3)
+        f.add(
+          "non-text-contrast",
+          ratio < 1.5 ? "P1" : "P2",
+          icon,
+          `The icon is ${ratio.toFixed(2)}:1 against ${hex(iconBg.color)}.`,
+          "An icon that carries meaning needs 3:1 (WCAG 1.4.11): use a foreground token that suits the surface.",
+          "a11y",
+        );
+    }
+  }
+}
+
+/** Icon-only controls: a developer has nothing to put in the accessible name unless the design says it. */
+function checkControlNames({ shown, top, interactive, f }: Check) {
+  const unnamed = shown.filter(
+    (n) => interactive(n) && iconsIn(n).length > 0 && !textsIn(n).some((t) => t.characters.trim()),
+  );
+  if (!unnamed.length) return;
+  const names = unnamed
+    .slice(0, 5)
+    .map((n) => `"${n.name}"`)
+    .join(", ");
+  f.add(
+    "control-name",
+    "P3",
+    top,
+    `${unnamed.length} icon-only control${unnamed.length === 1 ? "" : "s"} with no visible text: ${names}${unnamed.length > 5 ? ", …" : ""}.`,
+    'Say what each one announces, so the developer ships a label: annotate them with category "Accessibility" (e.g. "Button, accessible name: Close").',
+    "a11y",
+  );
+}
+
+/**
+ * WCAG 1.4.1: a link inside a sentence that is only a different color is invisible to a reader who
+ * cannot tell those colors apart. Bold or underlined is a cue that does not depend on color.
+ */
+function checkColorOnlyLinks({ texts, scene, color, f }: Check) {
+  for (const t of texts) {
+    const segs = scene.segments(t).filter((s) => s.characters.trim());
+    if (segs.length < 2) continue;
+    const body = segs.reduce((a, b) => (b.characters.length > a.characters.length ? b : a));
+    const bodyFill = segs.length > 1 ? segmentFill(body) : undefined;
+    if (!bodyFill || body.characters.trim().length < 12) continue;
+    for (const s of segs) {
+      if (s === body || s.characters.trim().length < 2) continue;
+      const fill = segmentFill(s);
+      if (!fill || s.textDecoration !== "NONE" || s.fontWeight !== body.fontWeight) continue;
+      const a = color(fill);
+      const b = color(bodyFill);
+      if (Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) < 0.15) continue;
+      f.add(
+        "color-only-link",
+        "P2",
+        t,
+        `"${s.characters.trim().slice(0, 30)}" is set apart from the text around it by color alone.`,
+        "Underline an inline link, or set it in a heavier weight (WCAG 1.4.1).",
+        "a11y",
+      );
+      break;
+    }
+  }
+}
+
+const segmentFill = (s: Segment): SolidPaint | undefined =>
+  s.fills.find((p): p is SolidPaint => p.visible !== false && p.type === "SOLID");
+
+/** Vectors and icon instances inside a control (icons; capped, since one is enough to judge). */
+function iconsIn(n: SceneNode): SceneNode[] {
+  if (!("findAll" in n)) return [];
+  return (n as FrameNode)
+    .findAll((k) => (k.type === "VECTOR" || k.type === "BOOLEAN_OPERATION") && visiblePaints(k).length > 0)
+    .slice(0, 2);
+}
+
+const ordinal = (n: number) =>
+  `${n}${["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : Math.min(n % 10, 4) % 4] ?? "th"}`;
 
 // ---------- helpers ----------
 

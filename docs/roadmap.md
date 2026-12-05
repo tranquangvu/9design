@@ -127,6 +127,7 @@
 ## Design review ✅
 
 - `check_design`: measured checks on the real Figma layout (overflow, contrast, uneven cards, misaligned actions, unbalanced columns, occlusion, blurry/broken images, tap targets, spacing scale, type hierarchy, template tells); stragglers and unbalanced headings measured in Chrome
+- Accessibility beyond contrast: findings marked `kind: "a11y"`, with reading order (layer order against the reading order), non-text contrast of a control's border and its icon (WCAG 1.4.11), icon-only controls to name, and inline links set apart by colour alone (1.4.1); `/a11y` runs the pass and leaves Dev Mode annotations
 - Fresh-context reviewer with read-only tools and the `design-review` rubric (8 criteria 0-4, P0-P3, specificity, evidence), fix rounds with a verdict pass; per flow page; `/review`; Review switch
 - Content-aware photos: `<img data-photo="…">` → Unsplash / Pexels (user keys), best aspect fit, 2× crop, photographer credit
 - A second opinion from another vendor's model (`/second-opinion`), and every width of a responsive design reviewed in the same pass

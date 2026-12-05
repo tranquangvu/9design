@@ -559,3 +559,101 @@ describe("design system: layout grid styles", () => {
     expect((await figma.getLocalGridStylesAsync()).length).toBe(1);
   });
 });
+
+describe("check_design: accessibility", () => {
+  const white = { r: 1, g: 1, b: 1 };
+  const solid = (c: { r: number; g: number; b: number }) => [{ type: "SOLID", color: c }];
+
+  it("reports layer order that does not follow the reading order", async () => {
+    // Hand-placed children: the layer list says 3, 1, 2 while the eye reads 1, 2, 3.
+    const root = (
+      await render({
+        nodes: [
+          { id: "s", parent: null, name: "Screen", type: "frame", layout: "none", width: 390, height: 600 },
+          { id: "c", parent: "s", name: "Footer note", type: "text", text: "Third on screen", x: 0, y: 400 },
+          { id: "a", parent: "s", name: "Title", type: "text", text: "First on screen", x: 0, y: 0 },
+          { id: "b", parent: "s", name: "Body", type: "text", text: "Second on screen", x: 0, y: 200 },
+        ],
+      } as RenderInput)
+    ).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+    const found = result.findings.find((f) => f.rule === "reading-order")!;
+    expect(found).toMatchObject({ kind: "a11y", severity: "P2", layer: "Screen" });
+    expect(found.detail).toContain('"Title" is 2nd in the layer list but 1st on screen');
+  });
+
+  it("says nothing about reading order when the layers are in it", async () => {
+    const root = (
+      await render({
+        nodes: [
+          { id: "s", parent: null, name: "Screen", type: "frame", layout: "none", width: 390, height: 600 },
+          { id: "a", parent: "s", name: "Title", type: "text", text: "First", x: 0, y: 0 },
+          { id: "b", parent: "s", name: "Left", type: "text", text: "Second", x: 0, y: 200 },
+          { id: "c", parent: "s", name: "Right", type: "text", text: "Third", x: 200, y: 210 },
+        ],
+      } as RenderInput)
+    ).rootId;
+
+    const result = await checkDesign({ nodeId: root } as CheckDesignInput);
+    // "Left" and "Right" overlap vertically: one row, read left to right.
+    expect(result.findings.filter((f) => f.rule === "reading-order")).toEqual([]);
+  });
+
+  it("measures the boundary of a control and the icon inside it (WCAG 1.4.11)", async () => {
+    const icon = fake.vector("Search", { r: 0.95, g: 0.95, b: 0.95 });
+    const button = fake.frame("Icon button", [icon]);
+    Object.assign(button, { fills: solid(white), strokes: solid({ r: 0.96, g: 0.96, b: 0.96 }), strokeWeight: 1 });
+    const screen = fake.frame("Screen", [button]);
+    Object.assign(screen, { fills: solid(white), width: 390, height: 600 });
+
+    const result = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    const found = result.findings.filter((f) => f.rule === "non-text-contrast");
+    expect(found.map((f) => f.layer)).toEqual(["Icon button", "Search"]);
+    expect(found.every((f) => f.kind === "a11y" && f.severity === "P1")).toBe(true);
+    expect(found[0]!.detail).toMatch(/border is 1\.\d+:1/);
+    expect(found[1]!.detail).toMatch(/icon is 1\.\d+:1/);
+
+    // A border that carries against the surface is not reported.
+    Object.assign(button, { strokes: solid({ r: 0.4, g: 0.4, b: 0.4 }) });
+    Object.assign(icon, { fills: solid({ r: 0.2, g: 0.2, b: 0.2 }) });
+    const ok = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    expect(ok.findings.filter((f) => f.rule === "non-text-contrast")).toEqual([]);
+  });
+
+  it("lists icon-only controls once, so the developer gets an accessible name", async () => {
+    const screen = fake.frame("Screen", [
+      fake.frame("Icon button Close", [fake.vector("Close")]),
+      fake.frame("Button Share", [fake.vector("Share")]),
+      // A control with a label announces itself: it is not listed.
+      fake.frame("Button Save", [fake.vector("Disk"), fake.text("Label", "Save")]),
+    ]);
+    Object.assign(screen, { fills: solid(white), width: 390, height: 600 });
+
+    const result = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    const found = result.findings.filter((f) => f.rule === "control-name");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: "a11y", severity: "P3", layer: "Screen" });
+    expect(found[0]!.detail).toBe('2 icon-only controls with no visible text: "Icon button Close", "Button Share".');
+  });
+
+  it("finds an inline link set apart by color alone (WCAG 1.4.1)", async () => {
+    const copy = "By continuing you accept the terms of service today.";
+    const link = fake.text("Paragraph", copy);
+    Object.assign(link, { fills: solid({ r: 0.1, g: 0.1, b: 0.1 }) });
+    const at = copy.indexOf("terms of service");
+    link.setRangeFills(at, at + "terms of service".length, solid({ r: 0.15, g: 0.39, b: 0.92 }) as never);
+    const screen = fake.frame("Screen", [link]);
+    Object.assign(screen, { fills: solid(white), width: 390, height: 600 });
+
+    const result = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    const found = result.findings.find((f) => f.rule === "color-only-link")!;
+    expect(found).toMatchObject({ kind: "a11y", severity: "P2", layer: "Paragraph" });
+    expect(found.fix).toContain("Underline");
+
+    // Underlined: colour is no longer the only cue.
+    link.setRangeTextDecoration(at, at + "terms of service".length, "UNDERLINE" as never);
+    const ok = await checkDesign({ nodeId: screen.id } as CheckDesignInput);
+    expect(ok.findings.filter((f) => f.rule === "color-only-link")).toEqual([]);
+  });
+});

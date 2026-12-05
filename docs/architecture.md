@@ -192,6 +192,7 @@ CLIs record the system prompt with their session, so brief/memory edits apply to
 | `/init` | A normal model turn with `INIT_PROMPT` and the extra `write_project_brief` tool. The model calls `get_page_overview`, `get_design_context` and screenshots, then writes the brief. |
 | `/compact` | A **new** session starts with the last 40 user/assistant messages of the log (no tool payloads or screenshots). No model call, so it works the same for every provider. The first prompt in the new session gets them as a recap. The old session is left untouched. |
 | `/remember <text>` | Appends to project memory directly. No model call. |
+| `/a11y` | A model turn with `A11Y_PROMPT` and the accessibility skill: the measured `a11y` findings of `check_design`, what a screenshot shows (heading order, labels, states), the fixes, then Dev Mode annotations (roles, accessible names, focus order) and a report per WCAG criterion. |
 | `/example [name]` | Reads the selected frame back as HTML + Tailwind and keeps it as a project example. No model call. |
 | `/clear` | Like Claude Code's: the UI drops the chat, flow, plan and review and sends the next prompt with no session, so the companion starts a new, empty session (no recap; images and files attached to the old one, its review and the sites linked in it are dropped too). The old session stays in History. Same as the New button. |
 | `/help` | Handled in the UI. |
@@ -367,7 +368,8 @@ A design is reviewed by a reviewer that did not draw it, with evidence, a fixed 
    - blurry (upscaled), broken or heavily cropped images;
    - tap targets under 44px and text at the screen edge on phones;
    - spacing off the Tailwind scale, a flat type hierarchy, too many sizes or families;
-   - template tells (`kind: "slop"`): kickers above headings, gradient text, nested cards, side-stripe cards, glows.
+   - template tells (`kind: "slop"`): kickers above headings, gradient text, nested cards, side-stripe cards, glows;
+   - accessibility (`kind: "a11y"`), what a screen reader and a keyboard meet rather than what a screenshot shows: `reading-order` (in a frame without auto layout, the layer order against the reading order — top to bottom, left to right, children that overlap vertically read as one row — since that order is what a screen reader and the tab key follow), `non-text-contrast` (WCAG 1.4.11: a control's own border, and an icon inside a control, under 3:1 against what is behind it — a border drawn at 1.2:1 is a border nobody sees), `control-name` (icon-only controls listed once on the root, for the developer's accessible name), `color-only-link` (WCAG 1.4.1: a text run set apart from the sentence around it by colour alone, with no underline and no extra weight). `low-contrast`, `touch-target` and `safe-area` carry the same kind.
 
    Rule ids follow Impeccable's detector names where the meaning matches. Line breaks have no Figma API, so `render_html` measures them in Chrome: `lineChecks` lists stragglers and unbalanced headings.
 
