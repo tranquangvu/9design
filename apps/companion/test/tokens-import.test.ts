@@ -112,6 +112,25 @@ describe("tokens: import", () => {
     expect(themeToken("success")).toBeNull();
   });
 
+  it("says a token is aliased instead of claiming a value it never read", () => {
+    // The shape shadcn's own v4 globals.css has: semantic tokens, charts pointing into Tailwind's palette.
+    const css = `
+      @theme inline { --color-primary: var(--primary); --font-sans: var(--font-sans); }
+      :root {
+        --background: oklch(1 0 0);
+        --primary: oklch(0.21 0.006 285.9);
+        --chart-1: var(--color-blue-300);
+        --chart-2: var(--color-blue-500);
+      }`;
+    const result = designSystemFrom(parseTokens(css));
+    expect(result.tokens.aliased).toEqual(["chart-1", "chart-2"]);
+    const report = importReport(result);
+    expect(report).toContain("Set through a var() alias with no value in the file (2): chart-1, chart-2");
+    // An alias is not "not in the file", and a font the file never gave is not reported as read.
+    expect(report).toMatch(/Not in the file \(27\)/);
+    expect(report).not.toContain("Font:");
+  });
+
   it("refuses what is not a token file", () => {
     expect(() => parseTokens("{ not json")).toThrow(/not valid JSON/);
     expect(parseTokens("body { color: red }").colors.light).toEqual({});
