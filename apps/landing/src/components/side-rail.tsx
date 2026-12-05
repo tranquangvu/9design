@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { Menu, X } from "lucide-react";
+import { siGithub } from "simple-icons";
 import { useEffect, useState } from "react";
+import { GITHUB_URL, externalProps } from "@/lib/site";
 import { Logo } from "./logo";
 
 interface Page {
@@ -22,10 +24,10 @@ const PAGES: Page[] = [
 ];
 
 /**
- * The site's only navigation: a slim rail at the top left with the logo and the pages as text
- * links set vertically, read top to bottom. It is drawn as a panel on the canvas, the way Figma's
- * toolbar is — a white surface with a hairline border, no shadow. On phones it folds into one
- * button that opens the same links as a list.
+ * The site's only navigation: a slim sidebar down the left edge, full height and fixed, with the
+ * logo at the top, the pages as text links set vertically (read bottom to top) and GitHub at the
+ * foot as an icon. A white surface against the canvas with one hairline on its right, the way
+ * Figma's left panel sits. On phones it folds into one button that opens the same links as a list.
  */
 export function SideRail() {
   const pathname = usePathname();
@@ -39,7 +41,7 @@ export function SideRail() {
     <>
       <nav
         aria-label="Site"
-        className="fixed top-6 left-5 z-40 hidden flex-col items-center gap-1 border border-line bg-paper p-1.5 md:flex"
+        className="fixed inset-y-0 left-0 z-40 hidden w-14 flex-col items-center gap-1 border-r border-line bg-paper py-3 md:flex"
       >
         <Link href="/" aria-label="9design home" className="flex size-8 items-center justify-center">
           <Logo className="size-6" />
@@ -63,6 +65,20 @@ export function SideRail() {
             </Link>
           );
         })}
+
+        {/* GitHub sits at the foot, as a mark: it leaves the site, so it is not one of the pages. */}
+        <span aria-hidden="true" className="mt-auto mb-2 h-px w-5 bg-line" />
+        <Link
+          href={GITHUB_URL}
+          {...externalProps(GITHUB_URL)}
+          aria-label="9design on GitHub"
+          title="GitHub"
+          className="flex size-8 items-center justify-center text-muted transition-colors hover:text-ink"
+        >
+          <svg viewBox="0 0 24 24" className="size-[18px]" aria-hidden="true">
+            <path d={siGithub.path} fill="currentColor" />
+          </svg>
+        </Link>
       </nav>
 
       {/* Phones: one button in the corner opens the same links as a list. */}

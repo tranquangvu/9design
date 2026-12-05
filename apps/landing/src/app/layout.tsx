@@ -19,8 +19,8 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
-      {/* md to xl: room on the left for the rail; wider screens already have it beside the content. */}
-      <body className="md:pl-16 xl:pl-0">
+      {/* The sidebar is fixed to the left edge at md and up, so the page starts after its width. */}
+      <body className="md:pl-14">
         <SideRail />
         <main>{children}</main>
         <SiteFooter />
