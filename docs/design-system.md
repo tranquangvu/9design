@@ -123,6 +123,17 @@ How they are made: `components.ts` writes the sheet as HTML with `data-component
   - the companion snaps `gap`/`padding` in DSL `render`/`update` calls from any model;
   - the plugin binds values that match a `spacing/*` or `radius/*` variable to it, so they are tokens in Figma.
 
+## A design system that already lives in code
+
+A product's system is usually in the repository before it is in Figma. `import_tokens` reads it instead of asking the designer to rebuild it by hand (`tokens-import.ts`, the other direction of `tokens-export.ts`):
+
+- **What it takes:** a Tailwind v4 / shadcn CSS file (`:root` and `.dark` custom properties, or `@media (prefers-color-scheme: dark)`; `--radius`, `--font-sans`, `--font-heading`), or a design tokens JSON (W3C / Style Dictionary / Tokens Studio: `$value` leaves, a `light` / `dark` level anywhere in the path). The user attaches or pastes it; the model calls the tool.
+- **Colors** are parsed through the same color reader as `render_html` (`html/color.ts`), so `oklch()`, `hsl()`, `rgb()`, `color-mix()` results and hex all work. A value that is `var(--something-else)` is an alias with nothing to read, and is skipped.
+- **Names:** a token keeps its own name when 9design has one for it; `bg`, `fg`, `text`, `brand`, `danger`, `outline`, `focus`, `surface`, `on-primary`, `chart1`, `sidebarAccent` and the other usual spellings are mapped (`themeToken`). Anything else — a color ramp step, a spacing scale, type sizes — has no slot and is **reported, never silently dropped**.
+- **Where the values land:** in the system's own `overrides`, per appearance, with `accent` and `brandColor` cleared (either would generate a primary of its own and fight the import). Tokens the file does not set fall back to the base palette closest to what it does set (`nearestBase`), so every design still binds to a full theme.
+- **Fonts** must exist on Google Fonts; one that does not is reported with the curated font that is kept instead, for the model to raise with the user.
+- **Round trip:** what `export_tokens` writes, `import_tokens` reads back token for token (`test/tokens-import.test.ts`). `tokens.json` names the base radius `DEFAULT` for that reason.
+
 ## A file with its own design system
 
 Many files already have one: local variables, styles and components, or a team library. 9design then designs with it and never adds its own on top.

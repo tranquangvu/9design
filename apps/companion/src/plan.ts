@@ -145,6 +145,7 @@ const WRITES = new Set([
   "sticky_notes",
   "draw_diagram",
   "set_design_system",
+  "import_tokens",
   "plan_variants",
 ]);
 

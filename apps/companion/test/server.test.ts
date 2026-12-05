@@ -345,6 +345,7 @@ describe("agent turn", () => {
       "brand_from_url",
       "browse_reference",
       "set_design_system",
+      "import_tokens",
       "load_skill",
       "read_skill_file",
       "remember",

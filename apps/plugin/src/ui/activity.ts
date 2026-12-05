@@ -45,6 +45,7 @@ type Input = {
   find?: string;
   skill?: string;
   scope?: string;
+  file?: string;
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -172,6 +173,8 @@ export function activityLabel(name: string, input?: unknown): string {
           return "Browsing references";
       }
     }
+    case "import_tokens":
+      return i.file ? `Reading the design tokens in ${i.file}` : "Reading the design tokens";
     case "set_design_system":
       return "Setting up the design system";
     case "read_skill_file":
@@ -361,6 +364,7 @@ const PHASES: Record<string, Phase> = {
   draw_diagram: "build",
   make_chart: "build",
   set_design_system: "build",
+  import_tokens: "build",
   apply_design_system: "build",
   wire_states: "build",
   link_flow: "build",

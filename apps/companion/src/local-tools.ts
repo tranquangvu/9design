@@ -21,6 +21,7 @@ import { shareBlocks } from "./design/shared";
 import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./export-code";
 import { codeConnectFile, pascal, tokensCss, tokensJson, tokensReadme } from "./tokens-export";
+import { designSystemFrom, importReport, parseTokens } from "./tokens-import";
 import { projectFileKey } from "./comments";
 import { brandFromUrl } from "./brand";
 import { assetName, deleteBrandAsset, inlineBrandAssets, saveBrandAsset } from "./brand-assets";
@@ -896,6 +897,35 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  import_tokens: define({
+    description:
+      "Set the project's design system from the one the product already has in code: an attached Tailwind v4 / shadcn CSS file (`:root` and `.dark` custom properties) or a design tokens JSON (W3C / Style Dictionary / Tokens Studio). Use it whenever the user attaches or pastes their theme instead of picking a style by hand. The file's tokens win; what it does not set falls back to the closest palette. Returns what came across and what has no slot, which you must tell the user.",
+    schema: z.object({
+      file: z.string().max(300).optional().describe("Path of an attached .css or .json file"),
+      text: z.string().max(200_000).optional().describe("The CSS or JSON itself, when the user pasted it"),
+      apply: z
+        .boolean()
+        .optional()
+        .describe("Default true: write it into the file. false only reads the tokens and reports them"),
+    }),
+    async run({ file, text, apply = true }, ctx) {
+      const source = file ? ctx.attachedFile?.(file) : text;
+      if (file && source == null) throw new Error(`No attached file "${file}" in this conversation.`);
+      if (!source?.trim()) throw new Error("Pass file (an attached .css or .json) or text.");
+      const current = (await loadDesignSystem(ctx.projectId))?.system;
+      const result = designSystemFrom(parseTokens(source), current);
+      if (!result.matched.light.length && !result.matched.dark.length)
+        throw new Error(
+          "No design tokens were found in that file. Expected Tailwind v4 / shadcn custom properties (--background, --primary, …) or a design tokens JSON.",
+        );
+      const report = importReport(result);
+      if (!apply) return report;
+      if (!ctx.setDesignSystem) throw new Error("Not available here.");
+      const applied = await ctx.setDesignSystem(result.system);
+      return `${report}\n\n${applied}`;
+    },
+  }),
+
   plan_variants: define({
     description:
       "Plan several versions of existing work, built one per turn: kind 'states' for the states of a screen (empty, loading, error, success, long content, permissions), kind 'directions' for 2-4 genuinely different design directions to choose from. Directions go into one section; states sit below their screen.",
@@ -1047,6 +1077,7 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "brand_from_url",
   "browse_reference",
   "set_design_system",
+  "import_tokens",
   "load_skill",
   "read_skill_file",
   "remember",

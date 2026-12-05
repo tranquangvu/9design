@@ -65,9 +65,13 @@ export function tokensJson(ds: DesignSystem): string {
     {
       $description: `Design tokens of the 9design project (${ds.style}, ${ds.baseColor}).`,
       color: { light: color(light), dark: color(dark) },
-      radius: Object.fromEntries(
-        Object.entries(radiusScale(ds)).map(([k, px]) => [k, { $type: "dimension", $value: `${px}px` }]),
-      ),
+      radius: {
+        // The scale is derived from this one; Style Dictionary consumers (and `import_tokens`) read it as the base.
+        DEFAULT: { $type: "dimension", $value: `${ds.radius}rem` },
+        ...Object.fromEntries(
+          Object.entries(radiusScale(ds)).map(([k, px]) => [k, { $type: "dimension", $value: `${px}px` }]),
+        ),
+      },
       spacing: Object.fromEntries(
         Object.entries(TAILWIND_SPACING).map(([k, px]) => [k, { $type: "dimension", $value: `${px}px` }]),
       ),

@@ -473,6 +473,7 @@ export const TOOL_ICONS: Record<string, LucideIcon> = {
   brand_from_url: GlobeIcon,
   browse_reference: CompassIcon,
   set_design_system: PaintbrushIcon,
+  import_tokens: PaletteIcon,
   remember: BookmarkIcon,
   save_example: StarIcon,
   load_example: StarIcon,

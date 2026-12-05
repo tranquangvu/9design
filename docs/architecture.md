@@ -89,6 +89,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 | `plan_design` | companion | Plan one new screen before building it: goal, platform, requirement analysis, direction, sections, states, checks ([Research → plan → execute → verify](#research--plan--execute--verify)) |
 | `plan_variants` | companion | Plan states of a screen or design directions, built one per turn ([Jobs](#jobs-responsive-states-directions)) |
 | `export_code` | companion | A design as React (TSX) or HTML + Tailwind with the project's theme.css, written to `projects/<id>/exports/` |
+| `import_tokens` | companion → plugin | The reverse: a Tailwind v4 / shadcn CSS file or a design tokens JSON the product already has becomes the project's design system (see [Design system](design-system.md)) |
 | `export_tokens` | companion → plugin | The design system for a codebase: `tokens.css` (Tailwind v4, light and dark), `tokens.json` (W3C design tokens), a Code Connect file per component and a README, in `projects/<id>/exports/tokens/` |
 | `draw_diagram` | companion → plugin | User-flow and sitemap diagrams, laid out in layers |
 | `make_chart` | companion | Data charts (SVG) in the design system's chart colors, for render_html |
