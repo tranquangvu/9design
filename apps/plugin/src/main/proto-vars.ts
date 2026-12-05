@@ -42,7 +42,7 @@ export class PrototypeVariables {
       }
       if (!variable) {
         variable = figma.variables.createVariable(v.name, collection, type);
-        variable.scopes = []; // state, not a design token: hidden from the property pickers
+        hideFromPickers(variable, this.warnings);
         this.byName.set(v.name.toLowerCase(), variable);
       }
       const value = coerce(v.value, type);
@@ -151,6 +151,25 @@ export class PrototypeVariables {
     this.prototypeCollection = created;
     return created;
   }
+}
+
+/**
+ * State, not a design token: keep it out of the property pickers. An empty scope list hides a
+ * variable everywhere, but Figma refuses it for BOOLEAN ("in set_scopes: Invalid scope for this
+ * variable type"; FLOAT and STRING take it, measured in Figma desktop), and that threw before the
+ * variable was usable, so `prototype` lost every variable and every interaction that read one.
+ * ALL_SCOPES is the fallback: shown in the pickers, which costs nothing but tidiness.
+ */
+function hideFromPickers(variable: Variable, warnings: string[]) {
+  for (const scopes of [[], ["ALL_SCOPES"]] as VariableScope[][]) {
+    try {
+      variable.scopes = scopes;
+      return;
+    } catch {
+      // The next candidate, else Figma's own default.
+    }
+  }
+  warnings.push(`Variable "${variable.name}" is shown in the variable pickers: Figma refused its scopes.`);
 }
 
 function coerce(value: boolean | number | string, type: VariableResolvedDataType): VariableValue | undefined {

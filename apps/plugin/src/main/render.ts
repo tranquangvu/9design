@@ -86,7 +86,7 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
   }
 
   // 4. Frames marked as components become main components; same-named ones become variants of a set.
-  const components = await makeComponents(input.nodes, created, ctx);
+  const components = await makeComponents(input.nodes, created, ctx, root!.id);
   root = created.get(input.nodes.find((n) => !n.parent)!.id)!;
 
   // The tree is final (components included): the replaced layers' interactions can point at it.
@@ -114,6 +114,7 @@ async function makeComponents(
   nodes: DslNode[],
   created: Map<string, SceneNode>,
   ctx: Ctx,
+  rootId: string,
 ): Promise<CreatedComponent[]> {
   const specs = nodes.filter((n): n is Extract<DslNode, { type: "frame" }> => n.type === "frame" && !!n.component);
   if (!specs.length) return [];
@@ -144,7 +145,7 @@ async function makeComponents(
         const oldParents = [...new Set(comps.map((c) => c.parent).filter((p): p is BaseNode & ChildrenMixin => !!p))];
         const set = figma.combineAsVariants(comps, parent, parent.children.indexOf(comps[0]!));
         set.name = name;
-        layoutSet(set, oldParents, madeHere, ctx);
+        layoutSet(set, oldParents, madeHere, ctx, rootId);
         owner = set;
       } else owner.name = name;
 
@@ -211,7 +212,13 @@ async function makeComponents(
  * rows this render made, to the column (vertical auto layout) around them, where filling the width
  * means the column's width and the variants wrap. Rows it leaves empty are removed.
  */
-function layoutSet(set: ComponentSetNode, oldParents: (BaseNode & ChildrenMixin)[], madeHere: Set<string>, ctx: Ctx) {
+function layoutSet(
+  set: ComponentSetNode,
+  oldParents: (BaseNode & ChildrenMixin)[],
+  madeHere: Set<string>,
+  ctx: Ctx,
+  rootId: string,
+) {
   try {
     let branch: SceneNode = set;
     let host = set.parent;
@@ -219,6 +226,9 @@ function layoutSet(set: ComponentSetNode, oldParents: (BaseNode & ChildrenMixin)
       host &&
       host.type === "FRAME" &&
       madeHere.has(host.id) &&
+      // Never past the render's own root: promoting the set out of it would leave the caller an empty
+      // frame, and the row cleanup below would then delete the node whose id the render returns.
+      host.id !== rootId &&
       host.layoutMode === "HORIZONTAL" &&
       host.parent &&
       "insertChild" in host.parent
@@ -231,6 +241,7 @@ function layoutSet(set: ComponentSetNode, oldParents: (BaseNode & ChildrenMixin)
       [...oldParents, set.parent].filter((p): p is BaseNode & ChildrenMixin => !!p),
       set,
       madeHere,
+      rootId,
     );
 
     set.layoutMode = "HORIZONTAL";
@@ -255,11 +266,17 @@ function layoutSet(set: ComponentSetNode, oldParents: (BaseNode & ChildrenMixin)
 }
 
 /** Frames this render made that the set emptied, and the frames they leave empty in turn. */
-function removeEmptyRows(start: (BaseNode & ChildrenMixin)[], set: ComponentSetNode, madeHere: Set<string>) {
+function removeEmptyRows(
+  start: (BaseNode & ChildrenMixin)[],
+  set: ComponentSetNode,
+  madeHere: Set<string>,
+  rootId: string,
+) {
   const queue = [...start];
   while (queue.length) {
     const node = queue.shift()!;
-    if (node.id === set.id || !madeHere.has(node.id) || node.type !== "FRAME" || node.removed) continue;
+    if (node.id === set.id || node.id === rootId || !madeHere.has(node.id) || node.type !== "FRAME" || node.removed)
+      continue;
     if (node.children.length) continue;
     const parent = node.parent;
     node.remove();

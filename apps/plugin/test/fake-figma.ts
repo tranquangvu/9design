@@ -456,12 +456,21 @@ export function installFakeFigma(): FakeFigma {
 
   const makeVariable = (name: string, collection: FakeCollection, type: string): FakeVariable => {
     const data = new Map<string, string>();
+    let scopes: string[] = ["ALL_SCOPES"];
     const variable: FakeVariable = {
       id: `VariableID:${nextId()}`,
       name,
       resolvedType: type,
       variableCollectionId: collection.id,
-      scopes: ["ALL_SCOPES"],
+      // Figma refuses an empty scope list on a BOOLEAN ("Invalid scope for this variable type");
+      // FLOAT and STRING take it. Measured in Figma desktop, after it cost `prototype` its variables.
+      get scopes() {
+        return scopes;
+      },
+      set scopes(next: string[]) {
+        if (!next.length && type === "BOOLEAN") throw new Error("in set_scopes: Invalid scope for this variable type");
+        scopes = next;
+      },
       valuesByMode: {},
       setValueForMode(modeId, value) {
         this.valuesByMode[modeId] = value;
@@ -542,14 +551,17 @@ export function installFakeFigma(): FakeFigma {
       const parent = node.parent as FakeContainer | null;
       if (parent) parent.insertChild(parent.children.indexOf(node), component);
       for (const child of [...node.children]) component.appendChild(child);
-      Object.assign(component, { width: node.width, height: node.height });
+      Object.assign(component, { width: node.width, height: node.height, componentPropertyDefinitions: {} });
       node.remove();
       return component;
     },
-    combineAsVariants: (components: FakeNode[], parent: FakeContainer) => {
+    combineAsVariants: (components: FakeNode[], parent: FakeContainer, index?: number) => {
       const set = register(new FakeContainer("COMPONENT_SET"));
-      parent.appendChild(set);
+      if (index === undefined) parent.appendChild(set);
+      else parent.insertChild(index, set);
       for (const c of components) set.appendChild(c);
+      // Real sets always have the map, empty until a property is added; the renderer reads it.
+      Object.assign(set, { componentPropertyDefinitions: {} });
       return set;
     },
     group: (children: FakeNode[], parent: FakeContainer) => {

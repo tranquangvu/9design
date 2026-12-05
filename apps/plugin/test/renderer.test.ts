@@ -66,6 +66,36 @@ describe("render", () => {
     expect(child(result.rootId, "Title").fontSize).toBe(20);
   });
 
+  it("keeps the frame it was asked for when same-named variants become a set", async () => {
+    // A horizontal frame holding two states of one component: the set must not be promoted out of it.
+    const chip = (id: string, variant: string, fill: string): RenderInput["nodes"][number] => ({
+      id,
+      parent: "s",
+      name: "Chip",
+      type: "frame",
+      component: "Chip",
+      variant,
+      layout: "horizontal",
+      padding: 8,
+      fill,
+    });
+    const result = await render({
+      nodes: [
+        { id: "s", parent: null, name: "Chips", type: "frame", layout: "horizontal", gap: 16, fill: "#FFFFFF" },
+        chip("d", "State=Default", "#F4F4F5"),
+        chip("h", "State=Hover", "#E4E4E7"),
+      ],
+    } as RenderInput);
+
+    const root = node(result.rootId);
+    // The root is what the caller gets back and what render reads after this: it has to survive.
+    expect(root.removed).toBe(false);
+    expect(root.name).toBe("Chips");
+    expect(root.children.map((c) => c.name)).toEqual(["Chip"]);
+    expect(root.children[0]!.type).toBe("COMPONENT_SET");
+    expect(result.components?.map((c) => c.name)).toEqual(["Chip"]);
+  });
+
   it("marks a layer's flow link so link_flow can wire it later", async () => {
     const result = await render({ nodes: card() } as RenderInput);
     expect(child(result.rootId, "Cta").getPluginData(LINK_KEY)).toBe("checkout");

@@ -148,6 +148,10 @@ describe("prototype variables", () => {
     const cart = await vars.get("cart");
     expect(cart.resolvedType).toBe("FLOAT");
     expect(cart.scopes).toEqual([]);
+    // Figma refuses an empty scope list on a BOOLEAN, and refusing it must not cost the variable.
+    const signedIn = await vars.get("signed in");
+    expect(signedIn.resolvedType).toBe("BOOLEAN");
+    expect(signedIn.scopes).toEqual(["ALL_SCOPES"]);
     const collection = (await figma.variables.getLocalVariableCollectionsAsync())[0]!;
     expect(collection.name).toBe("Prototype");
     expect(collection.getPluginData("owner")).toBe("9design");
