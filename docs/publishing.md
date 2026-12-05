@@ -18,6 +18,8 @@ Run `pnpm release:check` before every release. It builds everything, then checks
 
 Open a file in Figma desktop, then Figma menu → Plugins → Manage plugins → `…` next to 9design → Publish.
 
+The dialog has four steps, and it says at the bottom what still blocks the Publish button. Without two-factor authentication on the Figma account it reads *"You must enable two-factor authentication to publish."*: every step can be filled in, and only the last button is refused.
+
 ### Plugin id
 
 The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. When Figma assigns the plugin its id (at publish time, or with Plugins → Development → New plugin), replace it in `apps/plugin/manifest.json`, rebuild (`pnpm build`) and commit it: every later update is published to that id.
@@ -26,7 +28,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 
 - **Name:** 9design
 - **Tagline:** The AI design agent that draws on your canvas
-- **Category:** Design tools
+- **Category:** Design tools → Content generation. "Design tools" is a parent with a submenu; the plugin generates designs, so Content generation fits it better than Product and brand or Prototyping & animation.
 - **Description:**
 
   > Describe a screen, a flow or a change, and 9design draws it on your canvas as real, editable Figma layers: auto layout, text styles, variables and instances of your own components.
@@ -61,7 +63,10 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 - **Network access** shows as *Restricted network access* (two localhost entries). The manifest's `reasoning` explains them.
 - **Permissions:** `teamlibrary`, to read the variables of the team libraries enabled for a file, so designs bind to a team's own library tokens.
 - **Support contact:** the owner's choice.
-- **Comments:** the owner's choice.
+- **Comments:** the owner's choice (allowed by default).
+- **Publish to:** Community (Public) is the only choice on this plan.
+- **Author (Share as):** the owner picks the individual account or the team; the listing carries that name.
+- **Community Terms of Service:** the owner ticks it. So is the "I agree to share this information" box that opens the data security questions in step 3.
 
 ## After approval
 
