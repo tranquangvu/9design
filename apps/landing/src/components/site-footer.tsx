@@ -8,7 +8,7 @@ export function SiteFooter() {
       <p>© 2026 | 9design · The AI design agent for Figma</p>
       <nav aria-label="Footer" className="flex gap-5">
         <Link href="/get-started" className="transition-colors hover:text-ink">
-          Get started
+          Start
         </Link>
         <Link href="/docs" className="transition-colors hover:text-ink">
           Documents

@@ -18,7 +18,7 @@ interface Page {
 
 const PAGES: Page[] = [
   { href: "/", label: "Home", match: "/" },
-  { href: "/get-started", label: "Get started", match: "/get-started" },
+  { href: "/get-started", label: "Start", match: "/get-started" },
   { href: "/docs", label: "Documents", match: "/docs" },
 ];
 
