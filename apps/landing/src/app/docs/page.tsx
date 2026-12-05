@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CodeBlock } from "@/components/code-block";
 import { Frame } from "@/components/frame";
-import { Bullets, Code, DocSection, Ext, Note, Outline, SubHeading, Table } from "@/components/prose";
+import { Bullets, Code, DocSection, Ext, Note, SubHeading, Table } from "@/components/prose";
+import { Outline } from "@/components/outline";
 import { DOCS_URL, GITHUB_URL, PRIVACY_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -12,27 +13,27 @@ export const metadata: Metadata = {
 };
 
 const SECTIONS = [
-  { id: "overview", label: "Overview" },
+  { id: "overview", label: "Overview", group: "Basics" },
   { id: "models", label: "Models" },
   { id: "design-system", label: "Design system" },
-  { id: "designing", label: "Designing and editing" },
-  { id: "workflow", label: "Research, plan, build, verify" },
-  { id: "apps", label: "Full flows and apps" },
+  { id: "designing", label: "Editing", group: "Designing" },
+  { id: "workflow", label: "Workflow" },
+  { id: "apps", label: "Flows and apps" },
   { id: "platforms", label: "Web and mobile" },
-  { id: "states", label: "States, dark mode, motion" },
-  { id: "review", label: "Design review" },
-  { id: "references", label: "References" },
-  { id: "media", label: "Photos, icons, charts" },
-  { id: "content", label: "Content and accessibility" },
-  { id: "handoff", label: "Handoff and organizing" },
-  { id: "projects", label: "Projects and memory" },
+  { id: "states", label: "States and motion" },
+  { id: "review", label: "Review" },
+  { id: "references", label: "References", group: "Content" },
+  { id: "media", label: "Photos and icons" },
+  { id: "content", label: "Copy and a11y" },
+  { id: "handoff", label: "Handoff", group: "Teams" },
+  { id: "projects", label: "Projects" },
   { id: "skills", label: "Skills" },
-  { id: "team", label: "Working with a team" },
+  { id: "team", label: "Sharing" },
   { id: "figjam", label: "FigJam and Slides" },
-  { id: "cost", label: "Undo, cost and budget" },
+  { id: "cost", label: "Cost and undo", group: "Reference" },
   { id: "commands", label: "Commands" },
-  { id: "cli", label: "CLI and configuration" },
-  { id: "privacy", label: "Privacy and data" },
+  { id: "cli", label: "CLI" },
+  { id: "privacy", label: "Privacy" },
   { id: "troubleshooting", label: "Troubleshooting" },
 ] as const;
 
@@ -120,7 +121,7 @@ const CLI = [
 /** Every feature of 9design, one section each, with an outline. */
 export default function DocsPage() {
   return (
-    <div className="pt-24 pb-16">
+    <div className="pt-6 pb-10 sm:pt-10 sm:pb-16">
       <Frame label="Documents" meta="Reference">
         <div className="grid gap-12 lg:grid-cols-[200px_minmax(0,1fr)]">
           <Outline sections={SECTIONS} />
@@ -130,7 +131,7 @@ export default function DocsPage() {
             <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">9design documentation</h1>
             <p className="mt-4 max-w-[60ch] text-lg text-muted">
               Everything 9design can do, and how to use it. New here? Start with{" "}
-              <Link href="/get-started" className="text-brand underline-offset-4 hover:underline">
+              <Link href="/setup" className="text-brand underline-offset-4 hover:underline">
                 Get started
               </Link>
               .

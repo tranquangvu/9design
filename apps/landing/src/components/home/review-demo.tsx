@@ -2,9 +2,10 @@
 
 import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
 import { Check, ScanSearch } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Frame } from "../frame";
 import { Reveal } from "../reveal";
+import { DOTS } from "@/lib/dots";
 
 /** What the reviewer finds on the frame: a short label, and the value before and after the fix. */
 const ISSUES = [
@@ -24,19 +25,14 @@ const FOUND_AT = SCAN_TICKS;
 const HOLD_TICKS = 3;
 const LAST_TICK = FOUND_AT + ISSUES.length + HOLD_TICKS;
 
-/** Issues use shadcn rose like the fixed ones use green: rose-500 dots, a rose-100 tag with rose-700 text (5.2:1). */
-const ISSUE = "#f43f5e";
-const ISSUE_SOFT = "#ffe4e6";
-const ISSUE_TEXT = "#be123c";
+/** Issues use Tailwind orange like the fixed ones use green: orange-500 dots, an orange-100 tag with orange-700 text (4.6:1). */
+const ISSUE = "#f97316";
+const ISSUE_SOFT = "#ffedd5";
+const ISSUE_TEXT = "#c2410c";
 /** shadcn/Tailwind green: green-600 for fills, a green-100 tag with green-800 text. */
 const FIXED = "#16a34a";
 const FIXED_SOFT = "#dcfce7";
 const FIXED_TEXT = "#166534";
-
-const DOTS: CSSProperties = {
-  backgroundImage:
-    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='1' cy='1' r='1' fill='%23d3d6dc'/%3E%3C/svg%3E\")",
-};
 
 const POINTS = [
   "Never saw the build, so it judges what is there, not what was meant",
@@ -192,7 +188,7 @@ function ReviewCanvas() {
   );
 }
 
-/** A measurement tag pinned on the frame: rose with the measured value, green once fixed. */
+/** A measurement tag pinned on the frame: orange with the measured value, green once fixed. */
 function Tag({
   show,
   fixed,
@@ -242,7 +238,8 @@ function ScoreRing({ value, done }: { value: number; done: boolean }) {
           transition={{ duration: 0.5 }}
         />
       </svg>
-      <span className="text-[12px] font-semibold tabular-nums" style={{ color: done ? FIXED_TEXT : undefined }}>
+      {/* green-800 reads on the light card, green-400 on the dark one. */}
+      <span className={`text-[12px] font-semibold tabular-nums ${done ? "text-[#166534] dark:text-[#4ade80]" : ""}`}>
         {value.toFixed(1)}
       </span>
     </span>

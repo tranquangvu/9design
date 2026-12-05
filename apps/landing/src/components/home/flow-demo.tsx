@@ -3,6 +3,7 @@
 import { motion, useInView, useReducedMotion } from "motion/react";
 import { Check, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DOTS } from "@/lib/dots";
 import { Frame } from "../frame";
 import { Reveal } from "../reveal";
 
@@ -63,22 +64,13 @@ function FlowCanvas() {
     <div
       ref={ref}
       className="flex h-full items-center overflow-hidden rounded-2xl border border-line bg-canvas"
+      style={DOTS}
       role="img"
       aria-label="A Figma canvas where six pages of a web app appear and are linked as a prototype"
     >
       <div className="relative aspect-[560/400] w-full">
         {/* Remounted on each pass, and when it comes on screen, so the build starts from the beginning. */}
         <div key={`${pass}-${animate}`} className="absolute inset-0">
-          {/* The section the flow lives in, like a Figma section. */}
-          <div
-            className="absolute rounded-lg border border-dashed border-[#c9ccd3] bg-paper/50"
-            style={{ left: pct(10, VB.w), top: pct(30, VB.h), right: pct(10, VB.w), bottom: pct(24, VB.h) }}
-          >
-            <span className="absolute -top-px left-3 -translate-y-full rounded-t-md bg-[#c9ccd3] px-2 py-0.5 text-[11px] font-medium text-ink">
-              Web app
-            </span>
-          </div>
-
           {/* Prototype links. */}
           <svg viewBox={`0 0 ${VB.w} ${VB.h}`} className="absolute inset-0 size-full" aria-hidden="true">
             {LINKS.map((d, i) => (
@@ -120,28 +112,59 @@ function FlowCanvas() {
 
           {/* The frames. */}
           {FRAMES.map((f, i) => (
-            <motion.div
+            <div
               key={f.name}
               className="absolute"
               style={{ left: pct(f.x, VB.w), top: pct(f.y - 16, VB.h), width: pct(FRAME.w, VB.w) }}
-              initial={{ opacity: animate ? 0 : 1, y: animate ? 8 : 0 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...at(i * FRAME_STEP), duration: animate ? 0.4 : 0 }}
             >
-              <p className="mb-1 text-[11px] text-muted">{f.name}</p>
-              <div className="relative aspect-[140/96] w-full overflow-hidden bg-paper ring-1 ring-line">
-                <Page name={f.name} />
-                {/* Selected while it is the newest frame. */}
-                {animate && (
-                  <motion.span
-                    className="pointer-events-none absolute inset-0 outline outline-1 outline-[#0d99ff]"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: [0, 1, 1, 0] }}
-                    transition={{ delay: i * FRAME_STEP, duration: FRAME_STEP + 0.3, times: [0, 0.1, 0.8, 1] }}
-                  />
-                )}
-              </div>
-            </motion.div>
+              {/*
+               * A page that has not been drawn yet holds its place as a skeleton, so the flow keeps
+               * its shape through the whole pass instead of growing into it. It mirrors the real
+               * frame's markup — a line for the name, then the same aspect box — so the two line up
+               * to the pixel while they cross-fade.
+               */}
+              {animate && (
+                <motion.div
+                  aria-hidden="true"
+                  className="absolute inset-0"
+                  initial={{ opacity: 1 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ ...at(i * FRAME_STEP), duration: 0.4 }}
+                >
+                  <p className="mb-1 text-[11px]">
+                    <span className="inline-block h-[6px] w-10 rounded-full bg-line align-middle" />
+                  </p>
+                  {/* A filled skeleton with the rough shape of a page: a bar, a heading, a block, two lines. */}
+                  <div className="flex aspect-[140/96] w-full animate-pulse flex-col gap-1.5 rounded-lg bg-soft p-3 ring-1 ring-line">
+                    <span className="h-1.5 w-1/4 rounded-full bg-line" />
+                    <span className="mt-1 h-2 w-1/2 rounded-full bg-line" />
+                    <span className="flex-1 rounded-md bg-line/70" />
+                    <span className="h-1.5 w-3/4 rounded-full bg-line" />
+                    <span className="h-1.5 w-1/2 rounded-full bg-line" />
+                  </div>
+                </motion.div>
+              )}
+
+              <motion.div
+                initial={{ opacity: animate ? 0 : 1, y: animate ? 8 : 0 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ ...at(i * FRAME_STEP), duration: animate ? 0.4 : 0 }}
+              >
+                <p className="mb-1 text-[11px] text-muted">{f.name}</p>
+                <div className="relative aspect-[140/96] w-full overflow-hidden rounded-lg bg-paper ring-1 ring-line">
+                  <Page name={f.name} />
+                  {/* Selected while it is the newest frame. */}
+                  {animate && (
+                    <motion.span
+                      className="pointer-events-none absolute inset-0 rounded-lg outline outline-1 outline-[#0d99ff]"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: [0, 1, 1, 0] }}
+                      transition={{ delay: i * FRAME_STEP, duration: FRAME_STEP + 0.3, times: [0, 0.1, 0.8, 1] }}
+                    />
+                  )}
+                </div>
+              </motion.div>
+            </div>
           ))}
 
           {/* The Present badge, once the flow is linked. */}
@@ -160,19 +183,65 @@ function FlowCanvas() {
   );
 }
 
-/* ---------- the six pages, as flat blocks ---------- */
+/* ---------- the six pages, as flat wireframes ---------- */
 
-const bar = (w: string, tone = "bg-line", h = "h-[3px]") => (
-  <span className={`block ${h} rounded-full ${tone}`} style={{ width: w }} />
+/*
+ * Four tones keep the six pages one design language in both themes: ink for headings, a faint
+ * grey for body text, the brand for actions, and soft surfaces for cards. Every page fills its
+ * frame top to bottom, so none reads as a half-empty box.
+ */
+const HEAD = "bg-ink/75";
+const TEXT = "bg-faint/35";
+const CARD = "rounded-md bg-soft ring-1 ring-line";
+
+const bar = (w: string, tone = TEXT, h = "h-[3px]") => (
+  <span className={`block shrink-0 ${h} rounded-full ${tone}`} style={{ width: w }} />
+);
+
+const pill = (w: string, filled = true, h = "h-[7px]") => (
+  <span
+    className={`block shrink-0 ${h} rounded-full ${filled ? "bg-brand" : "ring-1 ring-line ring-inset"}`}
+    style={{ width: w }}
+  />
 );
 
 function Nav() {
   return (
-    <div className="flex items-center gap-1 px-2 pt-1.5">
-      <span className="size-1.5 rounded-sm bg-brand" />
-      <span className="ml-auto h-[3px] w-4 rounded-full bg-line" />
-      <span className="h-[5px] w-5 rounded-full bg-brand" />
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-2 py-1.5">
+      <span className="size-2 rounded-[3px] bg-brand" />
+      <span className="ml-auto flex gap-1">
+        {bar("10px")}
+        {bar("10px")}
+        {bar("10px")}
+      </span>
+      {pill("16px", true, "h-[6px]")}
     </div>
+  );
+}
+
+/** The app sidebar shared by Dashboard and Settings, with the open page marked. */
+function Sidebar({ active }: { active: number }) {
+  return (
+    <div className="flex w-[26%] shrink-0 flex-col gap-1 border-r border-line bg-soft p-1.5">
+      <span className="mb-0.5 size-2 rounded-[3px] bg-brand" />
+      {[0, 1, 2, 3].map((k) => (
+        <span
+          key={k}
+          className={`flex items-center gap-1 rounded-[3px] px-1 py-[2px] ${k === active ? "bg-brand-soft" : ""}`}
+        >
+          <span className={`size-[5px] shrink-0 rounded-full ${k === active ? "bg-brand" : "bg-faint/40"}`} />
+          {bar(k === active ? "60%" : "50%", k === active ? "bg-brand" : TEXT, "h-[2.5px]")}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Toggle({ on }: { on: boolean }) {
+  return (
+    <span className={`relative ml-auto h-[7px] w-3 shrink-0 rounded-full ${on ? "bg-brand" : "bg-faint/30"}`}>
+      <span className={`absolute top-px size-[5px] rounded-full bg-paper ${on ? "right-px" : "left-px"}`} />
+    </span>
   );
 }
 
@@ -180,68 +249,147 @@ function Page({ name }: { name: (typeof FRAMES)[number]["name"] }) {
   switch (name) {
     case "Landing":
       return (
-        <>
+        <div className="flex h-full flex-col">
           <Nav />
-          <div className="flex flex-col items-center gap-1 pt-3">
-            {bar("55%", "bg-brand", "h-[5px]")}
-            {bar("38%")}
-            <span className="mt-0.5 h-[6px] w-6 rounded-full bg-brand" />
+          <div className="flex flex-col items-center gap-[3px] pt-2">
+            {bar("58%", HEAD, "h-[4px]")}
+            {bar("42%", HEAD, "h-[4px]")}
+            {bar("50%", TEXT, "h-[2.5px]")}
+            <span className="mt-0.5 flex gap-1">
+              {pill("22px")}
+              {pill("22px", false)}
+            </span>
           </div>
-          <div className="mx-2 mt-2 h-6 rounded-sm bg-brand-soft" />
-        </>
+          {/* The product shot, cut off by the fold. */}
+          <div className={`mx-3 mt-2 -mb-1 flex flex-1 flex-col gap-1 p-1.5 ${CARD}`}>
+            <span className="flex gap-[3px]">
+              {[0, 1, 2].map((k) => (
+                <span key={k} className="size-[3px] rounded-full bg-faint/40" />
+              ))}
+            </span>
+            <span className="flex flex-1 gap-1">
+              <span className="w-1/4 rounded-[3px] bg-faint/15" />
+              <span className="flex-1 rounded-[3px] bg-brand-soft" />
+            </span>
+          </div>
+        </div>
       );
+
     case "Pricing":
       return (
-        <>
+        <div className="flex h-full flex-col">
           <Nav />
-          <div className="flex justify-center pt-2">{bar("40%", "bg-brand", "h-[4px]")}</div>
-          <div className="grid grid-cols-3 gap-1 px-2 pt-2">
-            {[0, 1, 2].map((k) => (
-              <div
-                key={k}
-                className={`flex flex-col gap-0.5 rounded-sm border p-1 ${k === 1 ? "border-brand bg-brand-soft" : "border-line"}`}
-              >
-                {bar("60%", k === 1 ? "bg-brand" : "bg-brand", "h-[4px]")}
-                {bar("90%")}
-                {bar("70%")}
-                <span className={`mt-1 h-[4px] rounded-full ${k === 1 ? "bg-brand" : "bg-line"}`} />
-              </div>
-            ))}
+          <div className="flex justify-center pt-1.5">{bar("40%", HEAD, "h-[4px]")}</div>
+          <div className="grid min-h-0 flex-1 grid-cols-3 items-end gap-1 p-1.5">
+            {[0, 1, 2].map((k) => {
+              const featured = k === 1;
+              return (
+                <div
+                  key={k}
+                  className={`flex flex-col gap-[3px] rounded-md p-1 ${
+                    featured ? "h-full bg-brand-soft ring-1 ring-brand" : `h-[88%] ${CARD}`
+                  }`}
+                >
+                  {bar("50%", featured ? "bg-brand" : TEXT, "h-[2.5px]")}
+                  {bar("70%", HEAD, "h-[4px]")}
+                  {[0, 1].map((r) => (
+                    <span key={r} className="flex items-center gap-[3px]">
+                      <span className={`size-[3px] shrink-0 rounded-full ${featured ? "bg-brand" : "bg-faint/50"}`} />
+                      {bar(r === 1 ? "60%" : "75%", TEXT, "h-[2px]")}
+                    </span>
+                  ))}
+                  <span className="mt-auto">{pill("100%", featured, "h-[5px]")}</span>
+                </div>
+              );
+            })}
           </div>
-        </>
+        </div>
       );
+
     case "Sign up":
       return (
         <div className="flex h-full">
-          <div className="flex w-1/2 flex-col gap-1 p-2 pt-4">
-            {bar("70%", "bg-brand", "h-[4px]")}
-            <span className="mt-1 h-[7px] rounded-sm border border-line" />
-            <span className="h-[7px] rounded-sm border border-line" />
-            <span className="mt-0.5 h-[6px] rounded-full bg-brand" />
+          <div className="flex w-[55%] flex-col gap-[3px] p-2">
+            <span className="size-2 rounded-[3px] bg-brand" />
+            <span className="mt-1">{bar("75%", HEAD, "h-[4px]")}</span>
+            {bar("55%", TEXT, "h-[2.5px]")}
+            <span className="mt-1 h-[8px] shrink-0 rounded-[3px] bg-soft ring-1 ring-line" />
+            <span className="h-[8px] shrink-0 rounded-[3px] bg-soft ring-1 ring-line" />
+            <span className="mt-0.5">{pill("100%", true, "h-[7px]")}</span>
+            <span className="mt-auto flex items-center gap-1">
+              {bar("30%", TEXT, "h-[2px]")}
+              {bar("20%", "bg-brand", "h-[2px]")}
+            </span>
           </div>
-          <div className="w-1/2 bg-brand-soft" />
+          {/* The brand side: a testimonial card on the soft brand colour. */}
+          <div className="flex flex-1 items-center justify-center bg-brand-soft p-2">
+            <div className="flex w-full flex-col gap-1 rounded-md bg-paper p-1.5 ring-1 ring-line">
+              {bar("90%", TEXT, "h-[2.5px]")}
+              {bar("70%", TEXT, "h-[2.5px]")}
+              <span className="mt-0.5 flex items-center gap-1">
+                <span className="size-2.5 rounded-full bg-brand/60" />
+                {bar("40%", HEAD, "h-[2.5px]")}
+              </span>
+            </div>
+          </div>
         </div>
       );
+
+    case "Onboarding":
+      return (
+        <div className="flex h-full flex-col p-2">
+          {/* Step one of three. */}
+          <div className="flex gap-1">
+            {[0, 1, 2].map((k) => (
+              <span key={k} className={`h-[3px] flex-1 rounded-full ${k === 0 ? "bg-brand" : "bg-faint/25"}`} />
+            ))}
+          </div>
+          <div className="flex flex-col items-center gap-[3px] pt-2">
+            {bar("55%", HEAD, "h-[4px]")}
+            {bar("40%", TEXT, "h-[2.5px]")}
+          </div>
+          <div className="mt-1.5 grid min-h-0 flex-1 grid-cols-3 gap-1">
+            {[0, 1, 2].map((k) => (
+              <span
+                key={k}
+                className={`flex flex-col items-center justify-center gap-1 rounded-md ${
+                  k === 0 ? "bg-brand-soft ring-1 ring-brand" : CARD
+                }`}
+              >
+                <span className={`size-2 rounded-full ${k === 0 ? "bg-brand" : "bg-faint/30"}`} />
+                {bar("50%", k === 0 ? "bg-brand" : TEXT, "h-[2.5px]")}
+              </span>
+            ))}
+          </div>
+          <div className="mt-1.5 flex items-center">
+            {bar("14%")}
+            <span className="ml-auto">{pill("30px", true, "h-[6px]")}</span>
+          </div>
+        </div>
+      );
+
     case "Dashboard":
       return (
         <div className="flex h-full">
-          <div className="flex w-1/4 flex-col gap-1 border-r border-line p-1.5">
-            <span className="size-1.5 rounded-sm bg-brand" />
-            {bar("80%")}
-            {bar("70%", "bg-brand")}
-            {bar("60%")}
-          </div>
-          <div className="flex flex-1 flex-col gap-1 p-1.5">
+          <Sidebar active={0} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 p-1.5">
+            <div className="flex items-center gap-1">
+              {bar("38%", HEAD, "h-[4px]")}
+              <span className="ml-auto size-2.5 rounded-full bg-faint/30" />
+            </div>
             <div className="grid grid-cols-3 gap-1">
               {[0, 1, 2].map((k) => (
-                <span key={k} className="h-3 rounded-sm border border-line" />
+                <span key={k} className={`flex flex-col gap-[3px] p-1 ${CARD}`}>
+                  {bar("60%", TEXT, "h-[2px]")}
+                  {bar("45%", k === 0 ? "bg-brand" : HEAD, "h-[4px]")}
+                </span>
               ))}
             </div>
-            <div className="flex flex-1 items-end gap-[3px] rounded-sm border border-line p-1">
-              {[40, 65, 50, 80, 60, 90, 70].map((h, k) => (
+            <div className={`flex min-h-0 flex-1 items-end gap-[3px] px-1.5 pt-2 pb-1 ${CARD}`}>
+              {[40, 62, 48, 78, 58, 92, 70].map((h, k) => (
                 <span
                   key={k}
-                  className={`flex-1 rounded-t-[1px] ${k === 5 ? "bg-brand" : "bg-brand-soft"}`}
+                  className={`flex-1 rounded-t-[2px] ${k === 5 ? "bg-brand" : "bg-brand/30"}`}
                   style={{ height: `${h}%` }}
                 />
               ))}
@@ -249,44 +397,30 @@ function Page({ name }: { name: (typeof FRAMES)[number]["name"] }) {
           </div>
         </div>
       );
-    case "Onboarding":
-      return (
-        <div className="flex h-full flex-col items-center px-3 pt-3">
-          {bar("45%", "bg-brand", "h-[4px]")}
-          <div className="mt-1">{bar("60px")}</div>
-          <div className="mt-2 grid w-full grid-cols-3 gap-1">
-            {[0, 1, 2].map((k) => (
-              <span
-                key={k}
-                className={`h-5 rounded-sm border ${k === 0 ? "border-brand bg-brand-soft" : "border-line"}`}
-              />
-            ))}
-          </div>
-          <div className="mt-2 flex gap-1">
-            {[0, 1, 2].map((k) => (
-              <span key={k} className={`size-1 rounded-full ${k === 0 ? "bg-brand" : "bg-line"}`} />
-            ))}
-          </div>
-          <span className="mt-1.5 h-[6px] w-10 rounded-full bg-brand" />
-        </div>
-      );
+
     default:
       return (
         <div className="flex h-full">
-          <div className="flex w-1/4 flex-col gap-1 border-r border-line p-1.5">
-            <span className="size-1.5 rounded-sm bg-brand" />
-            {bar("80%")}
-            {bar("60%")}
-            {bar("70%", "bg-brand")}
-          </div>
-          <div className="flex flex-1 flex-col gap-1.5 p-2">
-            {bar("40%", "bg-brand", "h-[4px]")}
-            {[0, 1, 2].map((k) => (
-              <div key={k} className="flex items-center gap-1 border-b border-line pb-1">
-                {bar("50%")}
-                <span className={`ml-auto h-[6px] w-[10px] rounded-full ${k < 2 ? "bg-brand" : "bg-line"}`} />
-              </div>
-            ))}
+          <Sidebar active={3} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 p-1.5">
+            {bar("34%", HEAD, "h-[4px]")}
+            {/* Tabs, the first one open. */}
+            <div className="flex items-end gap-2 border-b border-line">
+              <span className="border-b border-brand pb-[3px]">{bar("12px", "bg-brand", "h-[2.5px]")}</span>
+              <span className="pb-1">{bar("12px", TEXT, "h-[2.5px]")}</span>
+              <span className="pb-1">{bar("12px", TEXT, "h-[2.5px]")}</span>
+            </div>
+            <div className={`flex min-h-0 flex-1 flex-col justify-around px-1.5 ${CARD}`}>
+              {[true, true, false].map((on, k) => (
+                <span key={k} className="flex items-center gap-1">
+                  <span className="flex flex-col gap-[3px]" style={{ width: "60%" }}>
+                    {bar("70%", HEAD, "h-[2.5px]")}
+                    {bar("100%", TEXT, "h-[2px]")}
+                  </span>
+                  <Toggle on={on} />
+                </span>
+              ))}
+            </div>
           </div>
         </div>
       );

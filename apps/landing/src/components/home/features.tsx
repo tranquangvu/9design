@@ -75,19 +75,28 @@ export function Features() {
           </p>
         </Reveal>
 
-        <div className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map(({ Icon, title, text }, i) => (
-            <Reveal
-              key={title}
-              delay={(i % 3) * 0.08}
-              // Two columns leave the ninth alone: let it span the row so no empty cell shows.
-              className={`bg-paper p-8 ${i === FEATURES.length - 1 ? "sm:max-lg:col-span-2" : ""}`}
-            >
-              <Icon className="size-5 text-brand" strokeWidth={1.75} />
-              <h3 className="mt-6 text-lg font-semibold tracking-tight">{title}</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-muted">{text}</p>
-            </Reveal>
-          ))}
+        <div className="mt-14 overflow-hidden rounded-2xl border border-line">
+          {/*
+           * Each cell draws its own top and left hairline. The grid is pulled a pixel up and left
+           * so the first row's and first column's lines land on the outer border and are clipped,
+           * which keeps the rule count right at one, two or three columns without a backing layer.
+           */}
+          <div className="-mt-px -ml-px grid sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map(({ Icon, title, text }, i) => (
+              <Reveal
+                key={title}
+                delay={(i % 3) * 0.08}
+                // Two columns leave the ninth alone: let it span the row so no empty cell shows.
+                className={`border-t border-l border-line bg-paper p-8 ${
+                  i === FEATURES.length - 1 ? "sm:max-lg:col-span-2" : ""
+                }`}
+              >
+                <Icon className="size-5 text-brand" strokeWidth={1.75} />
+                <h3 className="mt-6 text-lg font-semibold tracking-tight">{title}</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-muted">{text}</p>
+              </Reveal>
+            ))}
+          </div>
         </div>
       </div>
     </Frame>

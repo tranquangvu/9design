@@ -3,6 +3,7 @@
 import { useInView, useReducedMotion } from "motion/react";
 import { Check, Mail } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { DOTS } from "@/lib/dots";
 import { Frame } from "../frame";
 import { Reveal } from "../reveal";
 
@@ -19,11 +20,6 @@ const POINTS = [
   "Text styles, effect styles and 20 component sets with variants and interactive states",
   "Start from a style preset or your brand's website; every screen binds to the same tokens",
 ];
-
-const DOTS: CSSProperties = {
-  backgroundImage:
-    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='1' cy='1' r='1' fill='%23d3d6dc'/%3E%3C/svg%3E\")",
-};
 
 /** Design system: the words on the left, the themed components on the right. */
 export function SystemDemo() {

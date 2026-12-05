@@ -7,11 +7,14 @@ export function SiteFooter() {
     <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pb-10 text-[13px] text-muted sm:px-6">
       <p>© 2026 | 9design · The AI design agent for Figma</p>
       <nav aria-label="Footer" className="flex gap-5">
-        <Link href="/get-started" className="transition-colors hover:text-ink">
+        <Link href="/" className="transition-colors hover:text-ink">
+          Home
+        </Link>
+        <Link href="/setup" className="transition-colors hover:text-ink">
           Setup
         </Link>
         <Link href="/docs" className="transition-colors hover:text-ink">
-          Documents
+          Docs
         </Link>
         <Link href={PRIVACY_URL} className="transition-colors hover:text-ink">
           Privacy

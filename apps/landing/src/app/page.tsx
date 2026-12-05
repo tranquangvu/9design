@@ -9,7 +9,7 @@ import { SystemDemo } from "@/components/home/system-demo";
 
 export default function HomePage() {
   return (
-    <div className="flex flex-col gap-16 pb-16 sm:gap-24">
+    <div className="flex flex-col gap-12 pb-10 sm:gap-24 sm:pb-16">
       <Hero />
       <ModelStrip />
       <GetSection />

@@ -82,19 +82,3 @@ export function Table({
 export function Note({ children }: { children: ReactNode }) {
   return <div className="mt-5 rounded-xl border border-line bg-soft px-4 py-3 text-[15px] text-muted">{children}</div>;
 }
-
-/** The sticky "On this page" outline beside an article. */
-export function Outline({ sections }: { sections: readonly { id: string; label: string }[] }) {
-  return (
-    <aside className="hidden lg:block">
-      <nav aria-label="On this page" className="sticky top-10 flex flex-col gap-0.5 text-sm">
-        <p className="mb-2 font-medium">On this page</p>
-        {sections.map((s) => (
-          <a key={s.id} href={`#${s.id}`} className="py-1 text-muted transition-colors hover:text-ink">
-            {s.label}
-          </a>
-        ))}
-      </nav>
-    </aside>
-  );
-}

@@ -11,8 +11,9 @@ import {
   PromptShot,
   RefineShot,
   TerminalShot,
-} from "@/components/get-started/shots";
-import { Code, Outline } from "@/components/prose";
+} from "@/components/setup/shots";
+import { Code } from "@/components/prose";
+import { Outline } from "@/components/outline";
 import { ArrowUpRight } from "lucide-react";
 import { ButtonLink } from "@/components/button";
 import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, GITHUB_URL, PRIVACY_URL, externalProps } from "@/lib/site";
@@ -23,21 +24,20 @@ export const metadata: Metadata = {
 };
 
 const STEPS = [
-  { id: "requirements", label: "Before you start" },
+  { id: "requirements", label: "0. Before you start" },
   { id: "install", label: "1. Install the companion" },
   { id: "plugin", label: "2. Add the Figma plugin" },
-  { id: "pair", label: "3. Pair them" },
+  { id: "pair", label: "3. Pair with the plugin" },
   { id: "model", label: "4. Connect a model" },
   { id: "system", label: "5. Set up the project" },
-  { id: "design", label: "6. Design" },
+  { id: "design", label: "6. Describe a design" },
   { id: "refine", label: "7. Refine and ship" },
-  { id: "next", label: "Next steps" },
 ] as const;
 
 /** Setup to first design, one step per section, each with an illustration of what you will see. */
 export default function GetStartedPage() {
   return (
-    <div className="pt-24 pb-16">
+    <div className="pt-6 pb-10 sm:pt-10 sm:pb-16">
       <Frame label="Get started" meta="Setup guide">
         <div className="grid gap-12 lg:grid-cols-[200px_minmax(0,1fr)]">
           <Outline sections={STEPS} />
@@ -81,7 +81,7 @@ export default function GetStartedPage() {
               </ul>
             </Step>
 
-            <Step id="install" title="1. Install the companion" n={1}>
+            <Step id="install" title="Install the companion">
               <p>
                 The companion runs the model you pick, keeps your keys in the system keychain and stores each
                 project&apos;s brief, memory and sessions. It only listens on your own computer: nothing is sent to us,
@@ -104,7 +104,7 @@ export default function GetStartedPage() {
               </p>
             </Step>
 
-            <Step id="plugin" title="2. Add the Figma plugin" n={2}>
+            <Step id="plugin" title="Add the Figma plugin">
               <p>
                 Open 9design on the Figma Community and choose <b className="text-ink">Open in…</b> with any design
                 file, or search for 9design under <b className="text-ink">Actions → Plugins</b> inside Figma. Save it to
@@ -132,7 +132,7 @@ export default function GetStartedPage() {
               <FigmaMenuShot />
             </Step>
 
-            <Step id="pair" title="3. Pair them" n={3}>
+            <Step id="pair" title="Pair with the plugin">
               <p>
                 The first time the plugin opens, the companion shows a six-digit code in the terminal where{" "}
                 <Code>9design</Code> runs (with the login item on macOS, in a dialog). Type it into the plugin. The
@@ -147,7 +147,7 @@ export default function GetStartedPage() {
               </p>
             </Step>
 
-            <Step id="model" title="4. Connect a model" n={4}>
+            <Step id="model" title="Connect a model">
               <p>
                 The plugin won&apos;t take a prompt until a model is ready. Open <b className="text-ink">Models</b> and
                 choose one way in:
@@ -174,7 +174,7 @@ export default function GetStartedPage() {
               </p>
             </Step>
 
-            <Step id="system" title="5. Set up the project" n={5}>
+            <Step id="system" title="Set up the project">
               <p>
                 Each Figma file is a project. Run <Code>/init</Code> once: 9design reads your pages, styles, variables
                 and components and writes a short project brief it follows on every turn.
@@ -192,7 +192,7 @@ export default function GetStartedPage() {
               </p>
             </Step>
 
-            <Step id="design" title="6. Design" n={6}>
+            <Step id="design" title="Describe a design">
               <p>
                 Describe what you want, as you would to a designer. A screen, a feature, or a whole app:{" "}
                 <i>&ldquo;A booking app for a yoga studio&rdquo;</i>,{" "}
@@ -211,7 +211,7 @@ export default function GetStartedPage() {
               </p>
             </Step>
 
-            <Step id="refine" title="7. Refine and ship" n={7}>
+            <Step id="refine" title="Refine and ship">
               <p>
                 Every design is reviewed before it is called done: a second reviewer measures the real layers, scores
                 them against a rubric, and the issues are fixed. To change something, select it and ask. 9design edits
@@ -255,20 +255,13 @@ export default function GetStartedPage() {
   );
 }
 
-function Step({ id, title, n, children }: { id: string; title: string; n?: number; children: ReactNode }) {
+function Step({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section
       id={id}
       className="mt-14 scroll-mt-24 border-t border-line pt-10 text-[16px] leading-relaxed text-muted [&_li]:max-w-[60ch] [&_p]:max-w-[60ch]"
     >
-      <h2 className="mb-4 flex items-center gap-3 text-2xl font-semibold tracking-tight text-ink">
-        {n && (
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-sm text-white">
-            {n}
-          </span>
-        )}
-        {n ? title.replace(/^\d+\.\s*/, "") : title}
-      </h2>
+      <h2 className="mb-4 text-2xl font-semibold tracking-tight text-ink">{title}</h2>
       {children}
     </section>
   );

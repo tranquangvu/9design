@@ -31,7 +31,7 @@ export function Frame({
         <span className="text-faint">{meta}</span>
       </p>
       <div
-        className={`relative border transition-colors group-hover/frame:border-brand border-line bg-paper ${bare ? "" : "px-5 py-14 sm:px-12 sm:py-20"} ${className}`}
+        className={`relative border transition-colors group-hover/frame:border-brand border-line bg-paper ${bare ? "" : "px-5 py-10 sm:px-12 sm:py-20"} ${className}`}
       >
         {HANDLES.map((at) => (
           <span

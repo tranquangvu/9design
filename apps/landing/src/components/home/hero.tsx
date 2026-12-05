@@ -18,7 +18,7 @@ const EASE = [0.2, 0.7, 0.2, 1] as const;
 export function Hero() {
   return (
     <section>
-      <div className="px-4 pt-24 pb-12 sm:px-6 sm:pt-28">
+      <div className="px-4 pt-6 pb-10 sm:px-6 sm:pt-28 sm:pb-12">
         <div className="mx-auto w-full max-w-6xl text-center">
           <motion.div
             initial={{ opacity: 0, scale: 0.9 }}
@@ -59,7 +59,7 @@ export function Hero() {
             transition={{ duration: 0.6, delay: 0.75, ease: EASE }}
             className="mt-7 flex flex-col justify-center gap-3 sm:flex-row"
           >
-            <ButtonLink href="/get-started">
+            <ButtonLink href="/setup">
               Get 9design <ArrowRight />
             </ButtonLink>
             <ButtonLink href={GITHUB_URL} variant="outline">

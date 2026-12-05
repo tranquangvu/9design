@@ -19,20 +19,17 @@ import { Logo } from "../logo";
  * drawn in the site's tokens. They show what each step looks like, not real screenshots.
  */
 
-/** The dot grid of a Figma canvas, with no fill of its own, so the window on it is the only card. */
-const DOTS = {
-  backgroundImage:
-    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='1' cy='1' r='1' fill='%23d3d6dc'/%3E%3C/svg%3E\")",
-} as const;
-
-/** The canvas the illustration sits on. */
+/**
+ * The plate an illustration sits on: a soft panel with one hairline, so the white window inside it
+ * reads as the subject. role="img" with the label keeps the fake interface text out of the
+ * accessibility tree — it is a picture of a screen, not content to read.
+ */
 function Stage({ children, label }: { children: ReactNode; label: string }) {
   return (
     <div
       role="img"
       aria-label={label}
-      className="mt-6 flex justify-center overflow-hidden px-4 py-8 sm:px-8"
-      style={DOTS}
+      className="mt-6 flex justify-center rounded-2xl border border-line bg-soft px-4 py-10 sm:px-8"
     >
       {children}
     </div>

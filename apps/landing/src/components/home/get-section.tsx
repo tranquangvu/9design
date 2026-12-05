@@ -34,7 +34,7 @@ export function GetSection() {
           Install the companion, add the plugin in Figma and connect the model you already use.
         </SectionHeading>
         <Reveal delay={0.1} className="flex shrink-0 gap-3">
-          <ButtonLink href="/get-started">
+          <ButtonLink href="/setup">
             Setup guide <ArrowRight />
           </ButtonLink>
           <ButtonLink href="/docs" variant="outline">

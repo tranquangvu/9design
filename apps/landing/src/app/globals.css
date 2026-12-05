@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark is a class on <html>, set before paint from the saved choice or the system setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * A clean, flat look: white paper, near-black ink, hairline borders and one brand blue.
  * No gradients and no shadows anywhere; depth comes from borders, spacing and type.
@@ -18,6 +21,7 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
   --font-rail: var(--font-rail-face), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-brand: var(--font-brand-face), ui-sans-serif, system-ui, sans-serif;
 
   --animate-caret: caret 1.1s steps(1) infinite;
   --animate-marquee: marquee 40s linear infinite;
@@ -34,6 +38,77 @@
   }
 }
 
+/*
+ * Dark: the same flat look inverted. Tokens are swapped rather than every class getting a dark:
+ * twin, so a component written against paper, ink and line is already right in both. The brand
+ * blue lifts a step so it still reads as text on the dark paper.
+ */
+:root {
+  --dots-24: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' fill='%23d3d6dc'/%3E%3C/svg%3E");
+  --dots-16: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='1' cy='1' r='1' fill='%23d3d6dc'/%3E%3C/svg%3E");
+  color-scheme: light;
+
+  /* The Figma window in the hero demo: Figma's own light UI, and its dark UI below. */
+  --fig-panel: #ffffff;
+  --fig-canvas: #f5f5f5;
+  --fig-input: #f5f5f5;
+  --fig-hover: #f0f0f0;
+  --fig-composer: #fafafa;
+  --fig-line: #e6e6e6;
+  --fig-text: #1e1e1e;
+  --fig-text-2: #4d4d4d;
+  --fig-text-3: #6e6e6e;
+  --fig-text-4: #a3a3a3;
+  --fig-select: #e5f4ff;
+  --fig-good-soft: #e6f6ec;
+  --fig-good: #14804a;
+
+  /* The app being designed on that canvas (its own light and dark modes). */
+  --app-bg: #ffffff;
+  --app-ink: #0c0d10;
+  --app-line: #e6e8ec;
+  --app-muted: #5d6470;
+  --app-soft: #eff6ff;
+  --app-dim: #d4d7dd;
+}
+
+.dark {
+  --color-paper: #15161a;
+  --color-canvas: #0b0c0e;
+  --color-soft: #1c1e23;
+  --color-line: #2a2d34;
+  --color-ink: #ededf0;
+  --color-muted: #a1a7b2;
+  --color-faint: #8a909b;
+  --color-brand: #3d7bff;
+  --color-brand-soft: #14203b;
+
+  --dots-24: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='1' fill='%232c3038'/%3E%3C/svg%3E");
+  --dots-16: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='1' cy='1' r='1' fill='%232c3038'/%3E%3C/svg%3E");
+  color-scheme: dark;
+
+  --fig-panel: #2c2c2c;
+  --fig-canvas: #1e1e1e;
+  --fig-input: #383838;
+  --fig-hover: #383838;
+  --fig-composer: #252525;
+  --fig-line: #444444;
+  --fig-text: #ffffff;
+  --fig-text-2: #d9d9d9;
+  --fig-text-3: #a8a8a8;
+  --fig-text-4: #7a7a7a;
+  --fig-select: #1d3a55;
+  --fig-good-soft: #17361f;
+  --fig-good: #4cc47a;
+
+  --app-bg: #16171b;
+  --app-ink: #ededf0;
+  --app-line: #2c2f36;
+  --app-muted: #9aa0ab;
+  --app-soft: #172443;
+  --app-dim: #3a3e46;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
@@ -42,8 +117,29 @@
   /* The page is a Figma canvas: a light grey ground with a dot grid (an SVG tile, no gradient). */
   body {
     @apply bg-canvas font-sans text-ink antialiased;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='1' cy='1' r='1' fill='%23d3d6dc'/%3E%3C/svg%3E");
+  }
+
+  /*
+   * The grid is the canvas the page sits on, so it stays put while the content scrolls over it.
+   * A fixed layer of its own rather than `background-attachment: fixed`, which mobile Safari
+   * ignores and which repaints the whole tile on every scroll frame.
+   *
+   * The dot sits at the centre of its tile and the pattern is centred on the layer, which is the
+   * only way the lattice comes out mirror-symmetric: the left and right edges then keep the same
+   * gap at any width. The small inset keeps the outermost dots off the edge entirely.
+   */
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    right: 4px;
+    bottom: 0;
+    left: 4px;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--dots-24);
     background-size: 24px 24px;
+    background-position: center;
   }
 
   /* Balanced last lines: no single word left alone at the end of a paragraph. */
