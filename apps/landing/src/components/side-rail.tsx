@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Menu, X } from "lucide-react";
 import { siGithub } from "simple-icons";
 import { useEffect, useState } from "react";
 import { GITHUB_URL, externalProps } from "@/lib/site";
@@ -70,17 +69,22 @@ export function SideRail() {
         </Link>
       </nav>
 
-      {/* Phones: one button in the corner opens the same links as a list. */}
-      <div className="fixed top-3 left-3 z-40 md:hidden">
-        <button
-          type="button"
-          aria-label={open ? "Close menu" : "Open menu"}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="flex size-11 items-center justify-center border border-line bg-paper"
-        >
-          {open ? <X className="size-5" /> : <Menu className="size-5" />}
-        </button>
+      {/* Phones: a bar across the top, the logo on one end and the menu on the other. */}
+      <div className="fixed inset-x-0 top-0 z-40 md:hidden">
+        <div className="flex h-14 items-center justify-between border-b border-line bg-paper pr-2 pl-3">
+          <Link href="/" aria-label="9design home" className="flex size-9 items-center justify-center">
+            <Logo className="size-7" />
+          </Link>
+          <button
+            type="button"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="flex size-10 items-center justify-center text-ink transition-colors hover:bg-soft"
+          >
+            <MenuMark open={open} />
+          </button>
+        </div>
         <AnimatePresence>
           {open && (
             <motion.nav
@@ -89,7 +93,7 @@ export function SideRail() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
-              className="mt-2 flex w-48 flex-col gap-0.5 border border-line bg-paper p-1.5"
+              className="flex flex-col gap-0.5 border-b border-line bg-paper p-1.5"
             >
               {[...PAGES, PRIVACY].map((page) => {
                 const active = isActive(page);
@@ -107,11 +111,52 @@ export function SideRail() {
                   </Link>
                 );
               })}
+              <Link
+                href={GITHUB_URL}
+                {...externalProps(GITHUB_URL)}
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2.5 text-[15px] text-muted transition-colors hover:bg-soft hover:text-ink"
+              >
+                <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+                  <path d={siGithub.path} fill="currentColor" />
+                </svg>
+                GitHub
+              </Link>
             </motion.nav>
           )}
         </AnimatePresence>
       </div>
     </>
+  );
+}
+
+/**
+ * The menu mark: two rules of unequal length, the shorter one below, which crosses into an X when
+ * the menu is open. Three equal bars is what every framework ships with; this is drawn for the site.
+ */
+function MenuMark({ open }: { open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      {open ? (
+        <>
+          <path d="M6.5 6.5 17.5 17.5" />
+          <path d="M17.5 6.5 6.5 17.5" />
+        </>
+      ) : (
+        <>
+          <path d="M4 9h16" />
+          <path d="M4 15h10" />
+        </>
+      )}
+    </svg>
   );
 }
 

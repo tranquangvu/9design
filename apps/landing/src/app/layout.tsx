@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import { DM_Sans, Inter } from "next/font/google";
 import type { ReactNode } from "react";
 import { SideRail } from "@/components/side-rail";
 import { SiteFooter } from "@/components/site-footer";
@@ -8,8 +8,8 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
-/** The sidebar only: a grotesk with more character than Inter, which carries the body copy. */
-const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], weight: ["500"], variable: "--font-rail-face" });
+/** The sidebar only: rounder and warmer than Inter, which carries the body copy. */
+const dmSans = DM_Sans({ subsets: ["latin"], weight: ["500"], variable: "--font-rail-face" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -21,9 +21,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`}>
+    <html lang="en" className={`${inter.variable} ${dmSans.variable}`}>
       {/* The sidebar is fixed to the left edge at md and up, so the page starts after its width. */}
-      <body className="md:pl-12">
+      <body className="pt-14 md:pt-0 md:pl-12">
         <SideRail />
         <main>{children}</main>
         <SiteFooter />
