@@ -10,7 +10,7 @@ Run `pnpm release:check` before every release. It builds everything, then checks
 
 ## Before publishing: blockers
 
-1. **People must be able to install the companion.** The plugin does nothing without the companion on `localhost:7777`, and Figma's reviewers test the plugin. The companion is published to npm as `@9design/companion` (`npm i -g @9design/companion`, then `9design`); the package is ready (see [Publishing the companion to npm](#publishing-the-companion-to-npm)) but not published yet.
+1. **People must be able to install the companion.** The plugin does nothing without the companion on `localhost:7777`, and Figma's reviewers test the plugin. The companion is on npm as `@9design/companion` (`npm i -g @9design/companion`, then `9design`), so a reviewer can install it; see [Publishing the companion to npm](#publishing-the-companion-to-npm).
 2. **Subscription CLIs.** Running the user's own Claude Code or Codex headless is not explicitly covered by those vendors' terms (see the README's Terms note). Decide whether the published build keeps that option.
 3. **Privacy policy.** `PRIVACY.md` is a draft. Review it and host it at a public URL for the listing and the data security form.
 
@@ -72,10 +72,7 @@ The manifest's `"id": "9design-dev"` is a placeholder, not an id Figma issued. W
 
 `apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. The bundle is minified. `npm pack` gives a tarball with the bundle, the built-in skills, `README.md`, `LICENSE` (MIT) and `CREDITS.md`.
 
-Before the first publish:
-
-- **The `@9design` scope.** It does not exist on npm yet. Create the free organization `9design` on npmjs.com (or rename the package, e.g. to the unscoped `9design`, and update the update check in `apps/companion/src/doctor.ts` and the install lines in the docs).
-- **The code becomes public.** The bundle is minified but still JavaScript, so publishing makes the companion's code readable (under the MIT license) even while the repository stays private.
+`@9design/companion@0.5.0` is published: the `9design` organization exists on npm and the package is public. Publishing made the companion's code readable (minified JavaScript, under the MIT license) even though the repository stays private.
 
 Publish (from the repository root; npm asks for the one-time code of your npm account):
 
@@ -84,4 +81,6 @@ npm login
 pnpm --filter @9design/companion publish --access public
 ```
 
-`pnpm publish` (unlike `npm publish`) refuses a dirty working tree and checks the branch; run it on `main` after committing. Later releases: bump `version` in `apps/companion/package.json` and `apps/companion/src/version.ts`, add the release to `CHANGELOG.md`, run `pnpm release:check`, commit, publish again.
+Both steps wait at `Press ENTER to open in the browser…` and the login session expires after about a minute, so press it right away: a timeout ends with `404 … /-/v1/done` and nothing is published.
+
+`pnpm publish` (unlike `npm publish`) refuses a dirty working tree and checks the branch; run it on `main` after committing. It also substitutes `workspace:*`, which needs every workspace package it reads to carry a `version` — `pnpm release:check` does not exercise that path, so a `pnpm publish --dry-run` is the way to catch it before a release. Later releases: bump `version` in `apps/companion/package.json` and `apps/companion/src/version.ts`, add the release to `CHANGELOG.md`, run `pnpm release:check`, commit, publish again.

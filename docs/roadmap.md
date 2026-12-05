@@ -144,7 +144,8 @@
 - ✅ API key in the OS keychain, with automatic migration and file fallback
 - ✅ Bundled companion CLI (`dist/9design.mjs`) with `start`, `token`, `service install|uninstall` (macOS login item)
 - ✅ `networkAccess` limited to `localhost:7777`, with a reasoning for review
-- ⬜ Publish the companion to npm (`npx 9design`) and the plugin to Figma Community
+- ✅ The companion on npm: `@9design/companion@0.5.0`, public (`npm i -g @9design/companion`, then `9design`)
+- ⬜ Publish the plugin to Figma Community (needs the plugin id Figma issues, and a hosted privacy policy)
 - ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
 - ⬜ Tray icon with status and quick actions
 
