@@ -29,7 +29,7 @@ function Stage({ children, label }: { children: ReactNode; label: string }) {
     <div
       role="img"
       aria-label={label}
-      className="mt-6 flex justify-center rounded-2xl border border-line bg-soft px-4 py-10 sm:px-8"
+      className="mt-6 flex justify-center rounded-2xl border border-line bg-soft px-3 py-6 sm:px-8 sm:py-10"
     >
       {children}
     </div>
@@ -120,8 +120,9 @@ export function FigmaMenuShot() {
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2 border-t border-line p-3">
-          {["Screens", "Flows", "Design systems"].map((t) => (
-            <span key={t} className="rounded-md bg-soft px-2 py-3 text-center text-muted">
+          {/* One word each, so all three stay on one line in the narrow phone columns. */}
+          {["Screens", "Flows", "Systems"].map((t) => (
+            <span key={t} className="truncate rounded-md bg-soft px-2 py-3 text-center text-muted">
               {t}
             </span>
           ))}

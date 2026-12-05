@@ -19,7 +19,7 @@ import { ButtonLink } from "@/components/button";
 import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, GITHUB_URL, PRIVACY_URL, externalProps } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Get started",
+  title: "Setup",
   description: "Set up 9design step by step: install the companion, add the Figma plugin, connect a model and design.",
 };
 
@@ -38,7 +38,7 @@ const STEPS = [
 export default function GetStartedPage() {
   return (
     <div className="pt-6 pb-10 sm:pt-10 sm:pb-16">
-      <Frame label="Get started" meta="Setup guide">
+      <Frame label="Setup" meta="Guide">
         <div className="grid gap-12 lg:grid-cols-[200px_minmax(0,1fr)]">
           <Outline sections={STEPS} />
 
