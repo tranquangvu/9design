@@ -288,6 +288,9 @@ export async function runSelfTest(
       ],
       replace: true,
     })) as Any;
+    // Conditional actions need a paid Figma plan; nothing in the plugin can stand in for one.
+    if (!r.applied && (r.warnings as string[]).some((w) => /Conditional actions/i.test(w)))
+      return { skip: "This Figma plan does not allow conditional actions in a prototype." };
     expect(r.applied === 1 && !r.warnings.length, `applied ${r.applied}: ${r.warnings.join("; ")}`);
     const ia = (await call("inspect_node", { id: a })) as Any;
     const action = ia.reactions?.[0]?.actions?.[0];
