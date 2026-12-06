@@ -67,7 +67,7 @@ export function SkillsPanel({
         <form className="flex flex-col gap-2" onSubmit={(e) => void submit(e)}>
           <Input
             {...register("source", { validate: (v) => !!v.trim() })}
-            placeholder="github.com/leonxlnx/taste-skill"
+            placeholder="Paste a GitHub link or owner/repo"
           />
           <div className="flex gap-2">
             <Controller
