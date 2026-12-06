@@ -5,7 +5,7 @@ import { HOME, resolveFigmaToken, resolvePhotoKeys, type Config } from "./config
 import { findBrowser } from "./html/browser";
 import { Catalog } from "./providers";
 import { readKeychain } from "./secrets";
-import { VERSION } from "./version";
+import { UPDATE_COMMAND, VERSION } from "./version";
 
 /**
  * `9design doctor`: everything the companion depends on, checked in one go,
@@ -116,7 +116,7 @@ export async function doctor(config: Config): Promise<{ checks: Check[]; text: s
   add(
     !latest || latest === VERSION ? true : "warn",
     "Version",
-    latest && latest !== VERSION ? `${VERSION}, ${latest} available: run \`npm i -g @9design/companion\`` : VERSION,
+    latest && latest !== VERSION ? `${VERSION}, ${latest} available: run \`${UPDATE_COMMAND}\`` : VERSION,
   );
 
   const icon = (ok: Check["ok"]) => (ok === true ? "✓" : ok === "warn" ? "!" : "✗");

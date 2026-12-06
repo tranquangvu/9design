@@ -10,7 +10,7 @@ import { pairingDisplay } from "./pairing-display";
 import { log, startServer } from "./server";
 import { service } from "./service";
 import { banner, yellow } from "./terminal";
-import { VERSION } from "./version";
+import { UPDATE_COMMAND, VERSION } from "./version";
 
 const HELP = `9design companion
 
@@ -70,7 +70,7 @@ switch (command) {
       void import("./doctor").then(async ({ latestVersion, newer }) => {
         const latest = await latestVersion();
         if (latest && newer(latest, VERSION))
-          log(`${yellow("↑")} 9design ${latest} is available (you have ${VERSION}): npm i -g @9design/companion`);
+          log(`${yellow("↑")} 9design ${latest} is available (you have ${VERSION}): ${UPDATE_COMMAND}`);
       });
     };
     server.on("listening", () => void welcome());

@@ -114,7 +114,10 @@ function UpdateNotice() {
       <AlertDescription>
         <p>
           Update the companion with{" "}
-          <code className="rounded bg-muted px-1 font-mono text-xs">npm i -g @9design/companion</code>, then restart it.
+          <code className="rounded bg-muted px-1 font-mono text-xs">
+            npm i -g @9design/companion@latest --prefer-online
+          </code>
+          , then restart it.
         </p>
       </AlertDescription>
     </Alert>
