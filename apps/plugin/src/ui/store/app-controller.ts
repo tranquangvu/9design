@@ -1,6 +1,7 @@
 import type { ClientMessage, ModelRef, ServerMessage } from "@9design/shared";
 import type { MainToUi, UiToMain } from "../../messages";
 import type { AttachedImage, TextFile } from "../attachments";
+import { sentFiles } from "../lib/file-kind";
 import { COMMANDS } from "../commands";
 import type { ConnStatus } from "../connection";
 import type { AppStore, PanelFocus, PanelName } from "./app-store";
@@ -123,18 +124,8 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
         return feed.push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
 
       toMain({ type: "turn_boundary", end: false });
-      // A PDF or Word file is named once, not counted as the page images and text it became.
-      const docs = [...new Set([...attachments, ...files].flatMap((a) => (a.from ? [a.from.split("/").pop()!] : [])))];
-      const looseImages = attachments.filter((a) => !a.from).length;
-      const looseFiles = files.filter((f) => !f.from).length;
-      const attached = [
-        ...docs,
-        looseImages && `${looseImages} image${looseImages > 1 ? "s" : ""}`,
-        looseFiles && `${looseFiles} file${looseFiles > 1 ? "s" : ""}`,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      feed.push({ kind: "user", text: attached ? `${text}\n📎 ${attached}` : text });
+      const sent = sentFiles(attachments, files);
+      feed.push({ kind: "user", text, ...(sent.length ? { files: sent } : {}) });
       stick();
 
       store.setState({

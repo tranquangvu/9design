@@ -5,6 +5,13 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  FileCodeIcon,
+  FileIcon,
+  FileImageIcon,
+  FilesIcon,
+  FileSpreadsheetIcon,
+  FileTextIcon,
+  ImagesIcon,
   InfoIcon,
   Loader2Icon,
   SparklesIcon,
@@ -15,6 +22,7 @@ import { foldRepeats, summarizeRun, type ToolLine } from "./activity";
 import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
 import { app } from "./store/instance";
+import { type FileKind, type SentFile } from "./lib/file-kind";
 import { parseMarkdown, type Block, type Inline, type ListBlock } from "./markdown";
 
 /**
@@ -24,7 +32,8 @@ import { parseMarkdown, type Block, type Inline, type ListBlock } from "./markdo
  */
 
 export type ChatItem =
-  | { kind: "user"; text: string }
+  /** `files`: what was attached, shown under the text. */
+  | { kind: "user"; text: string; files?: SentFile[] }
   | { kind: "assistant"; text: string; model?: string }
   | { kind: "tool"; callId: string; name: string; label: string; detail?: string; state: "running" | "ok" | "error" }
   | { kind: "error"; text: string }
@@ -320,6 +329,26 @@ const Markdown = memo(function Markdown({ text }: { text: string }) {
   );
 });
 
+const FILE_ICONS: Record<FileKind, typeof FileIcon> = {
+  pdf: FileTextIcon,
+  document: FileTextIcon,
+  image: FileImageIcon,
+  sheet: FileSpreadsheetIcon,
+  code: FileCodeIcon,
+  file: FileIcon,
+};
+
+/** An attached file under a prompt: its type's icon and its name (or a count of several). */
+function SentFileChip({ file }: { file: SentFile }) {
+  const Icon = file.many ? (file.kind === "image" ? ImagesIcon : FilesIcon) : FILE_ICONS[file.kind];
+  return (
+    <span className="flex max-w-full min-w-0 items-center gap-1.5 rounded-md bg-background px-2 py-1 text-[11px] text-muted-foreground">
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{file.label}</span>
+    </span>
+  );
+}
+
 /** One message. Memoized: while a reply streams, only the row that grows renders again. */
 const ChatRow = memo(function ChatRow({
   item,
@@ -333,6 +362,13 @@ const ChatRow = memo(function ChatRow({
       return (
         <div className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-secondary px-3 py-2 text-[12px] leading-normal whitespace-pre-wrap break-words">
           {item.text}
+          {item.files?.length ? (
+            <div className="mt-3 flex flex-wrap gap-1.5 whitespace-normal">
+              {item.files.map((f, i) => (
+                <SentFileChip key={i} file={f} />
+              ))}
+            </div>
+          ) : null}
         </div>
       );
     case "assistant":

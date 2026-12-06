@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientMessage, DesignPlan, Flow, ProviderInfo, ServerMessage, Workspace } from "@9design/shared";
 import type { UiToMain } from "../src/messages";
 import { flowGroups } from "../src/ui/flow";
+import { fileKind, sentFiles } from "../src/ui/lib/file-kind";
 import { sourceLabel } from "../src/ui/plan";
 import { APPROVE_PROMPT, createAppController } from "../src/ui/store/app-controller";
 import { createAppStore, type AppState, type AppStore } from "../src/ui/store/app-store";
@@ -177,7 +178,9 @@ describe("prompts", () => {
     app.sendPrompt("A login screen", [{ mediaType: "image/png", data: "x" }], []);
 
     expect(toMain).toContainEqual({ type: "turn_boundary", end: false });
-    expect(state().items).toEqual([{ kind: "user", text: "A login screen\n📎 1 image" }]);
+    expect(state().items).toEqual([
+      { kind: "user", text: "A login screen", files: [{ label: "1 image", kind: "image" }] },
+    ]);
     expect(stick).toHaveBeenCalled();
     expect(state().busy).toBe(true);
     expect(sent.at(-1)).toMatchObject({
@@ -188,6 +191,33 @@ describe("prompts", () => {
       attachments: [{ mediaType: "image/png", data: "x" }],
     });
     expect(sent.at(-1)).not.toHaveProperty("files");
+  });
+
+  it("shows a few attached files by name with their type, and many as a count", () => {
+    const { app, state } = setup();
+    app.sendPrompt(
+      "Match these",
+      [{ mediaType: "image/png", data: "x", name: "hero.png" }],
+      [
+        { path: "brand/tokens.css", text: "" },
+        { path: "data/prices.csv", text: "" },
+      ],
+    );
+    expect(state().items.at(-1)).toEqual({
+      kind: "user",
+      text: "Match these",
+      files: [
+        { label: "hero.png", kind: "image" },
+        { label: "tokens.css", kind: "code" },
+        { label: "prices.csv", kind: "sheet" },
+      ],
+    });
+
+    const folder = Array.from({ length: 5 }, (_, i) => ({ path: `src/f${i}.ts`, text: "" }));
+    expect(sentFiles([], folder)).toEqual([{ label: "5 files", kind: "file", many: true }]);
+    expect(fileKind("Brand Styleguide.pdf")).toBe("pdf");
+    expect(fileKind("notes.DOCX")).toBe("document");
+    expect(fileKind("README")).toBe("file");
   });
 
   it("names an attached PDF once, not each page image and its text", () => {
@@ -204,7 +234,16 @@ describe("prompts", () => {
       [{ path: "brand/Guide.pdf.txt", text: "Colors", from: "brand/Guide.pdf" }],
     );
 
-    expect(state().items).toEqual([{ kind: "user", text: "Use the guide\n📎 Guide.pdf · 1 image" }]);
+    expect(state().items).toEqual([
+      {
+        kind: "user",
+        text: "Use the guide",
+        files: [
+          { label: "Guide.pdf", kind: "pdf" },
+          { label: "1 image", kind: "image" },
+        ],
+      },
+    ]);
     const message = sent.at(-1) as { attachments: object[]; files: object[] };
     expect(message.attachments).toHaveLength(3);
     expect([...message.attachments, ...message.files].some((a) => "from" in a)).toBe(false);
