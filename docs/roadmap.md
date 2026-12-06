@@ -57,7 +57,7 @@
 
 ## Design system setup ✅
 
-- Design panel modelled on shadcn/ui's project builder: 8 styles, 7 base colors, 17 accents, 26 fonts, 6 radii, 5 icon libraries, light/dark, live preview
+- Design panel modelled on shadcn/ui's project builder: 8 styles, 7 base colors, 17 accents, 91 fonts, 7 radii on shadcn's scale, 5 icon libraries, default appearance (Light/Dark), Web and Mobile app tabs with live web and phone previews, an unsaved-changes status
 - 91 curated Google Fonts (sans, serif, display, mono) with Vietnamese support recorded
 - Custom brand color (OKLCH-generated primary, foreground, ring, charts, sidebar for light and dark), per-token overrides, WCAG contrast warnings
 - Applying writes a `Theme` collection (Light/Dark color tokens, radius scale), text styles and a style guide page
@@ -93,7 +93,7 @@
 - Responsive web from one HTML at every breakpoint (`breakpoints`, also per flow)
 - Device screens (iPhone, Android, iPad) with system bars, safe areas, fixed bars and prototype scrolling
 - `mobile-app` (HIG, Material 3) and `responsive-web` skills; safe-area check
-- Responsive groups redrawn in place, `/responsive sync`; platform navigation (push, slide, tabs, back, sheets, modals); iOS and Material 3 kits and components
+- Responsive groups redrawn in place, `/responsive sync`; platform navigation (push, slide, tabs, back, sheets, modals); app screens designed freely with their own shared `App/…` components; optional iOS and Material 3 kits
 
 ## Trust, verification, learning, team, distribution ✅
 

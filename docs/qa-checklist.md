@@ -19,6 +19,7 @@ Tick each item and note the Figma version. On a failure, paste the plugin's chat
 - [ ] An iPhone flow: in Present, rows push the next screen from the right, back buttons go back, tab bar items switch without animation, a "sheet" page slides up over its screen.
 - [ ] Design system with Mobile app → Native kit iOS + Android: the component sheet has iOS Button/Switch/List row and M3 Button/Chip/Switch/FAB; an app screen with `ios-btn` / `md-chip` markup gets instances of them.
 - [ ] An app screen (render_html with `device`) in a project without a native kit: no `ds-*` classes or web Button instances; its buttons, cards and bars become `App/…` components on the Design System page and are reused on the next screen.
+- [ ] Design system panel footer: with no changes both buttons are disabled; change the radius → "Radius changed" appears bottom left and both buttons enable; pick the old value again → disabled. The preview's light / dark switch is not a change.
 - [ ] Edit a responsive version (e.g. the Mobile hero title) by hand, then `/responsive sync`: the other widths get the change and stay in place.
 - [ ] A responsive landing page (`breakpoints`): Desktop, Tablet and Mobile frames side by side, the same content, the mobile one stacked with a menu button.
 - [ ] Select a card, "make it more compact": it is replaced in place and keeps its position in the parent's auto layout.
