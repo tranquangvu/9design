@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { X } from "lucide-react";
+import { Play, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BUTTON_BASE, BUTTON_VARIANTS } from "../button";
 
@@ -10,7 +10,7 @@ const VIDEO = "/demo.mp4";
 const POSTER = "/demo-poster.jpg";
 
 /**
- * "Watch demo" beside the main action. The video loads only when the reader opens it, so the
+ * "Watch the intro" before the main action. The video loads only when the reader opens it, so the
  * page stays light; Escape, the close button or a click outside closes it.
  */
 export function DemoVideo() {
@@ -35,7 +35,7 @@ export function DemoVideo() {
         onClick={() => setOpen(true)}
         className={`${BUTTON_BASE} ${BUTTON_VARIANTS.outline} cursor-pointer`}
       >
-        Watch demo
+        <Play /> Watch the intro
       </button>
 
       <AnimatePresence>

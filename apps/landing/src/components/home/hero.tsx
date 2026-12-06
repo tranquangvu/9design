@@ -59,10 +59,10 @@ export function Hero() {
             transition={{ duration: 0.6, delay: 0.75, ease: EASE }}
             className="mt-7 flex flex-col justify-center gap-3 sm:flex-row"
           >
+            <DemoVideo />
             <ButtonLink href="/setup">
               Get 9design <ArrowRight />
             </ButtonLink>
-            <DemoVideo />
           </motion.div>
         </div>
       </div>
