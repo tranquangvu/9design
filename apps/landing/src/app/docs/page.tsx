@@ -367,8 +367,8 @@ export default function DocsPage() {
                   photographer in the layer name. Without a key, placeholders are used.
                 </li>
                 <li>
-                  <b className="text-ink">Illustrations.</b> Made by the model you chose for the prompt: OpenAI and
-                  Gemini models generate images, every other model draws editable vectors.
+                  <b className="text-ink">Illustrations</b> drawn by the prompt&apos;s own model, as images or editable
+                  vectors.
                 </li>
                 <li>
                   <b className="text-ink">Icons</b> from the icon library of your design system.

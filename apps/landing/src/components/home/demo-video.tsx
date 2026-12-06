@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Play, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BUTTON_BASE, BUTTON_VARIANTS } from "../button";
 
@@ -35,7 +35,7 @@ export function DemoVideo() {
         onClick={() => setOpen(true)}
         className={`${BUTTON_BASE} ${BUTTON_VARIANTS.outline} cursor-pointer`}
       >
-        <Play className="fill-current" /> Watch demo
+        Watch demo
       </button>
 
       <AnimatePresence>

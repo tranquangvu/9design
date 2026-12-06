@@ -149,8 +149,8 @@ export default function GetStartedPage() {
 
             <Step id="model" title="Connect a model">
               <p>
-                The plugin won&apos;t take a prompt until a model is ready. Open <b className="text-ink">Models</b> and
-                choose one way in:
+                The first time you open the plugin, it walks you through three steps: a model, a photo key and a Figma
+                token. The plugin won&apos;t take a prompt until a model is ready; choose one way in:
               </p>
               <ul className="mt-3 list-disc space-y-2 pl-5 marker:text-faint">
                 <li>
@@ -171,6 +171,11 @@ export default function GetStartedPage() {
               <p className="mt-5">
                 Pick the model for each prompt in the picker under the input. Switching keeps the conversation, so you
                 can draft with a strong model and iterate with a fast one.
+              </p>
+              <p className="mt-4">
+                The second step asks for a free Unsplash or Pexels key, so photos in your designs match what they show.
+                Skip it and designs use placeholder photos; add a key later under <b className="text-ink">Models</b>.
+                The third asks for a Figma personal access token for <Code>/comments</Code>, also optional.
               </p>
             </Step>
 
