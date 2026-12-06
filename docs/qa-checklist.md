@@ -26,7 +26,7 @@ Tick each item and note the Figma version. On a failure, paste the plugin's chat
 - [ ] Kit markup becomes instances of the design system's components (check the layer panel), with the right variant.
 
 ## Review and checks
-- [ ] After a design, the review card shows a score. The issues point to real layers (click one: it is selected). After the fix round, resolved issues are crossed out.
+- [ ] After a design, the review card shows a score. The issues point to real layers (click one: it is selected). After the fix round, resolved issues are crossed out. With issues still open, "Fix remaining issues" runs one more fix round and verdict pass.
 - [ ] check_design on a page with long text in a fixed box, light gray text, uneven cards and a tiny photo stretched large: the matching findings appear, and no obvious false positives show up on a clean design.
 
 ## Motion and prototypes

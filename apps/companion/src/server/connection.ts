@@ -226,6 +226,22 @@ export class Connection {
         this.startJob();
         await this.flows.run(msg.model ?? null);
         return this.endJob("done");
+      case "fix_review": {
+        this.context = msg.context;
+        if (this.turn || this.flows.isRunning || this.reviews.isRunning)
+          return this.send({ type: "error", message: "A turn is already running." });
+        // Nothing open, or the companion restarted since (it keeps no review across restarts).
+        if (!this.reviews.canFixMore)
+          return this.send({
+            type: "error",
+            message: "This review has nothing left to fix here. Type /review to review the design again.",
+          });
+        await this.ending;
+        // The recap reports this review again: it is the job's whole subject.
+        this.startJob(null);
+        const review = await this.reviews.more();
+        return this.endJob(review?.status === "stopped" ? "stopped" : "done");
+      }
       case "focus":
         this.context = msg.context;
         // Once the editor is known: look at the file's design system (or learn one) before the first prompt,
@@ -957,8 +973,9 @@ export class Connection {
     }
   }
 
-  private startJob() {
-    this.job = { roots: [], edits: 0, reviewId: this.reviews.last?.id ?? null };
+  /** `reviewId`: the review the recap leaves out (one from before this job); defaults to the last one. */
+  private startJob(reviewId: string | null = this.reviews.last?.id ?? null) {
+    this.job = { roots: [], edits: 0, reviewId };
   }
 
   /**

@@ -7,6 +7,7 @@ import {
   Loader2Icon,
   ScanEyeIcon,
   TriangleAlertIcon,
+  WrenchIcon,
   XIcon,
 } from "lucide-react";
 import type { Review, ReviewIssue } from "@9design/shared";
@@ -26,13 +27,19 @@ const SEVERITY_CLASS: Record<ReviewIssue["severity"], string> = {
 export function ReviewCard({
   review,
   stale,
+  working,
   onShow,
   onDismiss,
+  onFix,
 }: {
   review: Review;
   stale?: boolean;
+  /** Something else runs: "Fix remaining issues" waits. */
+  working?: boolean;
   onShow: (nodeId: string) => void;
   onDismiss: () => void;
+  /** One more fix round and verdict pass on the open issues. */
+  onFix: () => void;
 }) {
   const [open, setOpen] = useState(true);
   // A later turn may have changed the canvas: the card no longer describes it, so fold it away.
@@ -43,6 +50,9 @@ export function ReviewCard({
   const last = review.history[review.history.length - 1];
   const first = review.history[0];
   const issues = review.issues.filter((i) => i.severity !== "P3" || i.status !== "resolved");
+  const unresolved = review.issues.filter((i) => i.status !== "resolved").length;
+  // A later turn may have changed the canvas (stale): its issues may no longer be there to fix.
+  const canFix = !running && !stale && unresolved > 0;
   return (
     <div className="mx-2.5 mb-1.5 flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2.5 shadow-xs">
       <div className="flex items-center gap-2">
@@ -120,6 +130,16 @@ export function ReviewCard({
       )}
       {review.status === "stopped" && (
         <p className="text-xs text-muted-foreground">Review stopped. Type /review to run it again.</p>
+      )}
+      {canFix && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">
+            {unresolved === 1 ? "1 issue left" : `${unresolved} issues left`}
+          </span>
+          <Button variant="outline" size="xs" disabled={working} onClick={onFix}>
+            <WrenchIcon /> Fix remaining issues
+          </Button>
+        </div>
       )}
     </div>
   );

@@ -161,9 +161,19 @@ function UndoBar() {
 function ReviewStatus() {
   const review = useAppStore((s) => s.review);
   const stale = useAppStore((s) => s.reviewStale);
+  const working = useAppStore(selectWorking);
   if (!review) return null;
 
-  return <ReviewCard review={review} stale={stale} onShow={app.showNode} onDismiss={app.dismissReview} />;
+  return (
+    <ReviewCard
+      review={review}
+      stale={stale}
+      working={working}
+      onShow={app.showNode}
+      onDismiss={app.dismissReview}
+      onFix={app.fixReview}
+    />
+  );
 }
 
 function ChatComposer() {

@@ -122,6 +122,16 @@ export function openIssues(review: Review): ReviewIssue[] {
   return review.issues.filter(isOpen);
 }
 
+/** P0/P1 issues still open: worth one more fix round past the planned ones. */
+export function severeOpen(review: Review): boolean {
+  return review.issues.some((i) => isOpen(i) && (i.severity === "P0" || i.severity === "P1"));
+}
+
+/** A finished review with open issues a fix round can still work on ("Fix remaining issues"). */
+export function fixable(review: Review): boolean {
+  return (review.status === "done" || review.status === "stopped") && review.issues.some(isOpen);
+}
+
 const issueLine = (i: ReviewIssue, n: number) =>
   `${n}. [${i.severity}${i.criterion ? ` · ${i.criterion}` : ""}] ${i.problem}${i.nodeId ? ` (layer ${i.nodeId})` : ""} → ${i.fix}`;
 

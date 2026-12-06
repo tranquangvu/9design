@@ -266,6 +266,13 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       store.setState({ review: null });
     },
 
+    fixReview() {
+      const { context, review } = store.getState();
+      if (!review) return;
+      feed.push({ kind: "info", text: "Fixing the remaining review issues." });
+      send({ type: "fix_review", context });
+    },
+
     setDraftOpen(draftOpen: boolean) {
       store.setState({ draftOpen });
     },

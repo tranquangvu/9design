@@ -1891,6 +1891,89 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     expect((await p.next("workspace")).workspace.autoReview).toBe(false);
     p.close();
   });
+
+  it("adds one round while a P1 stays open, then fixes the rest on request", async () => {
+    const p = new FakePlugin("null", (name, input) => {
+      if (name === "render") return { ...rendered(input), rootId: "8:1" };
+      if (name === "node_info")
+        return { nodes: [{ id: "8:1", name: "Profile", type: "FRAME", width: 393, height: 852, top: "8:1" }] };
+      return { ok: true };
+    });
+    const start = api.requests.length;
+    await p.pair("proj-review-more");
+    p.send({ type: "set_auto_review", enabled: true });
+    expect((await p.next("workspace")).workspace.autoReview).toBe(true);
+
+    const scores = {
+      hierarchy: 3,
+      layout: 2,
+      spacing: 3,
+      typography: 3,
+      color: 3,
+      imagery: 3,
+      consistency: 3,
+      content: 3,
+    };
+    const submit = (input: object) => [
+      { blocks: [{ type: "tool_use", name: "submit_review", input } as const] },
+      { blocks: [{ type: "text", text: "Submitted." } as const] },
+    ];
+    const base = { scores, specificity: "Specific.", keep: "The hero", summary: "Tab bar.", disposition: "fix" };
+    const verdict = (status: string) => submit({ ...base, issues: [], verdicts: [{ issue: 1, status }] });
+    const fixed = { blocks: [{ type: "text", text: "Moved the tab bar." } as const] };
+    api.script(
+      {
+        blocks: [
+          { type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Profile" }] } },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Drew the profile." }] },
+      ...submit({
+        ...base,
+        issues: [{ severity: "P1", problem: "The tab bar covers the photos", fix: "Add bottom padding" }],
+      }),
+      fixed,
+      ...verdict("unresolved"),
+      fixed,
+      ...verdict("partial"),
+      // Two planned fix rounds are used up with the P1 still open: one extra round.
+      fixed,
+      ...verdict("unresolved"),
+      // "Fix remaining issues".
+      fixed,
+      ...verdict("resolved"),
+    );
+    p.prompt("Design a profile screen");
+
+    let review;
+    do review = (await p.next("review")).review;
+    while (review?.status !== "done");
+    expect(review.history.map((h: any) => h.round)).toEqual([1, 2, 3, 4]);
+    expect(review.issues.map((i: any) => i.status)).toEqual(["unresolved"]);
+    expect(review.disposition).toBe("fix");
+    await p.next("summary");
+
+    p.send({ type: "fix_review", context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+    do review = (await p.next("review")).review;
+    while (review?.status !== "done");
+    expect(review.history.map((h: any) => h.round)).toEqual([1, 2, 3, 4, 5]);
+    expect(review.issues.map((i: any) => i.status)).toEqual(["resolved"]);
+    expect(review.disposition).toBe("ship");
+    // The extra fix got the open issue, in the designer's thread.
+    const fixReqs = api.requests
+      .slice(start)
+      .filter((r: any) => JSON.stringify(r.messages.at(-1)).includes("A design review of"));
+    expect(fixReqs.length).toBe(4);
+    expect(JSON.stringify(fixReqs.at(-1).messages.at(-1))).toContain("The tab bar covers the photos");
+
+    // Nothing open any more: the request is refused.
+    p.send({ type: "fix_review", context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
+    expect((await p.next("error")).message).toMatch(/nothing left to fix/);
+
+    p.send({ type: "set_auto_review", enabled: false }); // the config is shared with later tests
+    expect((await p.next("workspace")).workspace.autoReview).toBe(false);
+    p.close();
+  });
 });
 
 describe("plans: research → plan → execute → verify", () => {

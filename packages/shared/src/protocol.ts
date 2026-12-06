@@ -426,6 +426,8 @@ export type ClientMessage =
   | { type: "set_skill_enabled"; name: string; enabled: boolean }
   /** Build the remaining pages of the current session's flow. */
   | { type: "continue_flow"; context: PromptContext; model: ModelRef | null }
+  /** "Fix remaining issues": one more fix round and verdict pass on the last review's open issues. */
+  | { type: "fix_review"; context: PromptContext }
   | { type: "set_auto_review"; enabled: boolean }
   /** Turn the plan approval gate on or off. Replies `workspace`. */
   | { type: "set_approve_plans"; enabled: boolean }

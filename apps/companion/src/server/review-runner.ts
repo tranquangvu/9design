@@ -4,10 +4,12 @@ import { type LocalToolContext, type LocalToolName } from "../local-tools";
 import { JOB_TOOLS } from "../tool-scope";
 import {
   applySubmission,
+  fixable,
   fixPrompt,
   newReview,
   reviewNotice,
   reviewPrompt,
+  severeOpen,
   type ReviewTarget,
   type SubmitReviewInput,
 } from "../review";
@@ -26,6 +28,17 @@ const MAX_VIEWPORTS = 3;
 /** Designs one reviewer turn looks at (each costs screenshots); more are reviewed in separate runs. */
 export const MAX_REVIEW_TARGETS = 3;
 
+/** A review's inputs, kept after it ends for "Fix remaining issues". */
+interface ReviewContext {
+  sessionId: string | null;
+  targets: ReviewTarget[];
+  elsewhere: string[];
+  request: string;
+  model: ModelRef | null;
+  plan?: PlanContext;
+  second?: { reviewer: ModelRef; label: string; note: string };
+}
+
 /**
  * Design review (docs/architecture.md#design-review): review → fix → re-review. The reviewer runs
  * in a fresh, unsaved thread with read-only canvas tools; the designer fixes in the session thread.
@@ -39,6 +52,8 @@ export class ReviewRunner {
   private submitted: SubmitReviewInput | null = null;
   /** submit_review works only while a reviewer turn runs. */
   private turnActive = false;
+  /** What the last review ran with, so "Fix remaining issues" can continue it. */
+  private context: ReviewContext | null = null;
 
   constructor(private conn: Connection) {}
 
@@ -60,6 +75,7 @@ export class ReviewRunner {
   reset() {
     if (this.running) return;
     this.review = null;
+    this.context = null;
     this.send();
   }
 
@@ -79,8 +95,9 @@ export class ReviewRunner {
   }
 
   /**
-   * Review → fix → re-review, up to `maxFixes` fix rounds. Null when there is nothing to review
-   * (the frames are gone or too small).
+   * Review → fix → re-review, up to `maxFixes` fix rounds, plus one more when P0/P1 issues are still
+   * open after the last (not for a second opinion, which only critiques). Null when there is nothing
+   * to review (the frames are gone or too small).
    */
   async run(
     sessionId: string | null,
@@ -103,45 +120,99 @@ export class ReviewRunner {
     }
     if (!targets.length) return null;
 
+    const review = newReview(targets, maxFixes + 1);
+    this.review = review;
+    this.context = {
+      sessionId,
+      targets,
+      elsewhere,
+      request,
+      model,
+      ...(plan ? { plan } : {}),
+      ...(second ? { second } : {}),
+    };
+    return this.loop(review, this.context, maxFixes, { fixFirst: false, extraRound: !second });
+  }
+
+  /** The last review left issues open and nothing runs: "Fix remaining issues" can continue it. */
+  get canFixMore(): boolean {
+    return !this.running && !!this.review && !!this.context && fixable(this.review);
+  }
+
+  /**
+   * "Fix remaining issues": one more fix round on the last review's open issues, then a verdict pass.
+   * Null when there is nothing to continue.
+   */
+  async more(): Promise<Review | null> {
+    const review = this.review;
+    const context = this.context;
+    if (!review || !context || this.running || !fixable(review)) return null;
+    review.maxRounds = review.round + 1;
+    return this.loop(review, context, review.round, { fixFirst: true, extraRound: false });
+  }
+
+  /** The review loop: reviewer turn, then (unless done) a fix turn, until the rounds run out. */
+  private async loop(
+    review: Review,
+    context: ReviewContext,
+    maxFixes: number,
+    opts: { fixFirst: boolean; extraRound: boolean },
+  ): Promise<Review> {
+    let { sessionId } = context;
+    const { request, model, plan, second } = context;
     const rubric =
       (await loadSkills(this.conn.projectId, { includeDisabled: true })).find((s) => s.name === "design-review")
         ?.body ?? "";
     const placeholderPhotos = !Object.keys(await this.conn.photoKeys()).length;
-    const review = newReview(targets, maxFixes + 1);
-    this.review = review;
+    let fixNext = opts.fixFirst;
+    let extraRound = opts.extraRound;
     this.running = true;
     this.stopRequested = false;
 
     try {
       for (;;) {
-        review.status = "reviewing";
-        this.send();
-        const end = await this.reviewerTurn(
-          sessionId,
-          review,
-          reviewPrompt(review, targets, request, rubric, {
-            placeholderPhotos,
-            elsewhere,
-            ...(plan ? { plan } : {}),
-          }) + (second ? `\n\n${second.note}` : ""),
-          model,
-          second,
-        );
-        this.conn.send(end);
-        sessionId = this.conn.currentSessionId;
+        if (!fixNext) {
+          review.status = "reviewing";
+          this.send();
+          const end = await this.reviewerTurn(
+            sessionId,
+            review,
+            reviewPrompt(review, context.targets, request, rubric, {
+              placeholderPhotos,
+              elsewhere: context.elsewhere,
+              ...(plan ? { plan } : {}),
+            }) + (second ? `\n\n${second.note}` : ""),
+            model,
+            second,
+          );
+          this.conn.send(end);
+          sessionId = this.conn.currentSessionId;
 
-        const submitted = this.submitted;
-        if (this.stopRequested || !submitted) {
-          review.status = "stopped";
-          if (!this.stopRequested) this.conn.notify("The reviewer did not submit a review.");
-          break;
+          const submitted = this.submitted;
+          if (this.stopRequested || !submitted) {
+            review.status = "stopped";
+            if (!this.stopRequested) this.conn.notify("The reviewer did not submit a review.");
+            break;
+          }
+          applySubmission(review, submitted);
+          this.send();
+          if (review.disposition === "ship") {
+            review.status = "done";
+            break;
+          }
+          if (review.round > maxFixes) {
+            // Out of rounds with a serious problem left: one more round, once. Smaller ones are left
+            // for the user ("Fix remaining issues"), so a review does not run on and on.
+            if (!extraRound || !severeOpen(review)) {
+              review.status = "done";
+              break;
+            }
+            extraRound = false;
+            maxFixes++;
+            review.maxRounds++;
+          }
         }
-        applySubmission(review, submitted);
-        this.send();
-        if (review.disposition === "ship" || review.round > maxFixes) {
-          review.status = "done";
-          break;
-        }
+        fixNext = false;
 
         review.status = "fixing";
         this.send();
@@ -168,6 +239,8 @@ export class ReviewRunner {
           { secondOpinion: true, canvasTools: JOB_TOOLS.canvas },
         );
         this.conn.send(fix);
+        sessionId = this.conn.currentSessionId;
+        context.sessionId = sessionId;
         if (this.stopRequested || STOPPED.includes(fix.stopReason)) {
           review.status = "stopped";
           break;
@@ -176,11 +249,13 @@ export class ReviewRunner {
         review.round++;
         // Fixes may have replaced the frames; follow them. A responsive fix redraws every width, so
         // the other versions are looked up again instead of kept by id.
-        targets = targets.map((t, i) => ({ ...t, id: review.nodeIds[i] ?? t.id }));
-        if (targets.some((t) => t.viewportOf)) {
-          ({ targets } = await this.targets(targets.flatMap((t) => (t.viewportOf ? [] : [t.id]))));
-          review.nodeIds = targets.map((t) => t.id);
-          review.names = targets.map((t) => t.name);
+        context.targets = context.targets.map((t, i) => ({ ...t, id: review.nodeIds[i] ?? t.id }));
+        if (context.targets.some((t) => t.viewportOf)) {
+          ({ targets: context.targets } = await this.targets(
+            context.targets.flatMap((t) => (t.viewportOf ? [] : [t.id])),
+          ));
+          review.nodeIds = context.targets.map((t) => t.id);
+          review.names = context.targets.map((t) => t.name);
         }
       }
     } finally {
