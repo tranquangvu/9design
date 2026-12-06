@@ -1,6 +1,6 @@
-import type { Attachment, ClientMessage, ModelRef, ServerMessage } from "@9design/shared";
+import type { ClientMessage, ModelRef, ServerMessage } from "@9design/shared";
 import type { MainToUi, UiToMain } from "../../messages";
-import type { TextFile } from "../attachments";
+import type { AttachedImage, TextFile } from "../attachments";
 import { COMMANDS } from "../commands";
 import type { ConnStatus } from "../connection";
 import type { AppStore, PanelFocus, PanelName } from "./app-store";
@@ -111,7 +111,7 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
     },
 
     /** `approvePlan`: the id of the pending plan this prompt approves (the plan card's button). */
-    sendPrompt(text: string, attachments: Attachment[] = [], files: TextFile[] = [], approvePlan?: string) {
+    sendPrompt(text: string, attachments: AttachedImage[] = [], files: TextFile[] = [], approvePlan?: string) {
       const state = store.getState();
       if (selectWorking(state)) return;
       // A prompt without a usable model would only fail: send the user to connect one instead.
@@ -123,9 +123,14 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
         return feed.push({ kind: "info", text: COMMANDS.map((c) => `${c.name}  ${c.help}`).join("\n") });
 
       toMain({ type: "turn_boundary", end: false });
+      // A PDF or Word file is named once, not counted as the page images and text it became.
+      const docs = [...new Set([...attachments, ...files].flatMap((a) => (a.from ? [a.from.split("/").pop()!] : [])))];
+      const looseImages = attachments.filter((a) => !a.from).length;
+      const looseFiles = files.filter((f) => !f.from).length;
       const attached = [
-        attachments.length && `${attachments.length} image${attachments.length > 1 ? "s" : ""}`,
-        files.length && `${files.length} file${files.length > 1 ? "s" : ""}`,
+        ...docs,
+        looseImages && `${looseImages} image${looseImages > 1 ? "s" : ""}`,
+        looseFiles && `${looseFiles} file${looseFiles > 1 ? "s" : ""}`,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -145,8 +150,8 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
         text,
         context: state.context,
         model: state.model,
-        ...(attachments.length ? { attachments } : {}),
-        ...(files.length ? { files } : {}),
+        ...(attachments.length ? { attachments: attachments.map(({ from: _from, ...a }) => a) } : {}),
+        ...(files.length ? { files: files.map(({ from: _from, ...f }) => f) } : {}),
         ...(approvePlan ? { approvePlan } : {}),
       });
     },

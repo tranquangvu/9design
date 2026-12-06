@@ -1,4 +1,4 @@
-import { MonitorIcon, PaletteIcon, PaperclipIcon, SmartphoneIcon, SparklesIcon, WorkflowIcon } from "lucide-react";
+import { ChevronRightIcon, MonitorIcon, SmartphoneIcon, SparklesIcon, WorkflowIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Logo } from "./logo";
 
@@ -11,8 +11,8 @@ const KINDS = [
 
 /**
  * The empty chat, centered in the whole height: the mark, what to ask for, and /init while the
- * project has no brief. In a new file (no design system, no designs) it says how the first prompt
- * sets the project up, with a way to choose the design system by hand instead. A model is always
+ * project has no brief. In a new file (no design system, no designs) the first prompt sets the project
+ * up; a quiet pill opens the design system to choose it by hand instead. A model is always
  * connected here: without one the plugin shows "Connect a model" instead.
  */
 export function GettingStarted({
@@ -54,19 +54,16 @@ export function GettingStarted({
         </div>
 
         {newProject ? (
-          <div className="flex w-full flex-col items-center gap-3 rounded-lg border bg-muted/40 p-3">
-            <p className="flex gap-2 text-left text-xs leading-relaxed text-muted-foreground">
-              <PaperclipIcon className="mt-0.5 size-3.5 shrink-0" />
-              <span>
-                New file: describe the product and attach your brand guide (PDF or images), brief (Word or PDF) or
-                design tokens. 9design reads them, sets up the design system and the project brief, then designs.
-              </span>
-            </p>
-            <Button size="sm" variant="outline" onClick={onPickDesignSystem}>
-              <PaletteIcon />
-              Choose the design system myself
-            </Button>
-          </div>
+          // A quiet pill: the first prompt sets the project up; this is the way to choose by hand.
+          <Button
+            size="xs"
+            variant="outline"
+            className="gap-1.5 rounded-full bg-background/80 px-2.5 font-normal text-muted-foreground hover:text-foreground has-[>svg]:px-2.5 [&_svg:not([class*=size-])]:size-3.5"
+            onClick={onPickDesignSystem}
+          >
+            Choose design system
+            <ChevronRightIcon />
+          </Button>
         ) : (
           !hasBrief && (
             <Button size="sm" variant="outline" disabled={!canPrompt} onClick={() => onSend("/init")}>

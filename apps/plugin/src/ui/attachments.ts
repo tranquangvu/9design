@@ -45,7 +45,12 @@ export async function readImage(file: File): Promise<Attachment> {
 export interface TextFile {
   path: string;
   text: string;
+  /** The document it was read from (a PDF's text layer, a Word file), shown as that one file. */
+  from?: string;
 }
+
+/** An attached image; `from` names the PDF it is a page of, so the composer shows the PDF once. */
+export type AttachedImage = Attachment & { from?: string };
 
 const TEXT_FILE =
   /\.(md|mdx|markdown|txt|json|csv|tsv|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|vue|svelte|astro|svg|ya?ml|toml|xml)$/i;
@@ -119,7 +124,7 @@ export async function filesFromDrop(items: DataTransferItemList): Promise<File[]
 }
 
 export interface ReadResult {
-  images: Attachment[];
+  images: AttachedImage[];
   files: TextFile[];
   /** Explained to the user (quiet skips such as node_modules are counted, not listed). */
   skipped: string[];
@@ -149,10 +154,10 @@ export async function readAttached(
       const budget = MAX_IMAGES - have.images - out.images.length;
       try {
         const pdf = await readPdf(f, budget);
-        out.images.push(...pdf.images);
+        out.images.push(...pdf.images.map((image) => ({ ...image, from: path })));
         if (pdf.text && chars + pdf.text.length <= MAX_TEXT_TOTAL) {
           chars += pdf.text.length;
-          out.files.push({ path: `${path}.txt`, text: pdf.text });
+          out.files.push({ path: `${path}.txt`, text: pdf.text, from: path });
         }
         if (!pdf.images.length && !pdf.text)
           out.skipped.push(`${path}: no room for its pages (${MAX_IMAGES} images per message)`);
@@ -178,7 +183,7 @@ export async function readAttached(
         else {
           chars += text.length;
           // Markdown, so the model sees its headings and tables as such.
-          out.files.push({ path: `${path}.md`, text });
+          out.files.push({ path: `${path}.md`, text, from: path });
         }
       } catch (err) {
         out.skipped.push(`${path}: could not read the document (${err instanceof Error ? err.message : String(err)})`);

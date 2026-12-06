@@ -37,7 +37,16 @@ export function ConnectModelScreen() {
 /** A new project: the design system before the first design. */
 export function FirstRunDesignScreen() {
   const notice = useAppStore((s) => s.notice);
-  return <DesignSystemPanel state={null} send={app.send} error={notice} firstRun onSkip={app.skipDesignSystem} />;
+  return (
+    <DesignSystemPanel
+      state={null}
+      send={app.send}
+      error={notice}
+      firstRun
+      onSkip={app.skipDesignSystem}
+      onClose={() => app.closePanel(true)}
+    />
+  );
 }
 
 export function ModelsScreen() {

@@ -12,8 +12,8 @@ import {
   SquareSlashIcon,
   XIcon,
 } from "lucide-react";
-import type { Attachment, PromptContext, SkillSummary } from "@9design/shared";
-import { filesFromDrop, readAttached, type TextFile } from "./attachments";
+import type { PromptContext, SkillSummary } from "@9design/shared";
+import { filesFromDrop, readAttached, type AttachedImage, type TextFile } from "./attachments";
 import type { Command } from "./commands";
 import { Button } from "./components/ui/button";
 import {
@@ -63,7 +63,7 @@ export function Composer({
   skills: SkillSummary[];
   busy: boolean;
   context: PromptContext;
-  onSend: (text: string, attachments: Attachment[], files: TextFile[]) => void;
+  onSend: (text: string, attachments: AttachedImage[], files: TextFile[]) => void;
   onStop: () => void;
   picker: ReactNode;
   autoReview: boolean;
@@ -75,7 +75,7 @@ export function Composer({
   ready?: boolean;
 }) {
   const [text, setText] = useState("");
-  const [images, setImages] = useState<Attachment[]>([]);
+  const [images, setImages] = useState<AttachedImage[]>([]);
   const [files, setFiles] = useState<TextFile[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -171,14 +171,21 @@ export function Composer({
     text.startsWith("/") && !text.includes(" ")
       ? all.filter((c) => c.name.startsWith(text.toLowerCase())).slice(0, 8)
       : [];
-  // Files show grouped by the folder they came from.
+  // A PDF or Word file shows once, whatever it became (page images, its text); other files show
+  // grouped by the folder they came from.
+  const docs = [...new Set([...images, ...files].flatMap((a) => (a.from ? [a.from] : [])))];
   const groups = new Map<string, number>();
   for (const f of files) {
+    if (f.from) continue;
     const top = f.path.includes("/") ? `${f.path.split("/")[0]}/` : f.path;
     groups.set(top, (groups.get(top) ?? 0) + 1);
   }
   const removeGroup = (top: string) =>
-    setFiles((prev) => prev.filter((f) => (top.endsWith("/") ? !f.path.startsWith(top) : f.path !== top)));
+    setFiles((prev) => prev.filter((f) => f.from || (top.endsWith("/") ? !f.path.startsWith(top) : f.path !== top)));
+  const removeDoc = (doc: string) => {
+    setImages((prev) => prev.filter((a) => a.from !== doc));
+    setFiles((prev) => prev.filter((f) => f.from !== doc));
+  };
 
   return (
     <footer className="flex shrink-0 flex-col gap-2 px-2.5 pt-1 pb-2.5">
@@ -242,16 +249,29 @@ export function Composer({
             )}
           </span>
         </div>
-        {(images.length > 0 || groups.size > 0) && (
+        {(images.length > 0 || groups.size > 0 || docs.length > 0) && (
           <div className="flex flex-wrap gap-2 px-3 pt-2">
-            {images.map((a, i) => (
-              <div key={`i${i}`} className="relative">
-                <img
-                  src={`data:${a.mediaType};base64,${a.data}`}
-                  alt={a.name ?? "attachment"}
-                  className="size-12 rounded-lg border object-cover"
-                />
-                <RemoveChip label="Remove image" onClick={() => setImages(images.filter((_, j) => j !== i))} />
+            {images.map((a, i) =>
+              a.from ? null : (
+                <div key={`i${i}`} className="relative">
+                  <img
+                    src={`data:${a.mediaType};base64,${a.data}`}
+                    alt={a.name ?? "attachment"}
+                    className="size-12 rounded-lg border object-cover"
+                  />
+                  <RemoveChip label="Remove image" onClick={() => setImages(images.filter((_, j) => j !== i))} />
+                </div>
+              ),
+            )}
+            {docs.map((doc) => (
+              <div
+                key={`d${doc}`}
+                className="relative flex h-12 max-w-48 items-center gap-2 rounded-lg border bg-background px-2.5 text-xs"
+                title={doc}
+              >
+                <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 truncate">{doc.split("/").pop()}</span>
+                <RemoveChip label={`Remove ${doc}`} onClick={() => removeDoc(doc)} />
               </div>
             ))}
             {[...groups].map(([top, count]) => (

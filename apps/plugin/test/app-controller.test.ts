@@ -190,6 +190,26 @@ describe("prompts", () => {
     expect(sent.at(-1)).not.toHaveProperty("files");
   });
 
+  it("names an attached PDF once, not each page image and its text", () => {
+    const { app, sent, state } = setup();
+    const page = (n: number) => ({
+      mediaType: "image/png" as const,
+      data: "x",
+      name: `Guide.pdf, page ${n}`,
+      from: "brand/Guide.pdf",
+    });
+    app.sendPrompt(
+      "Use the guide",
+      [page(1), page(2), { mediaType: "image/png", data: "y" }],
+      [{ path: "brand/Guide.pdf.txt", text: "Colors", from: "brand/Guide.pdf" }],
+    );
+
+    expect(state().items).toEqual([{ kind: "user", text: "Use the guide\n📎 Guide.pdf · 1 image" }]);
+    const message = sent.at(-1) as { attachments: object[]; files: object[] };
+    expect(message.attachments).toHaveLength(3);
+    expect([...message.attachments, ...message.files].some((a) => "from" in a)).toBe(false);
+  });
+
   it("ignores prompts while a turn runs", () => {
     const { app, sent } = setup({ busy: true });
     app.sendPrompt("Again");

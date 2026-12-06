@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **No stock photos when you say so.** A prompt like "don't use Unsplash, draw the images" turns stock photos off for that prompt (or the whole project when you ask), and the companion refuses any photo or stock-site image while it is off, so the agent draws the imagery instead.
-- **Start a project from your materials.** A new file opens on the chat instead of the design-system step: describe the product and attach a brand guide (PDF or images), a brief (Word or PDF) or tokens, and 9design reads them, sets the design system up with the guide's exact colors, fonts and radius, records its rules in the project brief, then designs. "Choose the design system myself" opens the panel as before.
+- **Start a project from your materials.** A new file opens on the chat instead of the design-system step: describe the product and attach a brand guide (PDF or images), a brief (Word or PDF) or tokens, and 9design reads them, sets the design system up with the guide's exact colors, fonts and radius, records its rules in the project brief, then designs. "Choose design system" opens the panel as before.
 - **PDF attachments.** PDFs are read as page images (legible small print, up to 8 images per message) plus their text when they have any.
 - **Word attachments.** `.docx` briefs, requirements and meeting notes are read as Markdown text: headings, lists and tables included (images inside them are not sent; attach a PDF export for those).
 - Update notices suggest `npm i -g @9design/companion@latest --prefer-online`, which a stale npm cache cannot trip up.

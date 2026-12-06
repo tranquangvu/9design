@@ -192,8 +192,9 @@ export function DesignSystemPanel({
 
   return (
     <Panel
-      title={firstRun ? "Start with the design system" : "Design system"}
-      onClose={firstRun ? undefined : onClose}
+      title={firstRun ? "Choose design system" : "Design system"}
+      // Opened from the new file's chat: back returns there (the first prompt can still set the system up).
+      onClose={onClose}
       footer={
         <>
           {firstRun ? (
