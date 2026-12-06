@@ -6,7 +6,7 @@ import { Frame } from "@/components/frame";
 import {
   DesignSystemShot,
   FigmaMenuShot,
-  ModelsShot,
+  OnboardingShot,
   PairShot,
   PromptShot,
   RefineShot,
@@ -28,7 +28,7 @@ const STEPS = [
   { id: "install", label: "1. Install the companion" },
   { id: "plugin", label: "2. Add the Figma plugin" },
   { id: "pair", label: "3. Pair with the plugin" },
-  { id: "model", label: "4. Connect a model" },
+  { id: "model", label: "4. First-run steps" },
   { id: "system", label: "5. Set up the project" },
   { id: "design", label: "6. Describe a design" },
   { id: "refine", label: "7. Refine and ship" },
@@ -135,47 +135,62 @@ export default function GetStartedPage() {
             <Step id="pair" title="Pair with the plugin">
               <p>
                 The first time the plugin opens, the companion shows a six-digit code in the terminal where{" "}
-                <Code>9design</Code> runs (with the login item on macOS, in a dialog). Type it into the plugin. The
-                plugin remembers the connection on this computer, so you only do this once.
+                <Code>9design</Code> runs (with the login item on macOS, in a dialog). Type it into the plugin: it pairs
+                as soon as the sixth digit is in. The plugin remembers the connection on this computer, so you only do
+                this once; next time it just connects.
               </p>
               <PairShot />
               <p className="mt-5">
                 Only type it when you have just opened the plugin: the code, seen only on your computer, is how 9design
                 keeps web pages from using your companion. It works for 2 minutes and 3 tries; then click{" "}
-                <b className="text-ink">New code</b>. Prefer pasting? <Code>9design token</Code> prints the token, and{" "}
-                <b className="text-ink">Paste a token</b> takes it.
+                <b className="text-ink">Get a new code</b>. No terminal to show it in? <Code>9design token</Code> prints
+                a token, and <b className="text-ink">Paste a token instead</b> takes it.
+              </p>
+              <p className="mt-4">
+                If the companion is not running, the plugin says{" "}
+                <b className="text-ink">Start 9design on your computer</b> and connects by itself once it is.
               </p>
             </Step>
 
-            <Step id="model" title="Connect a model">
+            <Step id="model" title="First-run steps">
               <p>
-                The first time you open the plugin, it walks you through three steps: a model, a photo key and a Figma
-                token. The plugin won&apos;t take a prompt until a model is ready; choose one way in:
+                Once paired, the plugin walks you through three short steps, once per computer. Only the first is
+                required:
               </p>
-              <ul className="mt-3 list-disc space-y-2 pl-5 marker:text-faint">
+              <ol className="mt-3 list-decimal space-y-2 pl-5 marker:text-faint">
                 <li>
-                  <b className="text-ink">Your own plan.</b> Install Claude Code (<Code>claude</Code>, then{" "}
-                  <Code>/login</Code>) or Codex (<Code>codex login</Code>). 9design runs your signed-in CLI and never
-                  touches its login.
+                  <b className="text-ink">Model.</b> Choose what designs, then the default model for new prompts:
+                  <ul className="mt-2 list-disc space-y-2 pl-5">
+                    <li>
+                      <b className="text-ink">Your own plan.</b> Install Claude Code (<Code>claude</Code>, then{" "}
+                      <Code>/login</Code>) or Codex (<Code>codex login</Code>). 9design runs your signed-in CLI and
+                      never touches its login.
+                    </li>
+                    <li>
+                      <b className="text-ink">An API key.</b> Paste a key for Anthropic, OpenAI or Gemini. It is
+                      checked, then stored in your system keychain.
+                    </li>
+                    <li>
+                      <b className="text-ink">Any OpenAI-compatible endpoint.</b> OpenRouter, DeepSeek, Groq, or a local
+                      model in Ollama or LM Studio: a base URL, and a key if it needs one.
+                    </li>
+                  </ul>
                 </li>
                 <li>
-                  <b className="text-ink">An API key.</b> Paste a key for Anthropic, OpenAI or Gemini. It is checked,
-                  then stored in your system keychain.
+                  <b className="text-ink">Photos.</b> A free Unsplash or Pexels key, so photos match what each design
+                  describes. Skip it and designs use placeholder photos.
                 </li>
                 <li>
-                  <b className="text-ink">Any OpenAI-compatible endpoint.</b> OpenRouter, DeepSeek, Groq, or a local
-                  model in Ollama or LM Studio: a base URL, and a key if it needs one.
+                  <b className="text-ink">Comments.</b> A Figma personal access token (scope: file_comments) for{" "}
+                  <Code>/comments</Code>. Figma does not let plugins read comments, so this goes through Figma&apos;s
+                  API.
                 </li>
-              </ul>
-              <ModelsShot />
+              </ol>
+              <OnboardingShot />
               <p className="mt-5">
-                Pick the model for each prompt in the picker under the input. Switching keeps the conversation, so you
-                can draft with a strong model and iterate with a fast one.
-              </p>
-              <p className="mt-4">
-                The second step asks for a free Unsplash or Pexels key, so photos in your designs match what they show.
-                Skip it and designs use placeholder photos; add a key later under <b className="text-ink">Models</b>.
-                The third asks for a Figma personal access token for <Code>/comments</Code>, also optional.
+                Skipped something? Everything is under <b className="text-ink">Models</b> later. Pick the model for each
+                prompt in the picker under the input; switching keeps the conversation, so you can draft with a strong
+                model and iterate with a fast one.
               </p>
             </Step>
 

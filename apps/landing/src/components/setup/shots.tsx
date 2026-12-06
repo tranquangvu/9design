@@ -1,17 +1,19 @@
 import {
+  ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
+  Image as ImageIcon,
   KeyRound,
   Link2,
-  Plug,
+  ShieldCheck,
   Sparkles,
   SquareMousePointer,
   Terminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { siClaude, siGooglegemini, siOpenrouter } from "simple-icons";
 import { Logo } from "../logo";
 
 /**
@@ -20,17 +22,13 @@ import { Logo } from "../logo";
  */
 
 /**
- * The plate an illustration sits on: a soft panel with one hairline, so the white window inside it
- * reads as the subject. role="img" with the label keeps the fake interface text out of the
- * accessibility tree — it is a picture of a screen, not content to read.
+ * Where an illustration sits: the window alone, left-aligned, with no plate behind it. role="img" with
+ * the label keeps the fake interface text out of the accessibility tree — it is a picture of a
+ * screen, not content to read.
  */
 function Stage({ children, label }: { children: ReactNode; label: string }) {
   return (
-    <div
-      role="img"
-      aria-label={label}
-      className="mt-6 flex justify-center rounded-2xl border border-line bg-soft px-3 py-6 sm:px-8 sm:py-10"
-    >
+    <div role="img" aria-label={label} className="mt-6 flex">
       {children}
     </div>
   );
@@ -52,14 +50,6 @@ function Plugin({ title, children, width = "max-w-[340px]" }: { title: string; c
       </div>
       {children}
     </div>
-  );
-}
-
-function Mark({ path, hex }: { path: string; hex: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
-      <path d={path} fill={`#${hex}`} />
-    </svg>
   );
 }
 
@@ -134,67 +124,110 @@ export function FigmaMenuShot() {
 
 export function PairShot() {
   return (
-    <Stage label="The plugin asking for the pairing code, then connected">
-      <div className="flex w-full flex-col items-center gap-4 sm:flex-row sm:items-stretch sm:justify-center">
-        <Plugin title="9design">
-          <div className="flex flex-col items-center px-6 py-7 text-center">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-brand-soft text-brand">
-              <Plug className="size-4" />
-            </span>
-            <p className="mt-3 text-[14px] font-semibold">Enter the pairing code</p>
-            <p className="mt-1 text-muted">The 6-digit code in the terminal where 9design runs.</p>
-            <div className="mt-4 w-full rounded-lg border border-brand px-3 py-2 text-center font-mono tracking-[0.4em]">
-              482917
-            </div>
-            <span className="mt-3 w-full rounded-lg bg-brand py-2 font-medium text-white">Pair</span>
+    <Stage label="The plugin asking for the six-digit pairing code from the terminal">
+      <Plugin title="9design">
+        <div className="px-5 py-6">
+          <Logo className="size-9" />
+          <p className="mt-3 flex items-center gap-1.5 text-[14px] font-semibold">
+            <ShieldCheck className="size-3.5" /> Enter the pairing code
+          </p>
+          <p className="mt-1 text-muted">
+            The companion shows a 6-digit code in the terminal where 9design runs. Type it here. You only do this once.
+          </p>
+          <div className="mt-4 rounded-lg border border-brand px-3 py-2 text-center font-mono text-[15px] tracking-[0.4em]">
+            482917
           </div>
-        </Plugin>
-        <Plugin title="9design">
-          <div className="flex h-full flex-col items-center justify-center px-6 py-7 text-center">
-            <CircleCheck className="size-8 text-brand" />
-            <p className="mt-3 text-[14px] font-semibold">Connected</p>
-            <p className="mt-1 text-muted">Companion on this computer · v0.6</p>
-          </div>
-        </Plugin>
-      </div>
+          <span className="mt-3 block rounded-lg bg-brand py-2 text-center font-medium text-white">Pair</span>
+          <p className="mt-2.5 text-[11px] text-muted">Get a new code · Paste a token instead</p>
+        </div>
+      </Plugin>
     </Stage>
   );
 }
 
-export function ModelsShot() {
-  const rows: { name: string; icon: ReactNode; status: string; ready: boolean }[] = [
-    { name: "Claude Code", icon: <Mark {...siClaude} />, status: "Signed in · Max plan", ready: true },
-    { name: "Anthropic API", icon: <Mark {...siClaude} />, status: "Key saved", ready: true },
-    { name: "OpenAI API", icon: <KeyRound className="size-4 text-muted" />, status: "Add key", ready: false },
-    { name: "Gemini API", icon: <Mark {...siGooglegemini} />, status: "Add key", ready: false },
-    { name: "OpenAI-compatible", icon: <Mark {...siOpenrouter} />, status: "Add endpoint", ready: false },
-  ];
+/** The three first-run steps: the one in progress highlighted, a check on the ones already set up. */
+function Stepper({ at, done = [] }: { at: number; done?: number[] }) {
   return (
-    <Stage label="The Models panel with Claude Code signed in and an Anthropic key saved">
-      <Plugin title="Models" width="max-w-[400px]">
-        <ul>
-          {rows.map((r) => (
-            <li key={r.name} className="flex items-center gap-3 border-b border-line px-3 py-2.5">
-              <span className="flex size-7 items-center justify-center rounded-lg border border-line">{r.icon}</span>
-              <span className="font-medium">{r.name}</span>
-              <span
-                className={`ml-auto flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${
-                  r.ready ? "bg-brand-soft text-brand" : "border border-line text-muted"
-                }`}
-              >
-                {r.ready && <Check className="size-3" strokeWidth={3} />}
-                {r.status}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <div className="flex items-center gap-2 px-3 py-2.5 text-muted">
-          <span>Model for the next prompt</span>
-          <span className="ml-auto flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-ink">
-            <Mark {...siClaude} /> Claude Code · opus
+    <div className="flex items-center gap-1 text-[11px] whitespace-nowrap">
+      {["Model", "Photos", "Comments"].map((label, i) => (
+        <span key={label} className="flex items-center gap-1">
+          {i > 0 && <span className="h-px w-2 bg-line" />}
+          <span
+            className={`flex size-4 items-center justify-center rounded-full border text-[10px] ${
+              done.includes(i) ? "border-brand bg-brand text-white" : i === at ? "border-ink" : "border-line text-faint"
+            }`}
+          >
+            {done.includes(i) ? <Check className="size-2.5" strokeWidth={3} /> : i + 1}
           </span>
-        </div>
-      </Plugin>
+          <span className={i === at ? "font-medium" : "text-muted"}>{label}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Row({ icon, name, status, ready }: { icon: ReactNode; name: string; status: string; ready?: boolean }) {
+  return (
+    <div
+      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 whitespace-nowrap ${ready ? "border-brand/50" : "border-line"}`}
+    >
+      {icon}
+      <span className="font-medium">{name}</span>
+      <span
+        className={`ml-auto rounded-md px-1.5 py-0.5 text-[11px] ${ready ? "bg-brand-soft text-brand" : "bg-soft text-muted"}`}
+      >
+        {status}
+      </span>
+      {!ready && <span className="rounded-md border border-line px-1.5 py-0.5 text-[11px]">Add</span>}
+    </div>
+  );
+}
+
+/** First run: the model step (required) beside the photo step (optional). */
+export function OnboardingShot() {
+  return (
+    <Stage label="The first-run steps: choose a model, then add a photo key or skip">
+      <div className="flex w-full flex-col gap-4 md:flex-row md:items-start">
+        <Plugin title="Welcome to 9design">
+          <div className="flex flex-col gap-2 p-3">
+            <Stepper at={0} done={[0]} />
+            <p className="mt-1 font-semibold">Choose the model that designs</p>
+            <Row
+              icon={<CircleCheck className="size-3.5 text-brand" />}
+              name="Claude Code"
+              status="Signed in · max"
+              ready
+            />
+            <Row icon={<KeyRound className="size-3.5 text-muted" />} name="Anthropic API" status="No key" />
+            <Row icon={<KeyRound className="size-3.5 text-muted" />} name="OpenAI API" status="No key" />
+            <p className="mt-1 text-muted">Default model</p>
+            <span className="flex w-fit items-center gap-3 rounded-md border border-line px-2 py-1 whitespace-nowrap">
+              Claude Code · Default <ChevronDown className="size-3 text-faint" />
+            </span>
+          </div>
+          <div className="flex justify-end border-t border-line px-3 py-2">
+            <span className="flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 font-medium text-white">
+              Continue <ArrowRight className="size-3" />
+            </span>
+          </div>
+        </Plugin>
+        <Plugin title="Welcome to 9design">
+          <div className="flex flex-col gap-2 p-3">
+            <Stepper at={1} done={[0]} />
+            <p className="mt-1 font-semibold">Real photos for your designs</p>
+            <p className="text-muted">Add a free key and 9design finds a matching photo for each one.</p>
+            <Row icon={<ImageIcon className="size-3.5 text-muted" />} name="Unsplash" status="No key" />
+            <Row icon={<ImageIcon className="size-3.5 text-muted" />} name="Pexels" status="No key" />
+          </div>
+          <div className="flex items-center gap-1.5 border-t border-line px-3 py-2 whitespace-nowrap">
+            <span className="mr-auto px-1 py-1.5">Back</span>
+            <span className="rounded-lg border border-line px-2.5 py-1.5">Skip for now</span>
+            <span className="flex items-center gap-1 rounded-lg bg-brand/40 px-2.5 py-1.5 font-medium text-white">
+              Continue <ArrowRight className="size-3" />
+            </span>
+          </div>
+        </Plugin>
+      </div>
     </Stage>
   );
 }
@@ -341,7 +374,7 @@ function Composer({ text, chip }: { text: string; chip?: string }) {
 export function RefineShot() {
   return (
     <Stage label="A selected frame on the canvas and an edit request with the selection attached">
-      <div className="flex w-full flex-col items-center gap-4 sm:flex-row sm:items-start sm:justify-center">
+      <div className="flex w-full flex-col gap-4 sm:flex-row sm:items-start">
         <div className="w-full max-w-[260px]">
           <p className="mb-1 text-[11px] text-brand">Pricing</p>
           <div className="relative border border-brand bg-paper p-4">

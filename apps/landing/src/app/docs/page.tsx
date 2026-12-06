@@ -523,7 +523,7 @@ export default function DocsPage() {
                   ],
                   [
                     "Pairing was refused",
-                    "A wrong code three times, an expired code or two requests at once pause pairing for 10 seconds; then click New code",
+                    "A wrong code three times, an expired code or two requests at once pause pairing for 10 seconds; then click Get a new code",
                   ],
                   ["The prompt is disabled", "Connect a model in Models: a key, or Claude Code or Codex signed in"],
                   [
