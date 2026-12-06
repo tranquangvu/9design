@@ -41,6 +41,18 @@ describe("review numbering", () => {
 });
 
 describe("review prompt", () => {
+  it("does not let the reviewer file designs left out of its run as missing", () => {
+    const review = newReview([target], 3);
+    const prompt = reviewPrompt(review, [target], "Ember: Discover, It's a Match, Chat", "rubric", {
+      elsewhere: ["Discover", "It's a Match"],
+    });
+    expect(prompt).toContain('exist on the canvas but are not part of this review: "Discover", "It\'s a Match"');
+    expect(prompt).toMatch(/Do not report them as missing/);
+    expect(reviewPrompt(review, [target], "a home screen", "rubric", { elsewhere: [] })).not.toMatch(
+      /not part of this review/,
+    );
+  });
+
   it("tells the reviewer when photos are placeholders", () => {
     const review = newReview([target], 3);
     expect(reviewPrompt(review, [target], "a landing page", "rubric", { placeholderPhotos: true })).toMatch(

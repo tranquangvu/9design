@@ -152,7 +152,7 @@ export function reviewPrompt(
   targets: ReviewTarget[],
   request: string,
   rubric: string,
-  opts: { placeholderPhotos?: boolean; plan?: PlanContext } = {},
+  opts: { placeholderPhotos?: boolean; plan?: PlanContext; elsewhere?: string[] } = {},
 ): string {
   const what = targets
     .map(
@@ -168,7 +168,7 @@ export function reviewPrompt(
 ${what}
 
 The user asked for: "${request.slice(0, 600)}"
-Check that the design covers what they asked for.
+Check that the design covers what they asked for.${elsewhereNote(opts.elsewhere)}
 ${viewportNote(targets)}${plan}${opts.placeholderPhotos ? "\nThe photos are random placeholders (no photo service is set up), so their subjects cannot match the content. Judge photo slots by size, crop, placement and contrast with text, not by what they show, and do not file issues about a photo's subject.\n" : ""}
 ${
   verdict
@@ -183,6 +183,13 @@ Give a verdict for each by its number in \`verdicts\`, judged only by fresh scre
 <skill name="design-review">
 ${rubric}
 </skill>`;
+}
+
+/** Designs of the same request that exist but are not in this review: never "missing". */
+function elsewhereNote(names: string[] = []): string {
+  if (!names.length) return "";
+  const list = names.map((n) => `"${n}"`).join(", ");
+  return `\nThese designs of the same request exist on the canvas but are not part of this review: ${list}. Do not report them as missing; judge only the designs listed above.`;
 }
 
 /** The plan the design was built from: a missing section or a failed check is an issue like any other. */

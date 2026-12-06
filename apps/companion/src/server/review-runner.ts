@@ -23,6 +23,8 @@ const REVIEW_CANVAS_TOOLS: ToolName[] = ["screenshot", "check_design", "get_desi
 const REVIEW_LOCAL_TOOLS: LocalToolName[] = ["submit_review", "load_skill", "read_skill_file"];
 /** Other breakpoints of the reviewed designs, on top of the (at most three) designs themselves. */
 const MAX_VIEWPORTS = 3;
+/** Designs one reviewer turn looks at (each costs screenshots); more are reviewed in separate runs. */
+export const MAX_REVIEW_TARGETS = 3;
 
 /**
  * Design review (docs/architecture.md#design-review): review → fix → re-review. The reviewer runs
@@ -92,8 +94,10 @@ export class ReviewRunner {
     second?: { reviewer: ModelRef; label: string; note: string },
   ): Promise<Review | null> {
     let targets: ReviewTarget[];
+    // Designs of the same request left out of this run: the reviewer must not file them as missing.
+    let elsewhere: string[];
     try {
-      targets = await this.targets(ids);
+      ({ targets, elsewhere } = await this.targets(ids));
     } catch {
       return null;
     }
@@ -117,6 +121,7 @@ export class ReviewRunner {
           review,
           reviewPrompt(review, targets, request, rubric, {
             placeholderPhotos,
+            elsewhere,
             ...(plan ? { plan } : {}),
           }) + (second ? `\n\n${second.note}` : ""),
           model,
@@ -173,7 +178,7 @@ export class ReviewRunner {
         // the other versions are looked up again instead of kept by id.
         targets = targets.map((t, i) => ({ ...t, id: review.nodeIds[i] ?? t.id }));
         if (targets.some((t) => t.viewportOf)) {
-          targets = await this.targets(targets.flatMap((t) => (t.viewportOf ? [] : [t.id])));
+          ({ targets } = await this.targets(targets.flatMap((t) => (t.viewportOf ? [] : [t.id]))));
           review.nodeIds = targets.map((t) => t.id);
           review.names = targets.map((t) => t.name);
         }
@@ -220,17 +225,20 @@ export class ReviewRunner {
 
   /**
    * The Figma frames to review: existing nodes, without ones nested in another target, plus the
-   * other widths of a responsive design (where layouts actually break).
+   * other widths of a responsive design (where layouts actually break). At most MAX_REVIEW_TARGETS
+   * designs, the newest; `elsewhere` names the ones left out.
    */
-  private async targets(ids: string[]): Promise<ReviewTarget[]> {
+  private async targets(ids: string[]): Promise<{ targets: ReviewTarget[]; elsewhere: string[] }> {
     const unique = [...new Set(ids)];
     const info = (await this.conn.callTool("node_info", { ids: unique }, "agent")) as {
       nodes: (ReviewTarget & { top?: string })[];
     };
     const found = info.nodes.filter((n) => n.width >= 40 && n.height >= 40);
     const foundIds = new Set(found.map((n) => n.id));
-    const primary = found.filter((n) => !n.top || n.top === n.id || !foundIds.has(n.top)).slice(-3);
-    return [...primary, ...(await this.otherViewports(primary))];
+    const roots = found.filter((n) => !n.top || n.top === n.id || !foundIds.has(n.top));
+    const primary = roots.slice(-MAX_REVIEW_TARGETS);
+    const elsewhere = roots.slice(0, -MAX_REVIEW_TARGETS).map((n) => n.name);
+    return { targets: [...primary, ...(await this.otherViewports(primary))], elsewhere };
   }
 
   /** The same designs at their other breakpoints, newest first, at most MAX_VIEWPORTS of them. */

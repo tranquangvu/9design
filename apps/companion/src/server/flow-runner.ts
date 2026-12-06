@@ -10,6 +10,7 @@ import { JOB_TOOLS } from "../tool-scope";
 import { flowPageContext } from "../plan";
 import { createSession, loadSession, saveSession, summary, type Session } from "../sessions";
 import type { Connection } from "./connection";
+import { MAX_REVIEW_TARGETS } from "./review-runner";
 import { errorText, STOPPED } from "./util";
 
 const PAGE_LABELS = { flow: "Page", responsive: "Version", states: "State", directions: "Direction" } as const;
@@ -155,11 +156,14 @@ export class FlowRunner {
         await this.buildPage(flow, page, sessionId, model);
       }
       // The other screens, reviewed together once they are all built: one reviewer turn and one fix round
-      // for the flow instead of a pair per screen (each re-reads the whole conversation).
-      if (flow.status === "building" && this.toReview.length && !this.stopRequested) {
-        const ids = flow.pages.flatMap((p) => (p.frameId && this.toReview.includes(p.frameId) ? [p.frameId] : []));
-        const names = flow.pages.filter((p) => p.frameId && ids.includes(p.frameId)).map((p) => p.name);
-        const review = await this.conn.reviews.run(sessionId, ids, `${flow.name}: ${names.join(", ")}`, model, 1);
+      // per group of screens instead of a pair per screen (each re-reads the whole conversation). A
+      // reviewer looks at MAX_REVIEW_TARGETS screens at most, so larger flows are reviewed in groups:
+      // one run with them all would review only the last ones and report the others as missing.
+      const ids = flow.pages.flatMap((p) => (p.frameId && this.toReview.includes(p.frameId) ? [p.frameId] : []));
+      for (let i = 0; i < ids.length && flow.status === "building" && !this.stopRequested; i += MAX_REVIEW_TARGETS) {
+        const group = ids.slice(i, i + MAX_REVIEW_TARGETS);
+        const names = flow.pages.filter((p) => p.frameId && group.includes(p.frameId)).map((p) => p.name);
+        const review = await this.conn.reviews.run(sessionId, group, `${flow.name}: ${names.join(", ")}`, model, 1);
         if (review?.status === "stopped" || this.stopRequested) flow.status = "paused";
       }
       if (flow.status === "building") await this.finish(flow);
