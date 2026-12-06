@@ -542,12 +542,16 @@ function FontSelect({
  * pagination. Muted surfaces and gray text show the base color, the rest the theme.
  */
 function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
-  const p = STYLE_PRESETS.find((s) => s.id === ds.style)!.preview as (typeof STYLE_PRESETS)[number]["preview"] & {
+  const preset = STYLE_PRESETS.find((s) => s.id === ds.style)!.preview as (typeof STYLE_PRESETS)[number]["preview"] & {
     upper?: boolean;
     filledInputs?: boolean;
     underlineInputs?: boolean;
     shadow?: string;
   };
+  // Every component at the style's sm size (one step under its default control), so the sample
+  // stays short; text keeps the style's own size, with one smaller step for labels and captions.
+  const p = { ...preset, control: preset.control - 4, cardPadding: Math.round(preset.cardPadding * 0.75) };
+  const fs = (step = 0) => `${Math.max(10, p.fontSize + step)}px`;
   const r = (key: Parameters<typeof radiusPx>[0], h = 0) => `${radiusPx(key, ds.radius, h)}px`;
   const font = `"${ds.font}", Inter, system-ui, sans-serif`;
   const heading = `"${ds.headingFont ?? ds.font}", Inter, system-ui, sans-serif`;
@@ -563,12 +567,12 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
     display: "inline-flex",
     alignItems: "center",
     height: `${p.control}px`,
-    padding: `0 ${p.upper ? 20 : 12}px`,
+    padding: `0 ${p.upper ? 14 : 10}px`,
     borderRadius: r(p.controlRadius, p.control),
     background: bg,
     color: fg,
     border: `1px solid ${border}`,
-    fontSize: `${p.fontSize}px`,
+    fontSize: fs(),
     fontWeight: p.upper ? 600 : 500,
     letterSpacing: p.upper ? "0.1em" : "normal",
     fontFamily: font,
@@ -591,14 +595,14 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
     textTransform: p.upper ? "uppercase" : "none",
     letterSpacing: p.upper ? "0.06em" : "normal",
   });
-  const small = { color: c["muted-foreground"], fontSize: `${p.fontSize - 1}px` };
+  const small = { color: c["muted-foreground"], fontSize: fs(-1) };
   const badge = (bg: string, fg: string, border = "transparent"): CSSProperties => ({
     background: bg,
     color: fg,
     border: `1px solid ${border}`,
     borderRadius: r(p.upper ? "none" : "4xl", 20),
     padding: "1px 8px",
-    fontSize: "11px",
+    fontSize: fs(-2),
     fontWeight: 500,
     whiteSpace: "nowrap",
   });
@@ -629,8 +633,14 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
     alignItems: "center",
     gap: "6px",
     color: c["muted-foreground"],
-    fontSize: `${p.fontSize}px`,
+    fontSize: fs(),
     minWidth: 0,
+  };
+  const fieldLabel: CSSProperties = {
+    marginBottom: "4px",
+    fontSize: fs(-1),
+    fontWeight: p.upper ? 600 : 500,
+    letterSpacing: p.upper ? "0.08em" : "normal",
   };
   const row = (gap = 8): CSSProperties => ({ display: "flex", alignItems: "center", gap: `${gap}px` });
 
@@ -638,7 +648,7 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
     <div className="flex flex-col items-start gap-1">
       <div
         className="flex w-full flex-col gap-3 rounded-lg border p-4"
-        style={{ background: c.background, color: c.foreground, fontFamily: font, fontSize: `${p.fontSize}px` }}
+        style={{ background: c.background, color: c.foreground, fontFamily: font, fontSize: fs() }}
       >
         <div style={card}>
           <div style={{ ...row(), justifyContent: "space-between" }}>
@@ -648,10 +658,17 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
             </div>
             <span style={badge(c.primary, c["primary-foreground"])}>{label("New")}</span>
           </div>
-          <div style={row()}>
-            <div style={{ ...field, flex: 1 }}>my-first-app</div>
-            <div style={{ ...field, width: "40%", justifyContent: "space-between", color: c.foreground }}>
-              Production <span style={{ color: c["muted-foreground"] }}>▾</span>
+          {/* Labelled fields, so an underlined (Sera) or borderless input still reads as one. */}
+          <div style={{ ...row(), alignItems: "flex-end" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={fieldLabel}>{label("Project name")}</div>
+              <div style={field}>my-first-app</div>
+            </div>
+            <div style={{ width: "40%" }}>
+              <div style={fieldLabel}>{label("Environment")}</div>
+              <div style={{ ...field, justifyContent: "space-between", color: c.foreground }}>
+                Production <span style={{ color: c["muted-foreground"] }}>▾</span>
+              </div>
             </div>
           </div>
           <div style={row()}>
@@ -660,8 +677,8 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
             <span style={{ flex: 1 }} />
             <span
               style={{
-                width: "32px",
-                height: "18px",
+                width: "30px",
+                height: "16px",
                 borderRadius: round,
                 background: c.primary,
                 display: "flex",
@@ -669,7 +686,7 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
                 padding: "1px",
               }}
             >
-              <span style={{ width: "16px", height: "16px", borderRadius: round, background: c.background }} />
+              <span style={{ width: "14px", height: "14px", borderRadius: round, background: c.background }} />
             </span>
           </div>
           <div
@@ -694,7 +711,7 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
                 alignSelf: "flex-start",
                 padding: "2px",
                 background: c.muted,
-                borderRadius: r(p.controlRadius, 26),
+                borderRadius: r(p.controlRadius, p.control),
               }}
             >
               {["Members", "Invites", "Billing"].map((t, i) => (
@@ -707,7 +724,7 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
                     color: i === 0 ? c.foreground : c["muted-foreground"],
                     boxShadow: i === 0 ? `0 1px 2px rgba(0,0,0,.08)` : "none",
                     fontWeight: 500,
-                    fontSize: `${p.fontSize - 1}px`,
+                    fontSize: fs(-1),
                   }}
                 >
                   {label(t)}
@@ -801,15 +818,15 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
                 <span
                   key={t}
                   style={{
-                    width: "26px",
-                    height: "26px",
+                    width: `${p.control}px`,
+                    height: `${p.control}px`,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    borderRadius: r(p.controlRadius, 26),
+                    borderRadius: r(p.controlRadius, p.control),
                     border: `1px solid ${i === 1 ? c.border : "transparent"}`,
                     color: i === 0 || i === 4 ? c["muted-foreground"] : c.foreground,
-                    fontSize: `${p.fontSize - 1}px`,
+                    fontSize: fs(-1),
                   }}
                 >
                   {t}
