@@ -383,6 +383,8 @@ export interface FakeFigma {
     setPluginData(key: string, value: string): void;
   };
   gridStyle(name: string): { id: string; name: string };
+  /** Modes a collection may have, as on Figma's plans (the Free plan allows 1); reset lifts it. */
+  limitModes(count: number): void;
   reset(): void;
 }
 
@@ -402,6 +404,7 @@ export function installFakeFigma(): FakeFigma {
     return node;
   };
   const collections: FakeCollection[] = [];
+  let modeLimit = Infinity;
   const variables: FakeVariable[] = [];
   const textStyles: { id: string; name: string; fontName: unknown; getPluginData?: (key: string) => string }[] = [];
   const paintStyles: { id: string; name: string; paints: unknown[] }[] = [];
@@ -438,6 +441,8 @@ export function installFakeFigma(): FakeFigma {
       getPluginData: (key) => data.get(key) ?? "",
       setPluginData: (key, value) => void data.set(key, value),
       addMode(modeName) {
+        // Figma's own wording, from a file on the Free plan.
+        if (this.modes.length >= modeLimit) throw new Error(`in addMode: Limited to ${modeLimit} modes only`);
         const modeId = `mode-${this.modes.length + 1}`;
         this.modes.push({ modeId, name: modeName });
         return modeId;
@@ -680,7 +685,11 @@ export function installFakeFigma(): FakeFigma {
       style.name = name;
       return style;
     },
+    limitModes(count) {
+      modeLimit = count;
+    },
     reset() {
+      modeLimit = Infinity;
       page.children = [];
       page.selection = [];
       nodes.clear();

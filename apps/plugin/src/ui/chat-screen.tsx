@@ -16,7 +16,7 @@ import { PlanCard } from "./plan";
 import { ReviewCard } from "./review";
 import { SessionsMenu } from "./sessions";
 import { app, useAppStore } from "./store/instance";
-import { selectCanPrompt, selectSkills, selectWorking } from "./store/selectors";
+import { selectCanPrompt, selectNeedsDesignSystem, selectSkills, selectWorking } from "./store/selectors";
 
 /**
  * The chat: header, transcript, the plan/flow/review cards and the composer. Each part reads only the
@@ -127,8 +127,17 @@ function UpdateNotice() {
 function FirstSteps() {
   const canPrompt = useAppStore(selectCanPrompt);
   const hasBrief = useAppStore((s) => !!s.workspace?.brief.trim());
+  const newProject = useAppStore(selectNeedsDesignSystem);
 
-  return <GettingStarted canPrompt={canPrompt} hasBrief={hasBrief} onSend={(text) => app.sendPrompt(text)} />;
+  return (
+    <GettingStarted
+      canPrompt={canPrompt}
+      hasBrief={hasBrief}
+      newProject={newProject}
+      onSend={(text) => app.sendPrompt(text)}
+      onPickDesignSystem={() => app.openPanel("design")}
+    />
+  );
 }
 
 function PlanStatus() {

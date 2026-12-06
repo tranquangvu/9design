@@ -198,9 +198,11 @@ export default function DocsPage() {
 
             <DocSection id="design-system" title="Design system">
               <p>
-                Every design binds to tokens, so a project gets a design system before its first design. Choose it with
-                the <b className="text-ink">Design</b> button, the way shadcn/ui&apos;s project builder works, with a
-                live preview:
+                Every design binds to tokens, so a project gets a design system before its first design. In a new file,
+                describe the product and attach your brand guide (PDF or images), brief (Word or PDF) or tokens: 9design
+                reads them, sets the design system and the project brief up from them, then designs. Or choose it
+                yourself with the <b className="text-ink">Design</b> button, the way shadcn/ui&apos;s project builder
+                works, with a live preview:
               </p>
               <Bullets>
                 <li>Style: Vega, Nova, Maia, Lyra, Mira, Luma, Sera or Rhea.</li>

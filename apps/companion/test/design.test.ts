@@ -15,12 +15,16 @@ import {
   type DesignSystem,
 } from "@9design/shared";
 import { componentsHtml, instanceResolver } from "../src/design/components";
+import { DEFAULT_ICONS } from "../src/design/icons";
+import { KIT_REFERENCE } from "../src/design/kit";
 import {
   applyPayload,
   designCss,
   designSystemPrompt,
   htmlDesign,
+  ICON_NAMES,
   iconName,
+  KIT_ICON_NAMES,
   loadDesignSystem,
   radiusScale,
   saveDesignSystem,
@@ -199,6 +203,19 @@ describe("design system: choices and tokens", () => {
     expect(prompt).toContain("ri:arrow-down-s-line");
     expect(prompt).not.toContain("ICON(");
     expect(iconName(ds({ icons: "phosphor" }), "chevron-down")).toBe("ph:caret-down");
+    expect(iconName(ds({ icons: "tabler" }), "circle-alert")).toBe("tabler:alert-circle");
+  });
+
+  it("names every icon the kit draws in every icon library", () => {
+    // Every name the kit, the components, the style guide and the default icon components use.
+    const used = new Set<string>(DEFAULT_ICONS);
+    for (const [, name] of KIT_REFERENCE.matchAll(/ICON\(([a-z0-9-]+)\)/g)) used.add(name!);
+    const drawn = [STYLE_PRESETS.map((s) => componentsHtml(ds(), s.id)).join(""), styleGuideHtml(ds(), "Kit")];
+    for (const [, name] of drawn.join("").matchAll(/lucide:([a-z0-9-]+)/g)) used.add(name!);
+    for (const name of used) expect(KIT_ICON_NAMES, name).toContain(name);
+    // A name missing from a library falls through as Lucide's and draws a placeholder there.
+    for (const library of Object.values(ICON_NAMES))
+      expect(Object.keys(library).sort()).toEqual([...KIT_ICON_NAMES].sort());
   });
 
   it("compiles the theme and component kit for every style", async () => {

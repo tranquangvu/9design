@@ -19,6 +19,7 @@ import {
 } from "@9design/shared";
 import { loadConfig, type Config } from "../src/config";
 import { browserPool, findBrowser } from "../src/html/browser";
+import { loadDesignSystem } from "../src/design/system";
 import { readExample } from "../src/examples";
 import { readMemory } from "../src/memory";
 import { workspaceSections } from "../src/prompt";
@@ -351,6 +352,7 @@ describe("agent turn", () => {
       "remember",
       "save_example",
       "load_example",
+      "write_project_brief",
       "plan_design",
     ]);
     // sticky_notes is FigJam-only and refuses in a design file: its schema is not sent here.
@@ -900,7 +902,13 @@ describe("design system setup", () => {
           {
             type: "tool_use",
             name: "set_design_system",
-            input: { brandColor: "#1F4D3A", font: "Inter", radius: 0.75 },
+            input: {
+              brandColor: "#1F4D3A",
+              font: "Inter",
+              radius: 0.75,
+              // Exact colors from a brand guide: kept as overrides of the generated tokens.
+              overrides: { light: { background: "#FAF7F2", destructive: "#D14751" } },
+            },
           },
         ],
       },
@@ -909,6 +917,8 @@ describe("design system setup", () => {
     p.prompt("a landing page for a yoga studio");
     await p.next("turn_end");
     expect(api.requests[start]!.system[1].text).toContain("# Design system (none yet)");
+    // A new project reads the user's materials first and records their rules in the brief.
+    expect(api.requests[start]!.system[1].text).toMatch(/Read everything first.*view_attachment.*write_project_brief/s);
     // Applied during the turn (not deferred to after it), and the model gets the tokens back right away.
     expect(calls.find((c) => c.name !== "use_page")).toMatchObject({ name: "apply_design_system" });
     // The style guide is drawn in the background: the user is put back on their page for the design.
@@ -920,6 +930,9 @@ describe("design system setup", () => {
       content: expect.stringContaining("# Design system (set up by the user"),
     });
     expect(result.is_error).toBeFalsy();
+    const saved = (await loadDesignSystem("proj-ds-model"))!.system;
+    expect(saved).toMatchObject({ brandColor: "#1F4D3A", radius: 0.75 });
+    expect(saved.overrides).toEqual({ light: { background: "#FAF7F2", destructive: "#D14751" } });
     p.close();
   });
 
@@ -1081,6 +1094,10 @@ describe("design system setup", () => {
       p.prompt("hello");
       await p.next("turn_end");
       expect(api.requests[start]!.system[1].text).toContain("# Design system (none yet)");
+      // A new project reads the user's materials first and records their rules in the brief.
+      expect(api.requests[start]!.system[1].text).toMatch(
+        /Read everything first.*view_attachment.*write_project_brief/s,
+      );
       p.close();
     } finally {
       process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";

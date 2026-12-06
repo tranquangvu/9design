@@ -64,8 +64,12 @@ export async function applyDesignSystem(input: ApplyDesignSystemInput): Promise<
         const id = collection!.addMode(name);
         mode = { modeId: id, name };
       } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        // Figma's Free (Starter) plan allows one mode per collection: say so in the user's terms.
         warnings.push(
-          `Could not add the "${name}" mode (${err instanceof Error ? err.message : err}); its values were skipped.`,
+          /limited to \d+ modes?/i.test(message)
+            ? `This file's Figma plan allows one mode per variable collection, so "${input.collection}" has ${input.modes[0]} only and the ${name} values were not added (a paid plan keeps both).`
+            : `Could not add the "${name}" mode (${message}); its values were skipped.`,
         );
       }
     }

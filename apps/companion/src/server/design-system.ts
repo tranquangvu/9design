@@ -285,7 +285,8 @@ async function writeDesignSystem(
     text: `Design system applied: ${applied.variables} variables, ${applied.textStyles} text styles${made}${guide}.`,
   });
   warnings.push(...(applied.warnings ?? []));
-  if (warnings.length) conn.send({ type: "error", message: warnings.slice(0, 3).join(" ") });
+  // Several components can hit the same problem (one missing icon): say it once.
+  if (warnings.length) conn.send({ type: "error", message: [...new Set(warnings)].slice(0, 3).join(" ") });
   return undefined;
 }
 

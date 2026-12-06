@@ -1,5 +1,9 @@
 # Credits
 
+## PDF.js
+
+The plugin reads attached PDFs with PDF.js (`pdfjs-dist`, bundled into `apps/plugin/dist/ui.html`), Copyright Mozilla Foundation, licensed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
 ## shadcn/ui
 
 `packages/shared/src/themes.ts` contains color values generated from shadcn/ui's registry themes (`apps/v4/registry/themes.ts`), converted to hex. The style presets (names, descriptions and component metrics in `packages/shared/src/design.ts` and `apps/companion/src/design/kit.ts`) follow shadcn/ui's project builder.

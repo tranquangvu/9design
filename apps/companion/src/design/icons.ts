@@ -12,7 +12,7 @@ import { htmlDesign, iconName, loadDesignSystem, saveDesignSystem, STYLE_GUIDE_P
  */
 
 /** Icons made with the design system (lucide names, mapped to the project's icon library). */
-const DEFAULT_ICONS = [
+export const DEFAULT_ICONS = [
   "info",
   "circle-check",
   "circle-alert",

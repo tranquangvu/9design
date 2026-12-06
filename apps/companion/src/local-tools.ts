@@ -8,6 +8,7 @@ import {
   ICON_LIBRARIES,
   resolveColors,
   STYLE_PRESETS,
+  THEME_TOKENS,
   type CanvasToolName,
   type DesignPlan,
   type DesignSystem,
@@ -55,6 +56,8 @@ import { projectDir } from "./sessions";
 import { loadSkills, readSkillFile, skillBriefing } from "./skills";
 
 const READ_ATTACHMENT_CHARS = 40_000;
+/** Token colors a model may set exactly (set_design_system overrides): known Theme tokens, #RRGGBB. */
+const TOKEN_COLORS = z.partialRecord(z.enum(THEME_TOKENS), z.string().regex(/^#[0-9a-fA-F]{6}$/));
 /** Code Connect files per export: the file's own components, not every icon in it. */
 const MAX_CODE_CONNECT = 24;
 
@@ -909,8 +912,14 @@ export const LOCAL_TOOLS = {
         .describe(
           "Optional native kits (iOS, Material 3) app screens may start from; app screens are otherwise designed freely",
         ),
+      overrides: z
+        .object({ light: TOKEN_COLORS.optional(), dark: TOKEN_COLORS.optional() })
+        .optional()
+        .describe(
+          "Exact token colors the brand prescribes (from a style guide, tokens or existing screens), per appearance: e.g. background, foreground, muted-foreground, border, destructive. They win over the generated values and are merged with the ones already set",
+        ),
     }),
-    async run(changes, ctx) {
+    async run({ overrides, ...changes }, ctx) {
       if (!ctx.setDesignSystem) throw new Error("Not available here.");
       const current = (await loadDesignSystem(ctx.projectId))?.system ?? DEFAULT_DESIGN_SYSTEM;
       const fonts = new Set(FONTS.map((f) => f.family));
@@ -924,6 +933,14 @@ export const LOCAL_TOOLS = {
         ...current,
         ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)),
       } as DesignSystem;
+      if (overrides) {
+        const merged: NonNullable<DesignSystem["overrides"]> = {};
+        for (const mode of ["light", "dark"] as const) {
+          const tokens = { ...current.overrides?.[mode], ...overrides[mode] };
+          if (Object.keys(tokens).length) merged[mode] = tokens;
+        }
+        next.overrides = merged;
+      }
       return ctx.setDesignSystem(next);
     },
   }),
@@ -1066,7 +1083,8 @@ export const LOCAL_TOOLS = {
   }),
 
   write_project_brief: define({
-    description: "Write the project's PROJECT.md brief (replaces the existing one). Only used by /init.",
+    description:
+      "Write the project's PROJECT.md brief, which every later turn reads (it replaces the existing one: keep what still holds). Used by /init, and in a new project to record what the user's materials require: the product and its audience, voice and copy rules, the brand's colors, type, logo use and imagery, components and layout rules, do's and don'ts. Not for one-off requests.",
     schema: z.object({ markdown: z.string().min(20).max(20_000) }),
     async run({ markdown }, ctx) {
       await writePrivate(join(projectDir(ctx.projectId), "PROJECT.md"), markdown.trim() + "\n");
@@ -1114,6 +1132,7 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "remember",
   "save_example",
   "load_example",
+  "write_project_brief",
   "plan_design",
 ];
 

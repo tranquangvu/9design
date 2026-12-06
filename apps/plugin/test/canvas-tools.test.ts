@@ -570,6 +570,16 @@ describe("design system: layout grid styles", () => {
     expect((await figma.getLocalGridStylesAsync()).length).toBe(3);
   });
 
+  it("says so in plain words when the file's plan allows a single mode", async () => {
+    fake.limitModes(1);
+    const result = await applyDesignSystem({ ...payload(), modes: ["Dark", "Light"] });
+    expect(result.warnings).toEqual([
+      `This file's Figma plan allows one mode per variable collection, so "Theme" has Dark only and the Light values were not added (a paid plan keeps both).`,
+    ]);
+    const theme = (await figma.variables.getLocalVariableCollectionsAsync()).find((c) => c.name === "Theme")!;
+    expect(theme.modes.map((m) => m.name)).toEqual(["Dark"]);
+  });
+
   it("never overwrites a grid style the designer made", async () => {
     const theirs = fake.gridStyle("grid/desktop");
     await expect(applyDesignSystem(payload(false))).rejects.toThrow(/grid style "grid\/desktop"/);

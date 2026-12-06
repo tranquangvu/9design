@@ -42,7 +42,7 @@ What 9design does, in more detail than the [README](../README.md). How each part
 | A request with nothing selected | A new design, placed to the right of existing content |
 | A request with layers selected | The agent edits only those layers: small changes in place (`update`), restyles by rewriting the selection's HTML in place (it keeps its position, sizing and name). Quick suggestions appear under the input |
 | "Give me 3 options for…" | Three variants side by side |
-| **Design** button | Choose the project's design system and apply it to the file. A file without one gets one before its first design (the agent picks what fits the request, or the default), so every design is bound to tokens |
+| **Design** button | Choose the project's design system and apply it to the file. A new file opens on the chat instead: describe the product and attach a brand guide (PDF or images), a brief (Word or PDF) or tokens, and the agent sets the design system and the project brief up from them before its first design (or applies the default), so every design is bound to tokens |
 | `/init` | Reads pages, styles, variables and components, then writes `PROJECT.md` |
 | `/remember Our buttons use sentence case` | Saves to project memory, without a model call |
 | `/example dashboard` | Keeps the selected design as an example of how this project should look; later designs follow it |

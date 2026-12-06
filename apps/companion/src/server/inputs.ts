@@ -6,11 +6,28 @@ import { isDataFile } from "../data-files";
  * trusted to be ours (pairing token), but its payloads still come from the user's files.
  */
 
-const MAX_ATTACHMENTS = 4;
+/** A few screenshots, or a multi-page PDF the plugin read as page images. */
+const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_CHARS = 6_000_000; // base64 of a ~4.5 MB image
 const ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
-type RawAttachment = { mediaType: ScreenshotResult["mediaType"]; data: string; width: number; height: number };
+type RawAttachment = {
+  mediaType: ScreenshotResult["mediaType"];
+  data: string;
+  name?: unknown;
+  width: number;
+  height: number;
+};
+
+/** A file name as the model sees it: one line, no markup, short. */
+const cleanName = (name: unknown) =>
+  typeof name === "string"
+    ? name
+        .replace(/[\p{Cc}<>]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120)
+    : "";
 
 /** Keep well-formed images within the size limits the model APIs accept. */
 export function acceptAttachments(list: unknown[]): ScreenshotResult[] {
@@ -27,13 +44,18 @@ export function acceptAttachments(list: unknown[]): ScreenshotResult[] {
         typeof x.height === "number"
       );
     })
-    .map((a) => ({
-      kind: "image" as const,
-      mediaType: a.mediaType,
-      base64: a.data,
-      width: Math.round(a.width),
-      height: Math.round(a.height),
-    }));
+    .map((a) => {
+      const name = cleanName(a.name);
+      return {
+        kind: "image" as const,
+        mediaType: a.mediaType,
+        base64: a.data,
+        width: Math.round(a.width),
+        height: Math.round(a.height),
+        // The model sees which file (and which PDF page) the image is.
+        ...(name ? { text: `Attachment: ${name}` } : {}),
+      };
+    });
 }
 
 const MAX_FILES = 200;
@@ -77,7 +99,9 @@ export function checkScope(scope: MemoryScope): MemoryScope {
 
 /** The prompt block that points the model at the images attached to this message. */
 export function attachmentsNote(attachments: ScreenshotResult[]): string {
-  return `\n\n<attachments>The user attached ${attachments.length} image(s) to this message (${attachments.map((a, i) => `${i + 1}: ${a.width}×${a.height}`).join(", ")}). Look at them with view_attachment before designing; use them as the reference the user means (recreate, take inspiration from, or follow the sketch, as they ask). A logo or brand image the user wants in their designs: save it with save_brand_asset and place it with <img src="asset:<name>">.</attachments>`;
+  const label = (a: ScreenshotResult, i: number) =>
+    `${i + 1}: ${a.text?.startsWith("Attachment: ") ? `${a.text.slice(12)}, ` : ""}${a.width}×${a.height}`;
+  return `\n\n<attachments>The user attached ${attachments.length} image(s) to this message (${attachments.map(label).join("; ")}). Look at them with view_attachment before designing; use them as the reference the user means (recreate, take inspiration from, or follow the sketch, as they ask). Pages of a PDF (a brand guide, a brief) come as images, its text, when it has any, as an attached file: read every page. A logo or brand image the user wants in their designs: save it with save_brand_asset and place it with <img src="asset:<name>">.</attachments>`;
 }
 
 /** The prompt block that lists the text files attached to this message (at most 120 by name). */

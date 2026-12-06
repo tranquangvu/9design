@@ -466,7 +466,12 @@ Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
  * product before its first design, so that design and every later one bind to tokens.
  */
 export const NO_DESIGN_SYSTEM_PROMPT = `# Design system (none yet)
-This project has no design system yet. Before the first new design in it, call set_design_system with choices that fit the product and the request: style (web pages), brandColor (the brand's main color, or a base color and accent for a neutral product), font and headingFont, radius, mode, and platforms only when app screens should start from a native iOS or Material kit. It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
+This project has no design system yet. Set it up before the first new design, from what the user gives you:
+1. Read everything first: the request, every attachment (view_attachment for images and PDF pages, read_attachment for files and a PDF's text) and any link to the brand's site (brand_from_url). A brand or style guide is the source of truth: take its exact values, never "something close" to them.
+2. Call set_design_system with choices that fit the product and the request: brandColor (the brand's main color, its exact hex when given, or a base color and accent for a neutral product), font and headingFont (the brand's fonts, or the closest curated ones), radius (from its corners and buttons), mode (the appearance the brand lives in), style (web pages), icons (closest to its iconography), and platforms only when app screens should start from a native iOS or Material kit. Put every other exact color the brand prescribes in overrides for that appearance (background, foreground, muted-foreground, border, destructive, …). Attached design tokens (a Tailwind/shadcn CSS file or tokens JSON) go through import_tokens instead. Then tell the user, in a line each, what you took from their materials and what you could not match.
+3. When the materials say more than colors and type (the product, its audience, voice, logo use, imagery, layout and component rules, do's and don'ts), record them with write_project_brief so every later design follows them.
+4. Then design. When a plan is shown first, it comes after step 1: its direction names these design-system choices, and steps 2 and 3 run once it is approved.
+It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
 
 /**
  * The design-system section for a project that keeps the file's own system: the model designs with
@@ -479,36 +484,165 @@ const title = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 const accentLabel = (ds: DesignSystem) =>
   ds.brandColor ? `brand color ${ds.brandColor}` : ds.accent ? `${title(ds.accent)} accent` : "neutral primary";
 
-/** Lucide names the kit and style guide use, in the libraries that name them differently (by Iconify prefix). */
-const ICON_NAMES: Record<string, Record<string, string>> = {
-  ri: {
-    "chevron-down": "arrow-down-s-line",
-    check: "check-line",
-    info: "information-line",
-    "arrow-right": "arrow-right-line",
-    plus: "add-line",
-    search: "search-line",
-    star: "star-line",
-    mail: "mail-line",
+/**
+ * The icon names the kit, the style guide and the default icon components use (Lucide's names), in
+ * every other library, by Iconify prefix. Every name has an entry in every library (a test checks it):
+ * a name missing here would fall through as-is and draw a placeholder where the library calls the
+ * icon something else. Checked against Iconify's collections.
+ */
+export const KIT_ICON_NAMES = [
+  "info",
+  "circle-check",
+  "circle-alert",
+  "plus",
+  "arrow-right",
+  "arrow-left",
+  "chevron-down",
+  "chevron-right",
+  "chevron-up",
+  "check",
+  "x",
+  "search",
+  "download",
+  "external-link",
+  "mail",
+  "play",
+  "settings",
+  "user",
+  "trash-2",
+  "pencil",
+  "copy",
+  "menu",
+  "ellipsis",
+  "heart",
+  "star",
+  "share-2",
+  "house",
+] as const;
+
+export const ICON_NAMES: Record<string, Record<(typeof KIT_ICON_NAMES)[number], string>> = {
+  tabler: {
+    info: "info-circle",
+    "circle-check": "circle-check",
+    "circle-alert": "alert-circle",
+    plus: "plus",
+    "arrow-right": "arrow-right",
+    "arrow-left": "arrow-left",
+    "chevron-down": "chevron-down",
+    "chevron-right": "chevron-right",
+    "chevron-up": "chevron-up",
+    check: "check",
+    x: "x",
+    search: "search",
+    download: "download",
+    "external-link": "external-link",
+    mail: "mail",
+    play: "player-play",
+    settings: "settings",
+    user: "user",
+    "trash-2": "trash",
+    pencil: "pencil",
+    copy: "copy",
+    menu: "menu-2",
+    ellipsis: "dots",
+    heart: "heart",
+    star: "star",
+    "share-2": "share",
+    house: "home",
   },
   hugeicons: {
-    "chevron-down": "arrow-down-01",
-    check: "tick-02",
     info: "information-circle",
-    "arrow-right": "arrow-right-01",
+    "circle-check": "checkmark-circle-02",
+    "circle-alert": "alert-circle",
     plus: "add-01",
+    "arrow-right": "arrow-right-01",
+    "arrow-left": "arrow-left-01",
+    "chevron-down": "arrow-down-01",
+    "chevron-right": "arrow-right-01",
+    "chevron-up": "arrow-up-01",
+    check: "tick-02",
+    x: "cancel-01",
     search: "search-01",
-    star: "star",
+    download: "download-01",
+    "external-link": "link-square-02",
     mail: "mail-01",
+    play: "play",
+    settings: "settings-01",
+    user: "user",
+    "trash-2": "delete-02",
+    pencil: "pencil-edit-01",
+    copy: "copy-01",
+    menu: "menu-01",
+    ellipsis: "more-horizontal",
+    heart: "favourite",
+    star: "star",
+    "share-2": "share-08",
+    house: "home-01",
   },
-  tabler: { info: "info-circle" },
-  ph: { "chevron-down": "caret-down", info: "info", mail: "envelope" },
+  ph: {
+    info: "info",
+    "circle-check": "check-circle",
+    "circle-alert": "warning-circle",
+    plus: "plus",
+    "arrow-right": "arrow-right",
+    "arrow-left": "arrow-left",
+    "chevron-down": "caret-down",
+    "chevron-right": "caret-right",
+    "chevron-up": "caret-up",
+    check: "check",
+    x: "x",
+    search: "magnifying-glass",
+    download: "download-simple",
+    "external-link": "arrow-square-out",
+    mail: "envelope",
+    play: "play",
+    settings: "gear",
+    user: "user",
+    "trash-2": "trash",
+    pencil: "pencil-simple",
+    copy: "copy",
+    menu: "list",
+    ellipsis: "dots-three",
+    heart: "heart",
+    star: "star",
+    "share-2": "share-network",
+    house: "house",
+  },
+  ri: {
+    info: "information-line",
+    "circle-check": "checkbox-circle-line",
+    "circle-alert": "error-warning-line",
+    plus: "add-line",
+    "arrow-right": "arrow-right-line",
+    "arrow-left": "arrow-left-line",
+    "chevron-down": "arrow-down-s-line",
+    "chevron-right": "arrow-right-s-line",
+    "chevron-up": "arrow-up-s-line",
+    check: "check-line",
+    x: "close-line",
+    search: "search-line",
+    download: "download-line",
+    "external-link": "external-link-line",
+    mail: "mail-line",
+    play: "play-line",
+    settings: "settings-3-line",
+    user: "user-line",
+    "trash-2": "delete-bin-line",
+    pencil: "pencil-line",
+    copy: "file-copy-line",
+    menu: "menu-line",
+    ellipsis: "more-line",
+    heart: "heart-line",
+    star: "star-line",
+    "share-2": "share-line",
+    house: "home-line",
+  },
 };
 
 /** Best-effort icon name in the chosen library for a lucide-style name. */
 export function iconName(ds: DesignSystem, name: string): string {
   const prefix = iconPrefix(ds);
-  return `${prefix}:${ICON_NAMES[prefix]?.[name] ?? name}`;
+  return `${prefix}:${ICON_NAMES[prefix]?.[name as (typeof KIT_ICON_NAMES)[number]] ?? name}`;
 }
 
 /** HTML of the style guide page (colors, type, components), rendered with render_html. */

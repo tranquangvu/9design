@@ -1,4 +1,6 @@
 import type { Attachment } from "@9design/shared";
+import { MAX_DOCX_BYTES, readDocx } from "./docx";
+import { MAX_PDF_BYTES, readPdf } from "./pdf";
 
 /** Long edge sent to the model: vision models downscale beyond this anyway. */
 const MAX_EDGE = 1568;
@@ -54,9 +56,15 @@ const SECRET =
 export const MAX_TEXT_FILE = 200_000;
 export const MAX_TEXT_TOTAL = 600_000;
 export const MAX_FILES = 200;
-export const MAX_IMAGES = 4;
+/** Images per message: room for a few screenshots, or a multi-page PDF read as page images. */
+export const MAX_IMAGES = 8;
 
-export type FileKind = { kind: "image" } | { kind: "text" } | { kind: "skip"; reason: string; quiet?: boolean };
+export type FileKind =
+  | { kind: "image" }
+  | { kind: "text" }
+  | { kind: "pdf" }
+  | { kind: "docx" }
+  | { kind: "skip"; reason: string; quiet?: boolean };
 
 /** What to do with a file the user attached; `path` is relative to the folder they picked. */
 export function classifyFile(path: string, size: number, type: string): FileKind {
@@ -68,9 +76,18 @@ export function classifyFile(path: string, size: number, type: string): FileKind
     if (size > MAX_TEXT_FILE) return { kind: "skip", reason: `larger than ${Math.round(MAX_TEXT_FILE / 1000)} KB` };
     return { kind: "text" };
   }
-  if (/\.pdf$/i.test(path) || type === "application/pdf")
-    return { kind: "skip", reason: "PDFs are not supported yet; paste the text or a screenshot" };
-  return { kind: "skip", reason: "not an image or a text file" };
+  if (/\.pdf$/i.test(path) || type === "application/pdf") {
+    if (size > MAX_PDF_BYTES) return { kind: "skip", reason: `larger than ${MAX_PDF_BYTES / 1024 / 1024} MB` };
+    return { kind: "pdf" };
+  }
+  if (/\.docx$/i.test(path) || type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+    // Word's lock files ("~$Brief.docx") sit next to an open document and hold no text.
+    if (/(^|\/)~\$[^/]*$/.test(path)) return { kind: "skip", reason: "Word lock file", quiet: true };
+    if (size > MAX_DOCX_BYTES) return { kind: "skip", reason: `larger than ${MAX_DOCX_BYTES / 1024 / 1024} MB` };
+    return { kind: "docx" };
+  }
+  if (/\.doc$/i.test(path)) return { kind: "skip", reason: "old Word format: save it as .docx or PDF" };
+  return { kind: "skip", reason: "not an image, PDF, Word or text file" };
 }
 
 const relPath = (f: File & { webkitRelativePath?: string; fullPath?: string }) =>
@@ -108,7 +125,11 @@ export interface ReadResult {
   skipped: string[];
 }
 
-/** Sort what the user attached into images (up to MAX_IMAGES) and text files, within the budgets. */
+/**
+ * Sort what the user attached into images (up to MAX_IMAGES) and text files, within the budgets. A PDF
+ * becomes page images (as many whole pages as the image budget allows) plus its text layer as a file; a
+ * Word document (.docx) becomes its text, as Markdown.
+ */
 export async function readAttached(
   list: File[],
   have: { images: number; textChars: number; files: number },
@@ -122,6 +143,46 @@ export async function readAttached(
     if (kind.kind === "skip") {
       if (kind.quiet) quiet++;
       else out.skipped.push(`${path}: ${kind.reason}`);
+      continue;
+    }
+    if (kind.kind === "pdf") {
+      const budget = MAX_IMAGES - have.images - out.images.length;
+      try {
+        const pdf = await readPdf(f, budget);
+        out.images.push(...pdf.images);
+        if (pdf.text && chars + pdf.text.length <= MAX_TEXT_TOTAL) {
+          chars += pdf.text.length;
+          out.files.push({ path: `${path}.txt`, text: pdf.text });
+        }
+        if (!pdf.images.length && !pdf.text)
+          out.skipped.push(`${path}: no room for its pages (${MAX_IMAGES} images per message)`);
+        else if (pdf.renderedPages < pdf.pages)
+          out.skipped.push(
+            `${path}: pages ${pdf.renderedPages + 1}–${pdf.pages} ${pdf.text ? "go as text only" : "were left out"} (${MAX_IMAGES} images per message)`,
+          );
+      } catch (err) {
+        out.skipped.push(`${path}: could not read the PDF (${err instanceof Error ? err.message : String(err)})`);
+      }
+      continue;
+    }
+    if (kind.kind === "docx") {
+      if (have.files + out.files.length >= MAX_FILES) {
+        out.skipped.push(`${path}: more than ${MAX_FILES} files`);
+        continue;
+      }
+      try {
+        const text = await readDocx(f);
+        if (!text) out.skipped.push(`${path}: the document has no text`);
+        else if (chars + text.length > MAX_TEXT_TOTAL)
+          out.skipped.push(`${path}: over the ${Math.round(MAX_TEXT_TOTAL / 1000)} KB of text per message`);
+        else {
+          chars += text.length;
+          // Markdown, so the model sees its headings and tables as such.
+          out.files.push({ path: `${path}.md`, text });
+        }
+      } catch (err) {
+        out.skipped.push(`${path}: could not read the document (${err instanceof Error ? err.message : String(err)})`);
+      }
       continue;
     }
     if (kind.kind === "image") {

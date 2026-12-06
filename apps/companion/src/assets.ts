@@ -80,7 +80,7 @@ export async function fetchIcon(icon: string): Promise<Asset> {
     // Iconify answers unknown icons with 404 (or a literal "404" body).
     const asset: Asset = svg.trimStart().startsWith("<svg")
       ? { kind: "svg", svg }
-      : { kind: "error", message: `Unknown icon "${icon}". Try another name in the lucide set.` };
+      : { kind: "error", message: `Unknown icon "${icon}". Try another name in the ${m[1]} set.` };
     iconCache.set(icon, asset);
     return asset;
   } catch (err) {

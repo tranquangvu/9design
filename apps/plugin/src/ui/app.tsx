@@ -108,8 +108,9 @@ function Screen(): ReactNode {
   // First run on this computer: a model, then photo keys. A panel the user opened (the chat's links) stays on top.
   if (needsOnboarding && panel === null) return <OnboardingScreen />;
   if (needsSetup) return <ConnectModelScreen />;
-  // The first-run design step does not cover a panel the user already opened (models, skills, project).
-  if (needsDesignSystem && (panel === null || panel === "design")) return <FirstRunDesignScreen />;
+  // A new file opens on the chat: the first prompt and what it attaches (a brand guide, a brief) set the
+  // design system up. Choosing it by hand is the Design panel, in its first-run form.
+  if (needsDesignSystem && panel === "design") return <FirstRunDesignScreen />;
 
   switch (panel) {
     case "models":
