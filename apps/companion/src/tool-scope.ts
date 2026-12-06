@@ -38,6 +38,13 @@ const DRAW_LOCAL: LocalToolName[] = [
   "make_chart",
 ];
 
+/**
+ * Setting the project up before its first design: a flow planned in a project with no design system
+ * is drawn by page turns, so the first of them must be able to set it up from the user's materials
+ * (the plan defers it until approval). Without these, the first render applies the neutral default.
+ */
+export const SETUP_LOCAL: LocalToolName[] = ["set_design_system", "import_tokens", "write_project_brief"];
+
 /** Tools for a turn 9design wrote the prompt for: one page of a flow, or of a job (/states, /dark, …). */
 export const JOB_TOOLS: { canvas: ToolName[]; local: LocalToolName[] } = {
   canvas: DRAW_CANVAS,

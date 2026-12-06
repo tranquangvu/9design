@@ -427,6 +427,10 @@ describe("flows: plans", () => {
     expect(prompt).toContain('Leads to: Cart (data-link="cart")');
     expect(prompt).toContain("This is the first page");
     expect(prompt).toContain('on the "Shop" page');
+    expect(prompt).not.toContain("no design system yet");
+    expect(pagePrompt(flow, flow.pages[0]!, true)).toMatch(
+      /^This project has no design system yet[\s\S]*set_design_system/,
+    );
   });
 
   it("gives a flow of several screens a Figma page of its own, not a single screen", () => {

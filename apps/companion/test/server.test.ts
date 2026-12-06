@@ -1369,6 +1369,12 @@ describe("flows: plan an app, build every page, link the prototype", () => {
         expect(names(r), gone).not.toContain(gone);
     }
     expect(names(building[0]!).length).toBeLessThan(names(planning).length / 2);
+    // The plan put the design system off until approval: with none yet, the first page turn sets it up
+    // from the user's materials instead of letting its render apply the neutral default.
+    expect(names(building[0]!)).toEqual(expect.arrayContaining(["set_design_system", "write_project_brief"]));
+    expect(JSON.stringify(building[0]!.messages)).toContain(
+      "This project has no design system yet. Before render_html",
+    );
 
     const [diagram, ...renders] = calls.filter((c) => c.name === "render");
     expect(diagram!.input.nodes[0].name).toBe("Quill · user flow");

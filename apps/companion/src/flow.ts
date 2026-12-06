@@ -327,12 +327,20 @@ ${call} Check it with one screenshot, then reply with one short sentence.`;
 }
 
 /** The prompt for building one page of a flow (the companion sends it as its own turn). */
-export function pagePrompt(flow: Flow, page: FlowPage): string {
+/**
+ * Prepended to a flow page's prompt while the project has no design system: the plan put the setup
+ * off until approval, and this is the first turn after it.
+ */
+export const SETUP_NOTE = `This project has no design system yet. Before render_html, set it up as the "Design system (none yet)" section says, from the user's request and attachments in this conversation and the plan's direction: call set_design_system (import_tokens for attached token files) with the brand's exact colors, fonts, radius and the appearance the design lives in (mode "dark" for a dark product, its exact colors in overrides), then write_project_brief when the materials say more than colors and type. Then build the page with the design system's tokens.
+
+`;
+
+export function pagePrompt(flow: Flow, page: FlowPage, setup = false): string {
   const index = flow.pages.indexOf(page) + 1;
   const built = flow.pages.filter((p) => p.status === "done").map((p) => p.name);
   const names = flow.pages.map((p) => `${p.id} (${p.name})`).join(", ");
   const targets = page.links.map((id) => flow.pages.find((p) => p.id === id)).filter(Boolean) as FlowPage[];
-  return `Build page ${index}/${flow.pages.length} of the "${flow.name}" flow: ${page.name}.
+  return `${setup ? SETUP_NOTE : ""}Build page ${index}/${flow.pages.length} of the "${flow.name}" flow: ${page.name}.
 Purpose: ${page.purpose}
 Content, top to bottom:
 ${page.content.map((c) => `- ${c}`).join("\n")}

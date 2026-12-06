@@ -1,12 +1,12 @@
 import type { Flow, ModelRef, RenderResult } from "@9design/shared";
 
-import { htmlDesign, loadDesignSystem } from "../design/system";
+import { htmlDesign, loadDesignSystem, loadFileDesignSystem } from "../design/system";
 import { flowPlatform } from "../devices";
 import { diagramHtml } from "../diagram";
 import { jobPrompt, journeyProblems, nextPage, pagePrompt } from "../flow";
 import { htmlToDsl } from "../html";
 import { type FlowHooks } from "../local-tools";
-import { JOB_TOOLS } from "../tool-scope";
+import { JOB_TOOLS, SETUP_LOCAL } from "../tool-scope";
 import { flowPageContext } from "../plan";
 import { createSession, loadSession, saveSession, summary, type Session } from "../sessions";
 import type { Connection } from "./connection";
@@ -182,9 +182,11 @@ export class FlowRunner {
 
     const index = flow.pages.indexOf(page) + 1;
     const kind = flow.kind ?? "flow";
+    // A new flow in a project with no design system: this turn sets it up from the user's materials.
+    const setup = kind === "flow" && (await this.needsDesignSystem());
     const prompt =
       kind === "flow"
-        ? pagePrompt(flow, page)
+        ? pagePrompt(flow, page, setup)
         : jobPrompt(flow, page, page.sourceId ? await this.conn.nodeHtml(page.sourceId) : undefined);
     // States and responsive versions follow an existing design: the routine model is enough.
     const turnModel = kind === "states" || kind === "responsive" ? await this.conn.routine(model) : model;
@@ -195,7 +197,7 @@ export class FlowRunner {
       `${PAGE_LABELS[kind]} ${index}/${flow.pages.length} · ${page.name}`,
       prompt,
       this.conn.context,
-      JOB_TOOLS.local,
+      setup ? [...JOB_TOOLS.local, ...SETUP_LOCAL] : JOB_TOOLS.local,
       turnModel,
       false,
       { canvasTools: JOB_TOOLS.canvas },
@@ -225,6 +227,13 @@ export class FlowRunner {
 
     if (!built()) page.status = stopped ? "pending" : "failed";
     if (stopped) flow.status = "paused";
+  }
+
+  /** A Figma file whose project has neither a 9design system nor one of its own (which it would keep). */
+  private async needsDesignSystem(): Promise<boolean> {
+    if ((this.conn.context.editor ?? "figma") !== "figma") return false;
+    const { projectId } = this.conn;
+    return !(await loadDesignSystem(projectId)) && !(await loadFileDesignSystem(projectId));
   }
 
   /** The flow's user journey as a diagram, first in its section (before the screens). */
