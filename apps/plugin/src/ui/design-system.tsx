@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { AlertTriangleIcon, ChevronDownIcon, InfoIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  MonitorIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  SmartphoneIcon,
+} from "lucide-react";
 import {
   ACCENT_IDS,
   BASE_COLOR_IDS,
@@ -14,6 +22,7 @@ import {
   resolveColors,
   type DesignSystem,
   type DesignSystemState,
+  type MobilePlatform,
 } from "@9design/shared/design";
 import { ACCENT_COLORS, BASE_COLORS, type ThemeColors, type ThemeToken } from "@9design/shared/themes";
 import { isHex, isHex6 } from "@9design/shared/oklch";
@@ -31,8 +40,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { cn } from "./lib/utils";
+import { MobilePreview } from "./mobile-preview";
 import { Panel, Section } from "./panel";
+
+/** What each app platform's kit brings (the Platform tiles). */
+const PLATFORM_NOTES: Record<MobilePlatform, string> = {
+  ios: "Apple's guidelines: large titles, grouped lists, tab bar, iOS switches.",
+  android: "Material 3: top app bar, navigation bar, chips, FAB, tonal buttons.",
+};
 
 /** Tokens offered for hand-editing (the rest follow from them or rarely matter). */
 const EDITABLE: ThemeToken[] = [
@@ -107,10 +124,34 @@ export function DesignSystemPanel({
       if (!Object.keys(mode).length) delete overrides[d.mode];
       return { ...d, overrides };
     });
+  const [target, setTarget] = useState<"web" | "mobile">("web");
+  const platforms = ds.platforms ?? [];
+  const [previewed, setPreviewed] = useState<MobilePlatform>(platforms[0] ?? "ios");
+  // The previewed platform, unless it was switched off.
+  const shown = platforms.length && !platforms.includes(previewed) ? platforms[0]! : previewed;
   const save = (apply: boolean, system: DesignSystem = ds) => {
     setSaving(true);
     send({ type: "set_design_system", system, apply });
   };
+
+  const status = (
+    <>
+      {issues.length > 0 && (
+        <Alert variant="warning">
+          <AlertTriangleIcon />
+          <AlertDescription className="text-warning">
+            Low contrast ({ds.mode}): {issues.join("; ")}. Text may be hard to read.
+          </AlertDescription>
+        </Alert>
+      )}
+      {error && <p className="text-sm text-destructive-foreground">{error}</p>}
+      <p className="text-xs text-muted-foreground">
+        {state?.appliedAt
+          ? `Applied ${new Date(state.appliedAt).toLocaleString()}. Changes update the same variables, styles and components.`
+          : "The agent designs with these choices. Applying writes Tailwind-named variables (Light/Dark), text and effect styles, base components and a style guide page into this file."}
+      </p>
+    </>
+  );
 
   return (
     <Panel
@@ -140,7 +181,7 @@ export function DesignSystemPanel({
         </>
       }
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 empty:hidden">
         {firstRun && (
           <div className="flex flex-col gap-1.5 text-sm">
             <p>
@@ -176,38 +217,95 @@ export function DesignSystemPanel({
             </AlertDescription>
           </Alert>
         )}
-        <Preview ds={ds} colors={colors[ds.mode]} />
-        {issues.length > 0 && (
-          <Alert variant="warning">
-            <AlertTriangleIcon />
-            <AlertDescription className="text-warning">
-              Low contrast ({ds.mode}): {issues.join("; ")}. Text may be hard to read.
-            </AlertDescription>
-          </Alert>
-        )}
-        {error && <p className="text-sm text-destructive-foreground">{error}</p>}
-        <p className="text-xs text-muted-foreground">
-          {state?.appliedAt
-            ? `Applied ${new Date(state.appliedAt).toLocaleString()}. Changes update the same variables, styles and components.`
-            : "The agent designs with these choices. Applying writes Tailwind-named variables (Light/Dark), text and effect styles, base components and a style guide page into this file."}
-        </p>
       </div>
 
-      <Section title="Style">
-        <div className="grid grid-cols-2 gap-2">
-          {STYLE_PRESETS.map((s) => (
-            <Choice
-              key={s.id}
-              on={ds.style === s.id}
-              onClick={() => set("style", s.id)}
-              className="flex-col items-start gap-0.5 p-2.5 text-left"
-            >
-              <span className="font-medium">{s.title}</span>
-              <span className="text-xs text-muted-foreground">{s.description}</span>
-            </Choice>
-          ))}
-        </div>
-      </Section>
+      <Tabs value={target} onValueChange={(v) => setTarget(v as typeof target)} className="gap-3">
+        <TabsList className="w-full">
+          <TabsTrigger value="web">
+            <MonitorIcon />
+            Web
+          </TabsTrigger>
+          <TabsTrigger value="mobile">
+            <SmartphoneIcon />
+            Mobile app
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="web" className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <Preview ds={ds} colors={colors[ds.mode]} />
+            {status}
+          </div>
+          <Section
+            title="Style"
+            description="How web components look (shadcn/ui styles). App screens use their platform's components instead."
+          >
+            <div className="grid grid-cols-2 gap-2">
+              {STYLE_PRESETS.map((s) => (
+                <Choice
+                  key={s.id}
+                  on={ds.style === s.id}
+                  onClick={() => set("style", s.id)}
+                  className="flex-col items-start gap-0.5 p-2.5 text-left"
+                >
+                  <span className="font-medium">{s.title}</span>
+                  <span className="text-xs text-muted-foreground">{s.description}</span>
+                </Choice>
+              ))}
+            </div>
+          </Section>
+        </TabsContent>
+
+        <TabsContent value="mobile" className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            {platforms.length > 1 && (
+              <Choices
+                options={MOBILE_PLATFORMS.map((p) => [p.id, p.id === "ios" ? "iOS" : "Android"] as const)}
+                value={shown}
+                onChange={(v) => setPreviewed(v as MobilePlatform)}
+              />
+            )}
+            <MobilePreview ds={ds} colors={colors[ds.mode]} platform={shown} />
+            {!platforms.length && (
+              <Alert>
+                <InfoIcon />
+                <AlertDescription>
+                  No platform picked yet, so app screens would use the web components. Pick iOS, Android or both below.
+                </AlertDescription>
+              </Alert>
+            )}
+            {status}
+          </div>
+          <Section
+            title="Platform"
+            description="Native components for app screens (navigation and tab bars, lists, buttons, switches), drawn in the colors, fonts and radius below."
+          >
+            <div className="grid grid-cols-2 gap-2">
+              {MOBILE_PLATFORMS.map((p) => {
+                const on = platforms.includes(p.id);
+                return (
+                  <Choice
+                    key={p.id}
+                    on={on}
+                    onClick={() => {
+                      set("platforms", on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id]);
+                      if (!on) setPreviewed(p.id);
+                    }}
+                    className="flex-col items-start gap-0.5 p-2.5 text-left"
+                  >
+                    <span className="font-medium">{p.title}</span>
+                    <span className="text-xs text-muted-foreground">{PLATFORM_NOTES[p.id]}</span>
+                  </Choice>
+                );
+              })}
+            </div>
+          </Section>
+        </TabsContent>
+      </Tabs>
+
+      <p className="-mb-3 text-xs text-muted-foreground">
+        Shared by web and app screens, so both look like one product:
+      </p>
 
       <Section
         title="Base color"
@@ -355,32 +453,6 @@ export function DesignSystemPanel({
           value={ds.icons}
           onChange={(v) => set("icons", v as DesignSystem["icons"])}
         />
-      </Section>
-
-      <Section title="App platforms">
-        <div className="flex flex-wrap gap-1.5">
-          {MOBILE_PLATFORMS.map((p) => {
-            const on = ds.platforms?.includes(p.id) ?? false;
-            return (
-              <Choice
-                key={p.id}
-                on={on}
-                onClick={() =>
-                  set(
-                    "platforms",
-                    on ? (ds.platforms ?? []).filter((x) => x !== p.id) : [...(ds.platforms ?? []), p.id],
-                  )
-                }
-                className="h-8 px-3"
-              >
-                {p.title}
-              </Choice>
-            );
-          })}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Adds native components (navigation and tab bars, lists, buttons, switches) in your colors for app screens.
-        </p>
       </Section>
 
       <Section title="Appearance">

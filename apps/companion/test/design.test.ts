@@ -252,6 +252,13 @@ describe("design system: choices and tokens", () => {
     expect(prompt).toContain('class="ios-navbar"');
     expect(prompt).toContain('class="md-appbar"');
     expect(designSystemPrompt(ds())).not.toContain("ios-navbar");
+    // The web style is not the app's: app screens follow their platform, in the shared theme.
+    expect(prompt).toContain("Style (web screens): ");
+    expect(designSystemPrompt(ds())).toContain("Style: ");
+    // iOS corners follow the theme radius (10pt list, 14pt button at the default 0.625rem).
+    const ios = await tailwindCss(`<div class="ios-list"></div><button class="ios-btn"></button>`, [designCss(mobile)]);
+    expect(ios).toMatch(/\.ios-list \{[^}]*border-radius: max\(0px, calc\(var\(--radius\) \+ 0px\)\)/);
+    expect(ios).toMatch(/\.ios-btn \{[^}]*border-radius: max\(0px, calc\(var\(--radius\) \+ 4px\)\)/);
     const sheet = componentsHtml(mobile, "vega");
     for (const name of ["iOS Button", "iOS Switch", "iOS List row", "M3 Button", "M3 Chip", "M3 Switch", "M3 FAB"])
       expect(sheet).toContain(`data-component="${name}"`);

@@ -416,7 +416,7 @@ export function designSystemPrompt(ds: DesignSystem, components: DesignSystemSta
   ] as const;
   const kit = KIT_REFERENCE.replace(/ICON\(([a-z-]+)\)/g, (_, name: string) => iconName(ds, name));
   return `# Design system (set up by the user for this project: follow it in every design)
-Style: ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
+Style${ds.platforms?.length ? " (web screens)" : ""}: ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
 Colors: ${title(ds.baseColor)} base, ${accentLabel(ds)}${ds.overrides?.light || ds.overrides?.dark ? ", with hand-picked token values" : ""}. Appearance: ${ds.mode}. Radius: ${ds.radius}rem (sm ${r.sm}, md ${r.md}, lg ${r.lg}, xl ${r.xl}, 2xl ${r["2xl"]}px).
 Fonts: ${ds.font}${ds.headingFont ? `, headings in ${ds.headingFont}` : ""}. Icons: ${icons.title} only (${icons.prefix}:<name>, e.g. ${icons.example}).
 Every token in the file is named like its Tailwind class, so developers can map designs to code at a glance (collection "${COLLECTION}", modes Light/Dark):
@@ -432,7 +432,7 @@ With render_html (the theme and kit are preloaded):
 ${kit}${
     ds.platforms?.length
       ? `
-App screens use the native kit of their platform instead of the web controls (same theme colors):
+App screens use the native kit of their platform instead of the web kit and its style (same theme colors, fonts, radius and icons):
 ${mobileKitReference(ds)}`
       : ""
   }

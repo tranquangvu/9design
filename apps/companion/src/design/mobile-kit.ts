@@ -5,7 +5,8 @@ import { iconName } from "./system";
  * Native-feeling app components for the project's theme: `ios-*` classes
  * follow Apple's Human Interface Guidelines (iOS 18 metrics), `md-*` classes
  * Material 3. They use the semantic theme colors, so a brand color becomes
- * the iOS tint or the Material primary. With the platform switched on in the
+ * the iOS tint or the Material primary, and the theme radius (rounded-lg is
+ * iOS's 10pt list corner at the default 0.625rem, rounded-xl its 14pt button). With the platform switched on in the
  * design system, the reusable ones also become Figma components.
  */
 
@@ -33,7 +34,7 @@ export function mobileKitCss(): string {
     rule(".ios-tab-active", "text-primary"),
     rule(".ios-section-header", "px-8 pb-1.5 pt-5 text-[13px] uppercase leading-[18px] text-muted-foreground"),
     rule(".ios-section-footer", "px-8 pt-1.5 text-[13px] leading-[18px] text-muted-foreground"),
-    rule(".ios-list", "mx-4 flex flex-col overflow-hidden rounded-[10px] bg-card"),
+    rule(".ios-list", "mx-4 flex flex-col overflow-hidden rounded-lg bg-card"),
     rule(
       ".ios-row",
       "flex min-h-11 w-full items-center gap-3 border-b border-border/60 py-2.5 pl-4 pr-4 text-[17px] leading-[22px] text-card-foreground last:border-b-0",
@@ -42,7 +43,7 @@ export function mobileKitCss(): string {
     rule(".ios-row-value", "text-[17px] text-muted-foreground"),
     rule(
       ".ios-btn",
-      "inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-primary px-5 text-[17px] font-semibold text-primary-foreground",
+      "inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-[17px] font-semibold text-primary-foreground",
     ),
     rule(".ios-btn-tinted", "bg-primary/15 text-primary"),
     rule(".ios-btn-gray", "bg-muted-foreground/12 text-primary"),
@@ -63,7 +64,7 @@ export function mobileKitCss(): string {
       ".ios-search",
       "flex h-9 w-full items-center gap-1.5 rounded-[10px] bg-muted-foreground/12 px-2 text-[17px] text-muted-foreground",
     ),
-    rule(".ios-sheet", "flex w-full flex-col rounded-t-[10px] bg-background pb-(--safe-bottom)"),
+    rule(".ios-sheet", "flex w-full flex-col rounded-t-lg bg-background pb-(--safe-bottom)"),
     rule(".ios-grabber", "mx-auto mt-[5px] h-[5px] w-9 rounded-full bg-muted-foreground/40"),
     rule(
       ".ios-badge",
