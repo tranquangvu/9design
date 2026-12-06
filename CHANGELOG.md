@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 (2026-12-06)
+
+- **Reviews finish the job.** A review that still has a P0 or P1 open after its last round gets one more fix round, and a review card with issues left has a **Fix remaining issues** button that runs another fix round on them.
+- **Flows are reviewed whole.** Every screen of a flow is reviewed (in groups of three), and a reviewer never reports a screen of the same request that is outside its batch as missing.
+
 ## 0.6.0 (2026-12-06)
 
 - **First-run onboarding.** Once per computer: a model (required), then photo keys and the Figma token (optional). A design that got placeholder photos says so once, with a button to set up photos.

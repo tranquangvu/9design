@@ -81,7 +81,7 @@ It came from the last step of the publish dialog, which shows the manifest's pla
 
 `apps/companion` is a publishable package: everything is bundled into `dist/9design.mjs` (only the native keychain module stays an optional dependency), the bundled packages' licenses travel in `dist/9design.mjs.LEGAL.txt`, and `prepack` builds it. The bundle is minified. `npm pack` gives a tarball with the bundle, the built-in skills, `README.md`, `LICENSE` (MIT) and `CREDITS.md`.
 
-`@9design/companion` is published (latest 0.6.0): the `9design` organization exists on npm and the package is public. Publishing made the companion's code readable (minified JavaScript, under the MIT license) even though the repository stays private.
+`@9design/companion` is published (latest 0.6.1): the `9design` organization exists on npm and the package is public. Publishing made the companion's code readable (minified JavaScript, under the MIT license) even though the repository stays private.
 
 Publish (from the repository root; npm asks for the one-time code of your npm account):
 
