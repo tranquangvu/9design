@@ -1,56 +1,20 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  BookmarkIcon,
-  BoxIcon,
-  ChartColumnIcon,
+  CheckIcon,
   ChevronRightIcon,
-  ClipboardListIcon,
   CircleAlertIcon,
   CircleCheckIcon,
-  CodeXmlIcon,
-  CompassIcon,
-  ComponentIcon,
-  CopyIcon,
-  EyeIcon,
-  FileTextIcon,
-  FolderTreeIcon,
-  GlobeIcon,
-  HistoryIcon,
-  ImageIcon,
   InfoIcon,
-  LayoutGridIcon,
-  LayoutTemplateIcon,
   Loader2Icon,
-  MessageSquareReplyIcon,
-  MessageSquareTextIcon,
-  MousePointer2Icon,
-  MousePointerClickIcon,
-  NetworkIcon,
-  PaintbrushIcon,
-  PaletteIcon,
-  PencilIcon,
-  PenToolIcon,
-  PlugIcon,
-  RouteIcon,
-  SendHorizontalIcon,
-  ShieldCheckIcon,
   SparklesIcon,
-  SplitIcon,
-  SquareMousePointerIcon,
-  StickyNoteIcon,
-  TypeIcon,
-  WorkflowIcon,
-  WrenchIcon,
-  type LucideIcon,
-  ScanSearchIcon,
-  StampIcon,
-  StarIcon,
-  Table2Icon,
+  XIcon,
 } from "lucide-react";
-import type { JobSummary } from "@9design/shared";
+import type { JobSummary, NoticeAction } from "@9design/shared";
 import { foldRepeats, summarizeRun, type ToolLine } from "./activity";
+import { Button } from "./components/ui/button";
 import { cn } from "./lib/utils";
+import { app } from "./store/instance";
 import { parseMarkdown, type Block, type Inline, type ListBlock } from "./markdown";
 
 /**
@@ -63,7 +27,9 @@ export type ChatItem =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string; model?: string }
   | { kind: "tool"; callId: string; name: string; label: string; detail?: string; state: "running" | "ok" | "error" }
-  | { kind: "error" | "info"; text: string }
+  | { kind: "error"; text: string }
+  /** `action`: a button under the text (`photo_keys` opens Models at the photo keys). */
+  | { kind: "info"; text: string; action?: NoticeAction }
   /** The recap when a prompt's whole job is over (turn, flow, review). */
   | { kind: "summary"; summary: JobSummary };
 
@@ -392,7 +358,14 @@ const ChatRow = memo(function ChatRow({
       return (
         <div className="flex items-start gap-2 text-xs whitespace-pre-wrap text-muted-foreground">
           <InfoIcon className="mt-px size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{item.text}</span>
+          <span className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+            {item.text}
+            {item.action === "photo_keys" && (
+              <Button size="xs" variant="outline" onClick={() => app.openPanel("models", "photos")}>
+                Add a photo key
+              </Button>
+            )}
+          </span>
         </div>
       );
     case "summary":
@@ -429,103 +402,59 @@ function SummaryRow({ summary }: { summary: JobSummary }) {
   );
 }
 
-/** One icon per kind of step (exported for the test that every tool has one). */
-export const TOOL_ICONS: Record<string, LucideIcon> = {
-  render: PenToolIcon,
-  update: PencilIcon,
-  get_selection: MousePointer2Icon,
-  screenshot: EyeIcon,
-  check_design: SquareMousePointerIcon,
-  get_texts: TypeIcon,
-  find_layers: ScanSearchIcon,
-  get_design_context: PaintbrushIcon,
-  apply_design_system: PaintbrushIcon,
-  get_page_overview: LayoutGridIcon,
-  duplicate: CopyIcon,
-  annotate: MessageSquareTextIcon,
-  prototype: WorkflowIcon,
-  link_flow: WorkflowIcon,
-  motion: SparklesIcon,
-  organize: FolderTreeIcon,
-  save_version: HistoryIcon,
-  audit_design_system: ShieldCheckIcon,
-  componentize: ComponentIcon,
-  wire_states: MousePointerClickIcon,
-  sticky_notes: StickyNoteIcon,
-  figjam_diagram: NetworkIcon,
-  load_skill: PlugIcon,
-  read_skill_file: PlugIcon,
-  submit_review: SendHorizontalIcon,
-  submit_usability: SendHorizontalIcon,
-  render_html: LayoutTemplateIcon,
-  plan_flow: RouteIcon,
-  plan_design: ClipboardListIcon,
-  plan_variants: SplitIcon,
-  export_code: CodeXmlIcon,
-  export_tokens: PaletteIcon,
-  draw_diagram: NetworkIcon,
-  make_chart: ChartColumnIcon,
-  reply_comment: MessageSquareReplyIcon,
-  view_attachment: ImageIcon,
-  read_attachment: FileTextIcon,
-  read_data: Table2Icon,
-  save_brand_asset: StampIcon,
-  brand_from_url: GlobeIcon,
-  browse_reference: CompassIcon,
-  set_design_system: PaintbrushIcon,
-  import_tokens: PaletteIcon,
-  remember: BookmarkIcon,
-  save_example: StarIcon,
-  load_example: StarIcon,
-  write_project_brief: BoxIcon,
-  get_project_context: BoxIcon,
-};
-
 /** How many steps a live run shows before "earlier steps" (the newest stay in view). */
 const LIVE_STEPS = 12;
 
 /**
- * Step lines under a thin guide line: the tool's icon (a spinner while it runs), what it does, and
- * what it worked on. `bare`: a run of one or two steps, without the line.
+ * A step's state as a small circle: dashed while it runs, filled with a check when done, filled
+ * red with a cross when it failed. One mark for every tool keeps a long run calm to read.
+ */
+function StepMark({ state }: { state: ToolLine["state"] }) {
+  if (state === "running")
+    return (
+      <span className="size-3 rounded-full border border-dashed border-foreground/70 motion-safe:animate-[spin_3s_linear_infinite]" />
+    );
+  const Icon = state === "error" ? XIcon : CheckIcon;
+  return (
+    <span
+      className={cn(
+        "flex size-3 items-center justify-center rounded-full",
+        state === "error" ? "bg-destructive text-white" : "bg-foreground/75 text-background",
+      )}
+    >
+      <Icon className="size-2" strokeWidth={3.5} />
+    </span>
+  );
+}
+
+/**
+ * Step lines under a thin guide line: the step's state, what it does, and what it worked on.
+ * `bare`: a run of one or two steps, without the line.
  */
 function Steps({ lines, bare }: { lines: ToolLine[]; bare?: boolean }) {
   return (
     <div className={cn("flex flex-col gap-1", !bare && "ml-[7px] border-l py-0.5 pl-3")}>
-      {lines.map((l, i) => {
-        const Icon =
-          l.state === "running"
-            ? Loader2Icon
-            : l.state === "error"
-              ? CircleAlertIcon
-              : (TOOL_ICONS[l.name] ?? WrenchIcon);
-        return (
-          <div key={i} title={l.name} className="flex min-w-0 items-center gap-2 text-[11.5px] leading-5">
-            <span className="flex size-[15px] shrink-0 items-center justify-center">
-              <Icon
-                className={cn(
-                  "size-3.5 text-muted-foreground",
-                  l.state === "running" && "animate-spin text-foreground",
-                  l.state === "error" && "text-destructive-foreground",
-                )}
-              />
-            </span>
-            <span
-              className={cn(
-                "min-w-0 truncate",
-                l.state === "error"
-                  ? "text-destructive-foreground"
-                  : l.state === "running"
-                    ? "text-foreground"
-                    : "text-foreground/85",
-              )}
-            >
-              {l.label}
-              {l.detail && <span className="text-muted-foreground"> · {l.detail}</span>}
-              {l.count > 1 && <span className="text-muted-foreground"> ×{l.count}</span>}
-            </span>
-          </div>
-        );
-      })}
+      {lines.map((l, i) => (
+        <div key={i} title={l.name} className="flex min-w-0 items-center gap-2 text-[11.5px] leading-5">
+          <span className="flex size-[15px] shrink-0 items-center justify-center">
+            <StepMark state={l.state} />
+          </span>
+          <span
+            className={cn(
+              "min-w-0 truncate",
+              l.state === "error"
+                ? "text-destructive-foreground"
+                : l.state === "running"
+                  ? "text-foreground"
+                  : "text-foreground/85",
+            )}
+          >
+            {l.label}
+            {l.detail && <span className="text-muted-foreground"> · {l.detail}</span>}
+            {l.count > 1 && <span className="text-muted-foreground"> ×{l.count}</span>}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

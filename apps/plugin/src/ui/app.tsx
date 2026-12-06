@@ -14,9 +14,10 @@ import {
 } from "./panel-screens";
 import { postToMain } from "./plugin-bridge";
 import { ResizeGrip } from "./resize-grip";
-import { EnterPairingCode, Pairing, WaitingForCompanion } from "./setup";
+import { CenteredSpinner, EnterPairingCode, Pairing, WaitingForCompanion } from "./setup";
 import { app, appStore, useAppStore } from "./store/instance";
-import { selectNeedsDesignSystem, selectNeedsSetup, selectWorking } from "./store/selectors";
+import { OnboardingScreen } from "./onboarding";
+import { selectNeedsDesignSystem, selectNeedsOnboarding, selectNeedsSetup, selectWorking } from "./store/selectors";
 import { Toast } from "./toast";
 
 /** The plugin UI: the screen for where setup stands, plus the overlays that sit above every screen. */
@@ -72,18 +73,20 @@ function useCompanion() {
   }, [ready, projectId, connectKey]);
 }
 
-/** Pairing, then a model, then the first design system; after that the chat or the panel the user opened. */
+/** Pairing, then the first-run steps (or a model, when none is ready), then the first design system; after that the chat or the panel the user opened. */
 function Screen(): ReactNode {
   const ready = useAppStore((s) => s.ready);
   const pairManually = useAppStore((s) => s.pairManually);
   const pairing = useAppStore((s) => s.pairing);
   const status = useAppStore((s) => s.status);
   const notice = useAppStore((s) => s.notice);
+  const token = useAppStore((s) => s.token);
   const needsSetup = useAppStore(selectNeedsSetup);
+  const needsOnboarding = useAppStore(selectNeedsOnboarding);
   const needsDesignSystem = useAppStore(selectNeedsDesignSystem);
   const panel = useAppStore((s) => s.panel);
 
-  if (!ready) return <div className="flex h-full items-center justify-center text-muted-foreground">Loading…</div>;
+  if (!ready) return <CenteredSpinner />;
   if (pairManually || status === "unauthorized")
     return (
       <Pairing
@@ -101,7 +104,9 @@ function Screen(): ReactNode {
         onPasteToken={app.pasteToken}
       />
     );
-  if (status !== "authed") return <WaitingForCompanion onPasteToken={app.pasteToken} />;
+  if (status !== "authed") return <WaitingForCompanion paired={!!token} />;
+  // First run on this computer: a model, then photo keys. A panel the user opened (the chat's links) stays on top.
+  if (needsOnboarding && panel === null) return <OnboardingScreen />;
   if (needsSetup) return <ConnectModelScreen />;
   // The first-run design step does not cover a panel the user already opened (models, skills, project).
   if (needsDesignSystem && (panel === null || panel === "design")) return <FirstRunDesignScreen />;

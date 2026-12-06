@@ -133,16 +133,30 @@ export function EnterPairingCode({
               </p>
             )}
           </CardContent>
+          {/* A complete code pairs by itself; the button is there for those who look for one. The ways out stay small. */}
           <CardFooter className="flex flex-col gap-2">
             <Button type="submit" className="w-full" disabled={value.length !== codeLength}>
               Pair
             </Button>
-            <div className="flex w-full gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={onNewCode}>
-                New code
+            <div className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto px-0 text-muted-foreground"
+                onClick={onNewCode}
+              >
+                Get a new code
               </Button>
-              <Button type="button" variant="outline" className="flex-1" onClick={onPasteToken}>
-                Paste a token
+              <span aria-hidden>·</span>
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto px-0 text-muted-foreground"
+                onClick={onPasteToken}
+              >
+                Paste a token instead
               </Button>
             </div>
           </CardFooter>
@@ -152,25 +166,46 @@ export function EnterPairingCode({
   );
 }
 
-export function WaitingForCompanion({ onPasteToken }: { onPasteToken: () => void }) {
+/** A spinner in the middle of the window: while the plugin starts, or while a paired plugin reconnects. */
+export function CenteredSpinner() {
+  return (
+    <div className="flex h-full items-center justify-center" role="status" aria-label="Loading">
+      <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+/** How long a paired plugin waits on a spinner before it explains how to start the companion. */
+const QUIET_WAIT_MS = 8000;
+
+/**
+ * No companion yet. A plugin that paired before (it has a token) usually connects within a second, so it
+ * shows only a spinner; the instructions come when this is the first run, or when the companion stays away.
+ * No token to paste here: a token needs a running companion, and one that cannot show a code asks for it.
+ */
+export function WaitingForCompanion({ paired }: { paired: boolean }) {
+  const [patient, setPatient] = useState(paired);
+  useEffect(() => {
+    if (!patient) return;
+    const t = setTimeout(() => setPatient(false), QUIET_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [patient]);
+  if (patient) return <CenteredSpinner />;
+
   return (
     <div className="flex h-full items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <Logo className="mb-2 size-10" />
           <CardTitle className="flex items-center gap-2">
-            <Loader2Icon className="size-4 animate-spin" /> Waiting for the companion
+            <Loader2Icon className="size-4 animate-spin" /> Start 9design on your computer
           </CardTitle>
+          {/* Written for designers: no commands here; the setup guide has them. */}
           <CardDescription>
-            Start it in a terminal with <Code>npx @9design/companion</Code> (or <Code>9design</Code> once installed,{" "}
-            <Code>pnpm dev:companion</Code> from the source). Retrying on <Code>ws://localhost:7777</Code>…
+            The plugin works with the 9design app on your computer. Open it and this window connects by itself. New
+            here? Follow the guide at 9design.vercel.app/setup.
           </CardDescription>
         </CardHeader>
-        <CardFooter>
-          <Button variant="outline" className="w-full" onClick={onPasteToken}>
-            Paste a pairing token
-          </Button>
-        </CardFooter>
       </Card>
     </div>
   );

@@ -3,7 +3,7 @@ import type { MainToUi, UiToMain } from "../../messages";
 import type { TextFile } from "../attachments";
 import { COMMANDS } from "../commands";
 import type { ConnStatus } from "../connection";
-import type { AppStore, PanelName } from "./app-store";
+import type { AppStore, PanelFocus, PanelName } from "./app-store";
 import { createChatFeed, type Timers } from "./chat-feed";
 import type { HandlerContext } from "./context";
 import { handleMainMessage } from "./main-messages";
@@ -208,6 +208,12 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       store.setState({ pairManually: true, notice: "" });
     },
 
+    /** The first-run steps are done (or skipped): the companion remembers it for every file. */
+    finishOnboarding() {
+      send({ type: "finish_onboarding" });
+      store.setState((s) => ({ workspace: s.workspace && { ...s.workspace, onboarded: true }, notice: "" }));
+    },
+
     chooseModel(model: ModelRef) {
       store.setState({ model });
       send({ type: "set_default_model", model });
@@ -247,13 +253,13 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       send({ type: "set_approve_plans", enabled });
     },
 
-    openPanel(panel: PanelName) {
-      store.setState({ panel });
+    openPanel(panel: PanelName, focus: PanelFocus | null = null) {
+      store.setState({ panel, panelFocus: focus });
     },
 
     /** `clearNotice`: the panel showed errors of its own, which should not follow the user back. */
     closePanel(clearNotice = false) {
-      store.setState(clearNotice ? { panel: null, notice: "" } : { panel: null });
+      store.setState(clearNotice ? { panel: null, panelFocus: null, notice: "" } : { panel: null, panelFocus: null });
     },
 
     dismissReview() {

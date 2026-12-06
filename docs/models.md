@@ -1,6 +1,6 @@
 # Models
 
-Open **Models** in the plugin (or the setup screen on first run) and connect any of these:
+Open **Models** in the plugin (or the first-run steps, which start with the model) and connect any of these:
 
 | Provider | Needs | Models |
 | --- | --- | --- |

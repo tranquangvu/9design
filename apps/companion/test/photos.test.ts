@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { join } from "node:path";
+import { writePrivate } from "../src/config";
+import { photoTipDue } from "../src/local-tools";
 import { findPhotos, isPhotoMarker, markerQuery, photoMarker, reportUse } from "../src/photos";
+import { projectDir } from "../src/sessions";
 
 const unsplash = (id: string, width: number, height: number) => ({
   id,
@@ -107,5 +111,18 @@ describe("photos: content-aware search", () => {
     );
     await new Promise((r) => setTimeout(r, 10));
     expect(hits).toEqual(["https://api.unsplash.com/photos/1/download"]);
+  });
+});
+
+describe("photos: telling the user about keys", () => {
+  it("says it once per project, and not again after a restart", async () => {
+    const project = `photo-tip-${Date.now()}`;
+    expect(await photoTipDue(project)).toBe(true);
+    expect(await photoTipDue(project)).toBe(false);
+
+    // A project told in an earlier run: its marker file is there, the in-memory set is not.
+    const earlier = `photo-tip-earlier-${Date.now()}`;
+    await writePrivate(join(projectDir(earlier), "photo-tip-shown"), "");
+    expect(await photoTipDue(earlier)).toBe(false);
   });
 });

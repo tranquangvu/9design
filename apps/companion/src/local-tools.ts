@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ACCENT_IDS,
@@ -12,6 +12,7 @@ import {
   type DesignPlan,
   type DesignSystem,
   type Flow,
+  type NoticeAction,
   type ScreenshotResult,
 } from "@9design/shared";
 import { z } from "zod";
@@ -60,11 +61,33 @@ const MAX_CODE_CONNECT = 24;
 /** Projects that were told how to set the prototype device (once per companion run). */
 const deviceTipShown = new Set<string>();
 
+/** Shown to the user, once per project, the first time a design gets placeholder photos. */
+export const PHOTO_TIP =
+  "The photos in this design are placeholders, not matched to it. Add a free Unsplash or Pexels key for real photos that fit each description.";
+const photoTipShown = new Set<string>();
+
+/**
+ * Whether to tell the user about photo keys now: once per project, remembered in the project folder
+ * so it does not come back after a restart (the model's own warning says it on every render).
+ */
+export async function photoTipDue(projectId: string): Promise<boolean> {
+  if (photoTipShown.has(projectId)) return false;
+  photoTipShown.add(projectId);
+  const marker = join(projectDir(projectId), "photo-tip-shown");
+  try {
+    await access(marker);
+    return false;
+  } catch {
+    await writePrivate(marker, "").catch(() => {});
+    return true;
+  }
+}
+
 /** Tools that run inside the companion (filesystem), not on the Figma canvas. */
 export interface LocalToolContext {
   projectId: string;
-  /** Show a short notice in the plugin. */
-  notify(text: string): void;
+  /** Show a short notice in the plugin (with `action`, kept in the chat with a button). */
+  notify(text: string, action?: NoticeAction): void;
   /** Tell the plugin the workspace files (brief, memory, skills) changed. */
   workspaceChanged(): void;
   /** Run a canvas tool in the plugin (render_html ends in a render call). */
@@ -369,6 +392,9 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ctx.notify(`To present it on a phone: Prototype → Device → ${device.label}.`);
   }
   reportUse(images.photos, images.keys);
+  const placeholders = images.photos.some((p) => p.source === "placeholder");
+  if (placeholders && !images.keys.unsplash && !images.keys.pexels && (await photoTipDue(ctx.projectId)))
+    ctx.notify(PHOTO_TIP, "photo_keys");
 
   // Report Figma ids, not DSL ids.
   const created = Object.fromEntries(Object.entries(rendered.created ?? {}).map(([dslId, id]) => [dslId, live(id)]));

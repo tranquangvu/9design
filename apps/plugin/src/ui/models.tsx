@@ -1,5 +1,13 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2Icon, ImageIcon, KeyRoundIcon, RefreshCwIcon, TerminalIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  CheckCircle2Icon,
+  ImageIcon,
+  KeyRoundIcon,
+  MessageSquareTextIcon,
+  RefreshCwIcon,
+  TerminalIcon,
+  XIcon,
+} from "lucide-react";
 import type {
   ApiProviderId,
   ClientMessage,
@@ -61,75 +69,95 @@ export function ModelsPanel({
   error,
   photos,
   workspace,
+  focus,
+  only,
 }: {
   providers: ProviderInfo[];
   send: (msg: ClientMessage) => void;
   error: string;
   photos?: Workspace["photos"];
   workspace?: Workspace | null;
+  /** Scroll to this section when the panel opens (from the chat's "Add a photo key"). */
+  focus?: "photos" | null;
+  /** Show one part only (the onboarding steps): the model providers, the photo keys or the Figma token. */
+  only?: "providers" | "photos" | "figma";
 }) {
+  const show = (part: "providers" | "photos" | "figma") => !only || only === part;
+  const showProviders = show("providers");
+  const showRest = !only;
   const [pending, setPending] = useState("");
   useEffect(() => setPending(""), [providers, error, photos]);
+  const photosRef = useRef<HTMLDivElement>(null);
+  const hasPhotos = Boolean(photos);
+  useEffect(() => {
+    if (focus === "photos" && hasPhotos) photosRef.current?.scrollIntoView({ block: "start" });
+  }, [focus, hasPhotos]);
   const cli = providers.filter((p) => p.kind === "cli");
   const api = providers.filter((p) => p.kind === "api");
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        Use your own plan through a CLI you are signed in to, or your own API keys. Pick the model per prompt in the
-        chat.
-      </p>
-      {error && <p className="text-sm text-destructive-foreground">{error}</p>}
-      <Section
-        title="Your plan, via a signed-in CLI"
-        action={
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={pending === "refresh"}
-            onClick={() => {
-              setPending("refresh");
-              send({ type: "refresh_providers" });
-            }}
-          >
-            <RefreshCwIcon className={cn(pending === "refresh" && "animate-spin")} />
-            {pending === "refresh" ? "Checking…" : "Refresh"}
-          </Button>
-        }
-      >
-        <div className="flex flex-col gap-2">
-          {cli.map((p) => (
-            <CliRow key={p.id} provider={p} />
-          ))}
-        </div>
-      </Section>
-      <Section title="API keys">
-        <div className="flex flex-col gap-2">
-          {api.map((p) => (
-            <ApiRow
-              key={p.id}
-              provider={p}
-              busy={pending === p.id}
-              onSave={(key, baseUrl) => {
-                setPending(p.id);
-                send({
-                  type: "set_api_key",
-                  provider: p.id as ApiProviderId,
-                  key,
-                  ...(baseUrl !== undefined ? { baseUrl } : {}),
-                });
-              }}
-              onRemove={() => send({ type: "remove_api_key", provider: p.id as ApiProviderId })}
-            />
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from
-          the companion to the provider.
+      {showRest && (
+        <p className="text-sm text-muted-foreground">
+          Use your own plan through a CLI you are signed in to, or your own API keys. Pick the model per prompt in the
+          chat.
         </p>
-      </Section>
-      <TuningSection providers={providers} send={send} />
-      {workspace && <SpendingSection workspace={workspace} providers={providers} send={send} />}
-      {workspace && (
+      )}
+      {error && <p className="text-sm text-destructive-foreground">{error}</p>}
+      {showProviders && (
+        <Section
+          title="Your plan, via a signed-in CLI"
+          action={
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={pending === "refresh"}
+              onClick={() => {
+                setPending("refresh");
+                send({ type: "refresh_providers" });
+              }}
+            >
+              <RefreshCwIcon className={cn(pending === "refresh" && "animate-spin")} />
+              {pending === "refresh" ? "Checking…" : "Refresh"}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-2">
+            {cli.map((p) => (
+              <CliRow key={p.id} provider={p} />
+            ))}
+          </div>
+        </Section>
+      )}
+      {showProviders && (
+        <Section title="API keys">
+          <div className="flex flex-col gap-2">
+            {api.map((p) => (
+              <ApiRow
+                key={p.id}
+                provider={p}
+                busy={pending === p.id}
+                onSave={(key, baseUrl) => {
+                  setPending(p.id);
+                  send({
+                    type: "set_api_key",
+                    provider: p.id as ApiProviderId,
+                    key,
+                    ...(baseUrl !== undefined ? { baseUrl } : {}),
+                  });
+                }}
+                onRemove={() => send({ type: "remove_api_key", provider: p.id as ApiProviderId })}
+              />
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Keys stay on this computer (OS keychain, or ~/.9design/config.json as a fallback). Requests go straight from
+            the companion to the provider.
+          </p>
+        </Section>
+      )}
+      {showRest && <TuningSection providers={providers} send={send} />}
+      {showRest && workspace && <SpendingSection workspace={workspace} providers={providers} send={send} />}
+      {show("figma") && workspace && (
         <Section title="Figma comments">
           <PhotoRow
             service={{
@@ -138,6 +166,7 @@ export function ModelsPanel({
               help: "Token with the file_comments scope",
               url: "https://www.figma.com/settings (Security → Personal access tokens)",
             }}
+            icon={<MessageSquareTextIcon />}
             ready={workspace.figma.token}
             busy={pending === "figma"}
             onSave={(token) => {
@@ -153,28 +182,30 @@ export function ModelsPanel({
           </p>
         </Section>
       )}
-      {photos && (
-        <Section title="Photos">
-          <div className="flex flex-col gap-2">
-            {PHOTO_SERVICES.map((s) => (
-              <PhotoRow
-                key={s.id}
-                service={s}
-                ready={photos[s.id]}
-                busy={pending === s.id}
-                onSave={(key) => {
-                  setPending(s.id);
-                  send({ type: "set_photo_key", provider: s.id, key });
-                }}
-                onRemove={() => send({ type: "remove_photo_key", provider: s.id })}
-              />
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Designs describe the photo they need; the companion finds a matching one, sized to its frame, and credits
-            the photographer in the layer name. Without a key, placeholders are used.
-          </p>
-        </Section>
+      {photos && show("photos") && (
+        <div ref={photosRef}>
+          <Section title="Photos">
+            <div className="flex flex-col gap-2">
+              {PHOTO_SERVICES.map((s) => (
+                <PhotoRow
+                  key={s.id}
+                  service={s}
+                  ready={photos[s.id]}
+                  busy={pending === s.id}
+                  onSave={(key) => {
+                    setPending(s.id);
+                    send({ type: "set_photo_key", provider: s.id, key });
+                  }}
+                  onRemove={() => send({ type: "remove_photo_key", provider: s.id })}
+                />
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Add a free key to get real photos that match each design, credited in the layer name. Without one, designs
+              get random placeholder photos.
+            </p>
+          </Section>
+        </div>
       )}
     </>
   );
@@ -335,8 +366,11 @@ function PhotoRow({
   busy,
   onSave,
   onRemove,
+  icon = <ImageIcon />,
 }: {
   service: (typeof PHOTO_SERVICES)[number];
+  /** Photo services show a picture; other keys kept the same way (the Figma token) bring their own. */
+  icon?: ReactNode;
   ready: boolean;
   busy: boolean;
   onSave: (key: string) => void;
@@ -347,7 +381,7 @@ function PhotoRow({
   return (
     <ProviderRow
       ready={ready}
-      icon={<ImageIcon />}
+      icon={icon}
       title={service.label}
       status={ready ? "Ready" : "No key"}
       action={
@@ -515,6 +549,12 @@ const decode = (v: string): ModelRef => {
   return { provider: v.slice(0, i) as ModelRef["provider"], model: v.slice(i + 1) };
 };
 
+/** The picker names the CLI's own default as such: the provider name alone reads like no choice was made. */
+function pickerLabel(providers: ProviderInfo[], ref: ModelRef): string {
+  const label = modelLabel(providers, ref);
+  return ref.model === "default" ? `${label} · Default` : label;
+}
+
 /** Model picker in the composer. "Other…" lets the user type any model id for a provider. */
 export function ModelPicker({
   providers,
@@ -522,6 +562,7 @@ export function ModelPicker({
   onChange,
   disabled,
   compact,
+  className,
 }: {
   providers: ProviderInfo[];
   value: ModelRef | null;
@@ -529,6 +570,8 @@ export function ModelPicker({
   disabled: boolean;
   /** A small text button (the composer), opening upwards. */
   compact?: boolean;
+  /** Extra classes for the trigger (its width, e.g.). */
+  className?: string;
 }) {
   const [custom, setCustom] = useState<ModelRef["provider"] | null>(null);
   const [customId, setCustomId] = useState("");
@@ -583,10 +626,11 @@ export function ModelPicker({
           "min-w-0 max-w-60",
           compact &&
             "h-7 border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground dark:bg-transparent dark:hover:bg-accent",
+          className,
         )}
         title="Model for this prompt"
       >
-        <SelectValue>{(v: string | null) => (v ? modelLabel(providers, decode(v)) : "Choose a model")}</SelectValue>
+        <SelectValue>{(v: string | null) => (v ? pickerLabel(providers, decode(v)) : "Choose a model")}</SelectValue>
       </SelectTrigger>
       <SelectContent className="max-h-80" side={compact ? "top" : "bottom"}>
         {ready.map((p, i) => (

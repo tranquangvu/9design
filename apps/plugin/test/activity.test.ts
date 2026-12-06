@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INTERNAL_TOOL_INPUTS, TOOL_INPUTS } from "@9design/shared";
 import { LOCAL_TOOLS } from "../../companion/src/local-tools";
-import { TOOL_ICONS } from "../src/ui/chat-log";
 import {
   activityDetail,
   activityLabel,
@@ -57,7 +56,7 @@ describe("activity lines", () => {
     expect(summarizeRun(["brand_new_tool"])).toBe("Brand new tool");
   });
 
-  it("labels every tool the agent can call, and gives it an icon", () => {
+  it("labels every tool the agent can call", () => {
     // Tools only the MCP server offers (registered by name in mcp.ts).
     const mcpOnly = [
       ...readFileSync(new URL("../../companion/src/mcp.ts", import.meta.url), "utf8").matchAll(
@@ -74,7 +73,6 @@ describe("activity lines", () => {
       ]),
     ].filter((n) => !isHiddenTool(n));
     expect(names.filter((n) => activityLabel(n) === n.replace(/_/g, " "))).toEqual([]);
-    expect(names.filter((n) => !TOOL_ICONS[n])).toEqual([]);
   });
 
   it("hides bookkeeping tools", () => {

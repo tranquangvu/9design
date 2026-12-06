@@ -47,6 +47,8 @@ export interface Config {
   figmaToken?: string;
   /** Fallback storage for photo service keys (no keychain). */
   photoKeys?: Partial<Record<PhotoProvider, string>>;
+  /** The version of the first-run steps the user finished (ONBOARDING_VERSION); missing: never. */
+  onboarding?: number;
   /** Compact a conversation at this many tokens of context even when the model's window allows more (compaction.ts). 0 never compacts. */
   compactAtTokens?: number;
   /** Keep the reference library fresh in the background (a weekly walk of the reference sites' listing pages). Default on. */

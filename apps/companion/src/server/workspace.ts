@@ -94,6 +94,7 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     fastModel: config.fastModel ?? null,
     figma: { token: !!figmaToken, fileKey },
     photos: { unsplash: !!photoKeys.unsplash, pexels: !!photoKeys.pexels },
+    onboarded: (config.onboarding ?? 0) >= ONBOARDING_VERSION,
     references: {
       builtin: REFERENCE_SITES,
       links,
@@ -102,6 +103,12 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
     },
   };
 }
+
+/**
+ * The first-run steps (model, photo keys, Figma token). Every user goes through them once, existing users too;
+ * raise it when a step is added that everyone should see.
+ */
+export const ONBOARDING_VERSION = 1;
 
 /**
  * A settings message from the panel. Returns false for messages that are not settings (prompts,
@@ -182,6 +189,10 @@ export async function handleSettingsMessage(conn: Connection, msg: ClientMessage
       break;
     case "set_approve_plans":
       config.approvePlans = msg.enabled === true;
+      await saveConfig(config);
+      break;
+    case "finish_onboarding":
+      config.onboarding = ONBOARDING_VERSION;
       await saveConfig(config);
       break;
 

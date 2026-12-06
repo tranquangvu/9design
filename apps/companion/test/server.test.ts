@@ -651,6 +651,26 @@ describe("agent turn", () => {
   });
 });
 
+describe("onboarding", () => {
+  it("shows the first-run steps until the user finishes them, then never again on this computer", async () => {
+    const p = new FakePlugin("null", (_name, input) => rendered(input));
+    await p.pair("proj-onboarding");
+    p.send({ type: "get_workspace" });
+    expect((await p.next("workspace")).workspace.onboarded).toBe(false);
+
+    p.send({ type: "finish_onboarding" });
+    expect((await p.next("workspace")).workspace.onboarded).toBe(true);
+    p.close();
+
+    // Another file on the same computer: done already.
+    const other = new FakePlugin("null", (_name, input) => rendered(input));
+    await other.pair("proj-onboarding-2");
+    other.send({ type: "get_workspace" });
+    expect((await other.next("workspace")).workspace.onboarded).toBe(true);
+    other.close();
+  });
+});
+
 describe("design system setup", () => {
   // A local Iconify stand-in (icons become components only when they download): every icon is a small square.
   const iconify = http.createServer((_req, res) => {

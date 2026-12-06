@@ -6,7 +6,7 @@ import { sourceLabel } from "../src/ui/plan";
 import { APPROVE_PROMPT, createAppController } from "../src/ui/store/app-controller";
 import { createAppStore, type AppState, type AppStore } from "../src/ui/store/app-store";
 import { TEXT_FLUSH_MS } from "../src/ui/store/chat-feed";
-import { selectNeedsDesignSystem, selectWorking } from "../src/ui/store/selectors";
+import { selectNeedsDesignSystem, selectNeedsOnboarding, selectWorking } from "../src/ui/store/selectors";
 
 const PROVIDERS = [
   {
@@ -73,6 +73,18 @@ describe("streamed text", () => {
     server({ type: "text_delta", text: "Done." });
     server({ type: "notice", text: "Line 1\nLine 2" });
     expect(state().items.map((i) => i.kind)).toEqual(["assistant", "info"]);
+  });
+
+  it("keeps a notice with a button in the chat, and the button opens its panel section", () => {
+    const { app, server, state } = setup();
+    server({ type: "notice", text: "Photos are placeholders.", action: "photo_keys" });
+    expect(state().items).toEqual([{ kind: "info", text: "Photos are placeholders.", action: "photo_keys" }]);
+    expect(state().toast).toBe("");
+
+    app.openPanel("models", "photos");
+    expect(state()).toMatchObject({ panel: "models", panelFocus: "photos" });
+    app.closePanel();
+    expect(state()).toMatchObject({ panel: null, panelFocus: null });
   });
 
   it("drops unshown text when a new chat starts", () => {
@@ -425,6 +437,25 @@ describe("connection", () => {
 });
 
 describe("first run", () => {
+  it("shows the onboarding steps until they are finished, and never with an older companion", () => {
+    const { app, sent, state } = setup({ workspace: workspace({ onboarded: false }) });
+    expect(selectNeedsOnboarding(state())).toBe(true);
+
+    app.finishOnboarding();
+    expect(sent).toContainEqual({ type: "finish_onboarding" });
+    expect(selectNeedsOnboarding(state())).toBe(false);
+
+    // A companion that does not know about onboarding sends no flag: nothing to show.
+    expect(selectNeedsOnboarding(setup({ workspace: workspace() }).state())).toBe(false);
+  });
+
+  it("keeps notices out of the way of the steps: they wait in the chat", () => {
+    const { server, state } = setup({ workspace: workspace({ onboarded: false }) });
+    server({ type: "notice", text: "This file already has its own design system." });
+    expect(state().toast).toBe("");
+    expect(state().items).toEqual([{ kind: "info", text: "This file already has its own design system." }]);
+  });
+
   it("asks for a design system in a fresh Figma file until skipped", () => {
     const { app, state } = setup({ projectId: "p", workspace: workspace() });
     expect(selectNeedsDesignSystem(state())).toBe(true);

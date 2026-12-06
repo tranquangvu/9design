@@ -7,6 +7,7 @@ import {
   type ClientMessage,
   type JobSummary,
   type ModelRef,
+  type NoticeAction,
   type PromptContext,
   type RenderResult,
   type ScreenshotResult,
@@ -189,8 +190,8 @@ export class Connection {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
-  notify(text: string) {
-    this.send({ type: "notice", text });
+  notify(text: string, action?: NoticeAction) {
+    this.send({ type: "notice", text, ...(action ? { action } : {}) });
   }
 
   /** An agent turn ran a tool. The plugin sees canvas calls anyway; companion tools are named to it, for the phase it shows. */
@@ -833,7 +834,7 @@ export class Connection {
   toolContext(source: ToolSource): LocalToolContext {
     return {
       projectId: this.projectId,
-      notify: (text) => this.notify(text),
+      notify: (text, action) => this.notify(text, action),
       workspaceChanged: () => void this.sendWorkspace().catch(() => {}),
       callTool: (name, input) => this.callTool(name, input, source),
       flow: this.flows.hooks(source === "agent"),

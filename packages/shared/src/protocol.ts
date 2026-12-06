@@ -173,6 +173,11 @@ export interface Workspace {
   approvePlans: boolean;
   /** Which photo services have a key (keys stay in the companion). */
   photos: Record<PhotoProvider, boolean>;
+  /**
+   * The user went through the first-run steps on this computer (once for all files). Missing (an
+   * older companion): treat as done.
+   */
+  onboarded?: boolean;
   /** This month's estimated API spend (Claude API models) and the monthly budget. */
   spend: { month: string; usd: number; budgetUsd: number | null };
   /** Model for reviews and routine jobs (states, responsive versions, translations); null = the chat's model. */
@@ -423,6 +428,8 @@ export type ClientMessage =
   | { type: "set_auto_review"; enabled: boolean }
   /** Turn the plan approval gate on or off. Replies `workspace`. */
   | { type: "set_approve_plans"; enabled: boolean }
+  /** The user went through the first-run steps (model, photo keys, Figma token): they are not shown again. */
+  | { type: "finish_onboarding" }
   | { type: "set_budget"; usd: number | null }
   | { type: "set_figma_token"; token: string | null }
   | { type: "set_fast_model"; model: ModelRef | null }
@@ -440,6 +447,9 @@ export type ClientMessage =
 export type AuthErrorReason = "token" | "denied" | "unavailable" | "protocol" | "project" | "unpaired";
 
 /** Messages the companion sends (replies, streamed output and tool calls for the canvas). */
+/** What a notice's button does in the plugin. */
+export type NoticeAction = "photo_keys";
+
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */
   | {
@@ -494,8 +504,11 @@ export type ServerMessage =
   | { type: "tool_activity"; name: string }
   /** The running or last design review of this connection. */
   | { type: "review"; review: Review | null }
-  /** Short, user-visible notification (e.g. "Remembered: …"). */
-  | { type: "notice"; text: string }
+  /**
+   * Short, user-visible notification (e.g. "Remembered: …"). With `action`, the plugin keeps it in
+   * the chat with a button for it (`photo_keys`: open Models at the photo keys).
+   */
+  | { type: "notice"; text: string; action?: NoticeAction }
   /** A picture of the HTML the model is still writing (JPEG base64), or null to remove it. */
   | { type: "draft_preview"; image: string | null; width?: number; height?: number }
   /** A prompt's whole job is over (its turn, flow and review): the recap, last in the chat. */

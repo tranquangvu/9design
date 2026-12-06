@@ -8,6 +8,9 @@ const NO_SKILLS: SkillSummary[] = [];
 export const selectWorking = (s: AppState): boolean =>
   s.busy || s.flow?.status === "building" || s.review?.status === "reviewing" || s.review?.status === "fixing";
 
+/** The first-run steps wait for this user (an older companion never says so: done). */
+export const selectNeedsOnboarding = (s: AppState): boolean => s.workspace?.onboarded === false;
+
 /** The companion knows providers but none can run a prompt yet. */
 export const selectNeedsSetup = (s: AppState): boolean => s.providers.length > 0 && !s.providers.some((p) => p.ready);
 
@@ -49,6 +52,10 @@ export const selectNeedsDesignSystem = (s: AppState): boolean =>
 
 /** Errors go into the screen the user is looking at when it has room for them, else into the chat. */
 export const selectErrorsInPanel = (s: AppState): boolean =>
-  selectNeedsSetup(s) || s.panel === "models" || s.panel === "design" || s.panel === "skills";
+  selectNeedsSetup(s) ||
+  selectNeedsOnboarding(s) ||
+  s.panel === "models" ||
+  s.panel === "design" ||
+  s.panel === "skills";
 
 export const selectSkills = (s: AppState): SkillSummary[] => s.workspace?.skills ?? NO_SKILLS;

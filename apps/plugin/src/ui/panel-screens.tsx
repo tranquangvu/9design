@@ -44,6 +44,7 @@ export function ModelsScreen() {
   const providers = useAppStore((s) => s.providers);
   const notice = useAppStore((s) => s.notice);
   const workspace = useAppStore((s) => s.workspace);
+  const focus = useAppStore((s) => s.panelFocus);
 
   return (
     <Panel title="Models" onClose={() => app.closePanel()}>
@@ -53,6 +54,7 @@ export function ModelsScreen() {
         error={notice}
         photos={workspace?.photos}
         workspace={workspace}
+        focus={focus}
       />
     </Panel>
   );

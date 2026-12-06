@@ -2,7 +2,7 @@ import type { Flow, HistoryItem, ServerMessage } from "@9design/shared";
 import { activityLabel, isHiddenTool, nextPhase } from "../activity";
 import type { ChatItem } from "../chat-log";
 import type { HandlerContext } from "./context";
-import { selectErrorsInPanel, usableModel } from "./selectors";
+import { selectErrorsInPanel, selectNeedsOnboarding, usableModel } from "./selectors";
 import { runToolCall } from "./tool-calls";
 
 type MessageOf<K extends ServerMessage["type"]> = Extract<ServerMessage, { type: K }>;
@@ -182,7 +182,11 @@ const onFlow: Handler<"flow"> = (ctx, msg) => {
 
 const onNotice: Handler<"notice"> = (ctx, msg) => {
   // Reports (several lines, e.g. /selftest) stay in the chat; a 4s toast is too short to read them.
-  if (msg.text.includes("\n")) ctx.feed.push({ kind: "info", text: msg.text });
+  // So do notices with a button: the user may want it after the toast would be gone.
+  // During the first-run steps a toast would cover them; the chat keeps it for when they are done.
+  if (msg.action) ctx.feed.push({ kind: "info", text: msg.text, action: msg.action });
+  else if (msg.text.includes("\n") || selectNeedsOnboarding(ctx.store.getState()))
+    ctx.feed.push({ kind: "info", text: msg.text });
   else ctx.store.setState({ toast: msg.text });
 };
 

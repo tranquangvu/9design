@@ -16,6 +16,7 @@ import type { ConnStatus } from "../connection";
 
 /** The full-window panels opened from the chat header. Only one is open at a time. */
 export type PanelName = "models" | "design" | "skills" | "project";
+export type PanelFocus = "photos";
 
 /** A picture of the HTML the model is still writing. */
 export interface Draft {
@@ -93,6 +94,8 @@ export interface AppState {
   /** A short message at the bottom of the window, hidden after a few seconds. */
   toast: string;
   panel: PanelName | null;
+  /** A section to scroll to when the panel opens (Models: `photos`). */
+  panelFocus: PanelFocus | null;
 }
 
 export type AppStore = StoreApi<AppState>;
@@ -135,6 +138,7 @@ export function initialAppState(): AppState {
     notice: "",
     toast: "",
     panel: null,
+    panelFocus: null,
   };
 }
 
