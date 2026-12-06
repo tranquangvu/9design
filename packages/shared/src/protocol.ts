@@ -160,6 +160,7 @@ export interface Workspace {
   instructions: string;
   memory: Record<MemoryScope, string[]>;
   skills: SkillSummary[];
+  /** For display: the home folder is written as `~`. */
   paths: { home: string; project: string };
   /** The project's design system, or null before it is set up. */
   designSystem: DesignSystemState | null;

@@ -1,5 +1,6 @@
 import { setModelEffort } from "../model-tuning";
 import { join } from "node:path";
+import { tilde } from "../terminal";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { isApiProvider, type ApiProviderId, type ClientMessage, type Workspace } from "@9design/shared";
@@ -84,7 +85,8 @@ export async function buildWorkspace(conn: Connection): Promise<Workspace> {
       enabled,
       ...(origin ? { origin } : {}),
     })),
-    paths: { home: HOME, project: projectDir(projectId) },
+    // Shown in the plugin: `~` keeps the user's account name off the screen.
+    paths: { home: tilde(HOME), project: tilde(projectDir(projectId)) },
     designSystem,
     fileDesignSystem,
     learnedDesignSystem: designSystem || fileDesignSystem ? null : (learned?.learned.system ?? null),
