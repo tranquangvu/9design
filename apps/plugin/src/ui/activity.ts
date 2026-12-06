@@ -20,6 +20,7 @@ const HIDDEN = new Set([
 export const isHiddenTool = (name: string) => HIDDEN.has(name);
 
 type Input = {
+  allowed?: boolean;
   nodes?: { name?: string; type?: string }[];
   replaceId?: string;
   page?: string;
@@ -193,6 +194,8 @@ export function activityLabel(name: string, input?: unknown): string {
       return i.name ? `Reading the ${i.name} example` : "Reading a kept example";
     case "write_project_brief":
       return "Writing the project brief";
+    case "set_stock_photos":
+      return i.allowed ? "Allowing stock photos again" : "Drawing the images: no stock photos";
     case "get_project_context":
       return "Reading the project";
     case "load_skill":

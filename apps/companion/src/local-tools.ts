@@ -35,6 +35,7 @@ import { groupOf, saveGroup } from "./responsive";
 import { DEVICE_IDS, DEVICES, viewportLabel, withDeviceChrome, type DeviceId, type SystemBars } from "./devices";
 import { createFlow, journeyGaps, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
 import { createPlan, PlanDesignInput, planResult } from "./plan";
+import { noStockPhotosError, saveProjectStockPhotos, stockPhotoUses } from "./photo-rule";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { generateIllustrations, isIllustrationMarker, type ImageKeys } from "./illustrations";
 import {
@@ -104,6 +105,8 @@ export interface LocalToolContext {
   imageKeys?(): Promise<ImageKeys>;
   /** The user's Unsplash / Pexels keys (for <img data-photo>). */
   photoKeys?(): Promise<PhotoKeys>;
+  /** Whether stock photos may be used now (false when the user asked for drawn imagery), and the switch for this prompt. */
+  stockPhotos?: { allowed(): Promise<boolean>; setForPrompt(allowed: boolean): void };
   /** Set during a usability test turn: where submit_usability delivers the result. */
   usability?: { frameIds: string[]; submit(result: SubmitUsabilityInput): void };
   /** Reply on a Figma comment (comments turns only). */
@@ -368,6 +371,11 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
   });
   const nodes = converted.nodes as DslRecord[];
   // Buttons with icons: the icons become components (once) and are swapped into the Button's slots.
+  // The user asked for drawn imagery: refuse before anything is fetched or drawn, so the model redraws.
+  if (ctx.stockPhotos && !(await ctx.stockPhotos.allowed())) {
+    const uses = stockPhotoUses(nodes, converted.photos);
+    if (uses.length) throw new Error(noStockPhotosError(uses));
+  }
   const iconWarnings = await resolveIconRefs(ctx.projectId, nodes, ctx.callTool);
   const images = await fillImages(nodes, converted.photos, ctx);
 
@@ -1094,6 +1102,35 @@ export const LOCAL_TOOLS = {
     },
   }),
 
+  set_stock_photos: define({
+    description:
+      'Follow the user\'s word on stock photos. Call it with allowed: false before designing when the user says not to use stock photos, photo sites or reference images and to draw the imagery instead ("no Unsplash", "draw it yourself", "illustrations only"); render_html then refuses <img data-photo> and images from stock sites. scope "prompt" lasts until the user\'s next message (a plan approval and its build included); "project" lasts until they allow photos again, when they ask for it for the whole product or the brief says so. allowed: true lifts it.',
+    schema: z.object({
+      allowed: z.boolean(),
+      scope: z.enum(["prompt", "project"]).default("prompt"),
+    }),
+    async run({ allowed, scope }, ctx) {
+      if (!ctx.stockPhotos) throw new Error("Not available here.");
+      if (scope === "project") {
+        await saveProjectStockPhotos(ctx.projectId, allowed);
+        ctx.notify(
+          allowed ? "Stock photos allowed again in this project" : "No stock photos in this project: imagery is drawn",
+        );
+      }
+      // A project rule also settles this prompt; allowing photos for the prompt overrides a project "off".
+      ctx.stockPhotos.setForPrompt(allowed);
+      return {
+        stockPhotos: allowed ? "allowed" : "off",
+        scope,
+        ...(allowed
+          ? {}
+          : {
+              draw: "Inline <svg data-illustration> (load the illustration skill), or shapes, color, type and icons.",
+            }),
+      };
+    },
+  }),
+
   plan_design: define({
     description:
       "Plan one new screen or page before drawing it (new screens, pages and big restyles; not small edits): the goal, the platform, what your research found, the visual direction, the sections top to bottom, the states, the checks the result will be verified against, and the principles you learned from references (with sources). The plan is shown to the user; when the result says to wait for approval, stop and draw nothing. For several screens use plan_flow instead.",
@@ -1133,6 +1170,7 @@ export const DEFAULT_LOCAL_TOOLS: LocalToolName[] = [
   "save_example",
   "load_example",
   "write_project_brief",
+  "set_stock_photos",
   "plan_design",
 ];
 

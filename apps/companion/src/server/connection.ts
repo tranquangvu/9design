@@ -26,6 +26,7 @@ import { SECOND_OPINION_NOTE } from "./second-opinion";
 import { browserPool, browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
 import { DEFAULT_LOCAL_TOOLS, LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "../local-tools";
+import { NO_STOCK_PHOTOS_CONTEXT, projectStockPhotos } from "../photo-rule";
 import { chatCanvasTools } from "../tool-scope";
 import { planContext, writesCanvas } from "../plan";
 import type { PluginHub } from "../mcp";
@@ -144,6 +145,8 @@ export class Connection {
   commentsFileKey: string | null = null;
   /** Set while a usability test turn runs. */
   usabilityHooks: LocalToolContext["usability"];
+  /** set_stock_photos for the current prompt (null: the project's rule); reset by the user's next message. */
+  private promptStockPhotos: boolean | null = null;
 
   /** Images attached to the latest prompt (kept until the next prompt with attachments or a new session). */
   private attachments: ScreenshotResult[] = [];
@@ -528,6 +531,9 @@ export class Connection {
     this.linkedHosts = [...new Set([...this.linkedHosts, ...promptHosts(trimmed)])].slice(-20);
     if (trimmed.startsWith("/")) return runCommand(this, sessionId, trimmed, context, model);
 
+    // A prompt-scoped photo rule lasts until the user's next message; an approved plan's build keeps it.
+    if (!note) this.promptStockPhotos = null;
+
     const attached = this.attachments.length && this.attachmentsFresh ? attachmentsNote(this.attachments) : "";
     this.attachmentsFresh = false;
     const files = this.files.size && this.filesFresh ? filesNote(this.files) : "";
@@ -691,7 +697,10 @@ export class Connection {
     ref: ModelRef,
   ): Promise<string> {
     if (ephemeral) return formatUserMessage(modelText, context);
-    const illustrations = illustrationContext(illustrationMode(ref.provider));
+    const illustrations = [
+      illustrationContext(illustrationMode(ref.provider)),
+      ...((this.promptStockPhotos ?? (await projectStockPhotos(this.projectId))) ? [] : [NO_STOCK_PHOTOS_CONTEXT]),
+    ].join("\n");
 
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
     const selection = withSelection && context.selection.length ? await selectionSnapshot(this.agentCall) : undefined;
@@ -866,6 +875,12 @@ export class Connection {
         : {}),
       review: this.reviews.hooks(),
       photoKeys: () => this.photoKeys(),
+      stockPhotos: {
+        allowed: async () => this.promptStockPhotos ?? (await projectStockPhotos(this.projectId)),
+        setForPrompt: (allowed) => {
+          this.promptStockPhotos = allowed;
+        },
+      },
       imageKeys: () => this.imageKeys(),
       editor: () => this.context.editor ?? "figma",
       attachment: (i) => this.attachments[i - 1] ?? null,

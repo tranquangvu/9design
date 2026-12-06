@@ -353,6 +353,7 @@ describe("agent turn", () => {
       "save_example",
       "load_example",
       "write_project_brief",
+      "set_stock_photos",
       "plan_design",
     ]);
     // sticky_notes is FigJam-only and refuses in a design file: its schema is not sent here.
@@ -425,6 +426,50 @@ describe("agent turn", () => {
       layers: nodes.length,
       ids: { buy: expect.stringMatching(/^9:/) },
     });
+    p.close();
+  });
+
+  it.skipIf(!chrome)("draws instead of using stock photos when the user says so", async () => {
+    const calls: { name: string; input: any }[] = [];
+    const p = new FakePlugin("null", (name, input) => (calls.push({ name, input }), rendered(input)));
+    await p.pair();
+    const photo = `<div class="p-6"><img data-photo="team at a whiteboard" alt="" class="h-40 w-64 object-cover"></div>`;
+    const stock = `<div class="p-6"><img src="https://images.unsplash.com/photo-1.jpg" alt="" class="h-40 w-64"></div>`;
+    const drawn = `<div class="p-6"><svg data-illustration="team at a whiteboard" viewBox="0 0 64 40" class="h-40 w-64"><rect width="64" height="40" rx="4" fill="#E0E7FF"/></svg></div>`;
+    api.script(
+      { blocks: [{ type: "tool_use", name: "set_stock_photos", input: { allowed: false } }] },
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: photo, width: 390 } }] },
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: stock, width: 390 } }] },
+      { blocks: [{ type: "tool_use", name: "render_html", input: { html: drawn, width: 390 } }] },
+      { blocks: [{ type: "text", text: "Done." }] },
+    );
+    p.prompt("an about section, no Unsplash: draw the images yourself");
+    await p.next("turn_end");
+
+    // Only the drawn version reached the canvas.
+    expect(calls.map((c) => c.name)).toEqual(["render"]);
+    expect(JSON.stringify(calls[0]!.input.nodes)).not.toMatch(/photo\.9design|unsplash/);
+    const results = api.requests.slice(-4).map((r: any) => r.messages.at(-1).content[0]);
+    expect(results[1]).toMatchObject({
+      is_error: true,
+      content: expect.stringMatching(/no stock photos.*data-photo "team at a whiteboard"/s),
+    });
+    expect(results[2]).toMatchObject({ is_error: true, content: expect.stringContaining("images.unsplash.com") });
+
+    // A prompt-scoped rule ends with the user's next message; a project one shows in every turn's context.
+    api.script(
+      { blocks: [{ type: "tool_use", name: "set_stock_photos", input: { allowed: false, scope: "project" } }] },
+      { blocks: [{ type: "text", text: "Noted." }] },
+    );
+    p.prompt("keep it drawn everywhere");
+    await p.next("turn_end");
+    const firstMessage = (r: any) => JSON.stringify(r.messages.at(-1).content);
+    expect(firstMessage(api.requests.at(-2)!)).not.toContain("Stock photos: off");
+
+    api.script({ blocks: [{ type: "text", text: "Ok." }] });
+    p.prompt("next screen");
+    await p.next("turn_end");
+    expect(firstMessage(api.requests.at(-1)!)).toContain("Stock photos: off for this project");
     p.close();
   });
 

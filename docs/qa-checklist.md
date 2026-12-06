@@ -54,4 +54,5 @@ Tick each item and note the Figma version. On a failure, paste the plugin's chat
 - [ ] Paste a screenshot into the chat and ask for "something like this": the agent looks at it and follows it.
 - [ ] /brand with a real website: the brand color, fonts and radius are plausible.
 - [ ] /translate Vietnamese: copies with translated text; nothing overflows (or check_design reports it).
+- [ ] A prompt that says "no stock photos, draw the images": no Unsplash/Pexels photo or placeholder in the design, drawn illustrations instead; the next prompt may use photos again (unless the rule was set for the project).
 - [ ] With an Unsplash or Pexels key: photos match their descriptions, are sharp, and credit the photographer in the layer name.
