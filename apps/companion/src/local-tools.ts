@@ -361,7 +361,7 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(target.height ? { height: target.height } : {}),
     ...(target.layerName ? { name: target.layerName } : {}),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
-    ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool)) } : {}),
+    ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool), { app: !!device }) } : {}),
   });
   const nodes = converted.nodes as DslRecord[];
   // Buttons with icons: the icons become components (once) and are swapped into the Button's slots.
@@ -906,7 +906,9 @@ export const LOCAL_TOOLS = {
       platforms: z
         .array(z.enum(["ios", "android"]))
         .optional()
-        .describe("Native app components to add (iOS, Material 3) when the product has iOS or Android apps"),
+        .describe(
+          "Optional native kits (iOS, Material 3) app screens may start from; app screens are otherwise designed freely",
+        ),
     }),
     async run(changes, ctx) {
       if (!ctx.setDesignSystem) throw new Error("Not available here.");

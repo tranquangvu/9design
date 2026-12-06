@@ -4,9 +4,11 @@ import {
   ChevronDownIcon,
   InfoIcon,
   MonitorIcon,
+  MoonIcon,
   RotateCcwIcon,
   SearchIcon,
   SmartphoneIcon,
+  SunIcon,
 } from "lucide-react";
 import {
   ACCENT_IDS,
@@ -50,6 +52,39 @@ const PLATFORM_NOTES: Record<MobilePlatform, string> = {
   ios: "Apple's guidelines: large titles, grouped lists, tab bar, iOS switches.",
   android: "Material 3: top app bar, navigation bar, chips, FAB, tonal buttons.",
 };
+
+/** Footer labels for the parts of a design system, in panel order. */
+const PARTS: [string, (keyof DesignSystem)[]][] = [
+  ["Style", ["style"]],
+  ["Native kit", ["platforms"]],
+  ["Colors", ["baseColor", "accent", "brandColor", "overrides"]],
+  ["Fonts", ["font", "headingFont"]],
+  ["Radius", ["radius"]],
+  ["Icons", ["icons"]],
+  ["Default appearance", ["mode"]],
+];
+
+/** JSON with sorted keys, where null, undefined, [] and {} all mean "not set". */
+function canonical(value: unknown): string {
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.length ? v.map(strip) : undefined;
+    if (v && typeof v === "object") {
+      const entries = Object.keys(v)
+        .sort()
+        .map((k) => [k, strip((v as Record<string, unknown>)[k])] as const)
+        .filter(([, x]) => x !== undefined);
+      return entries.length ? Object.fromEntries(entries) : undefined;
+    }
+    return v ?? undefined;
+  };
+  return JSON.stringify(strip(value) ?? null);
+}
+
+/** The parts of `ds` that differ from the saved system (all of them before the first save). */
+function changedParts(ds: DesignSystem, saved: DesignSystem | undefined): string[] {
+  if (!saved) return PARTS.map(([label]) => label);
+  return PARTS.filter(([, keys]) => keys.some((k) => canonical(ds[k]) !== canonical(saved[k]))).map(([label]) => label);
+}
 
 /** Tokens offered for hand-editing (the rest follow from them or rarely matter). */
 const EDITABLE: ThemeToken[] = [
@@ -110,25 +145,27 @@ export function DesignSystemPanel({
   const set = <K extends keyof DesignSystem>(key: K, value: DesignSystem[K]) => setDs((d) => ({ ...d, [key]: value }));
   // Resolving a brand color runs OKLCH gamut mapping; the color inputs change `ds` many times a second.
   const colors = useMemo(() => resolveColors(ds), [ds]);
-  const issues = useMemo(() => contrastIssues(colors[ds.mode]), [colors, ds.mode]);
+  // The appearance being previewed and edited; the default appearance (ds.mode) is what designs use.
+  const [view, setView] = useState<DesignSystem["mode"]>(ds.mode);
+  const issues = useMemo(() => contrastIssues(colors[view]), [colors, view]);
   const [showAdvanced, setShowAdvanced] = useState(!!(ds.overrides?.light || ds.overrides?.dark));
   const custom = !!ds.brandColor;
   const chooseAccent = (accent: DesignSystem["accent"]) => setDs((d) => ({ ...d, accent, brandColor: null }));
   const chooseBrand = (hex: string) => setDs((d) => ({ ...d, accent: null, brandColor: hex.toUpperCase() }));
   const setOverride = (token: ThemeToken, value: string | null) =>
     setDs((d) => {
-      const mode = { ...(d.overrides?.[d.mode] ?? {}) } as Partial<ThemeColors>;
+      const mode = { ...(d.overrides?.[view] ?? {}) } as Partial<ThemeColors>;
       if (value) mode[token] = value.toUpperCase();
       else delete mode[token];
-      const overrides = { ...(d.overrides ?? {}), [d.mode]: mode };
-      if (!Object.keys(mode).length) delete overrides[d.mode];
+      const overrides = { ...(d.overrides ?? {}), [view]: mode };
+      if (!Object.keys(mode).length) delete overrides[view];
       return { ...d, overrides };
     });
   const [target, setTarget] = useState<"web" | "mobile">("web");
   const platforms = ds.platforms ?? [];
   const [previewed, setPreviewed] = useState<MobilePlatform>(platforms[0] ?? "ios");
-  // The previewed platform, unless it was switched off.
-  const shown = platforms.length && !platforms.includes(previewed) ? platforms[0]! : previewed;
+  const changed = useMemo(() => changedParts(ds, state?.system), [ds, state?.system]);
+  const dirty = changed.length > 0;
   const save = (apply: boolean, system: DesignSystem = ds) => {
     setSaving(true);
     send({ type: "set_design_system", system, apply });
@@ -140,7 +177,7 @@ export function DesignSystemPanel({
         <Alert variant="warning">
           <AlertTriangleIcon />
           <AlertDescription className="text-warning">
-            Low contrast ({ds.mode}): {issues.join("; ")}. Text may be hard to read.
+            Low contrast ({view}): {issues.join("; ")}. Text may be hard to read.
           </AlertDescription>
         </Alert>
       )}
@@ -171,11 +208,31 @@ export function DesignSystemPanel({
               Quick start
             </Button>
           ) : (
-            <Button variant="outline" size="sm" disabled={saving} onClick={() => save(false)}>
-              Save only
-            </Button>
+            <>
+              {(dirty || !state?.appliedAt) && (
+                <span
+                  className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+                  title={dirty && state ? `Changed: ${changed.join(", ")}` : undefined}
+                >
+                  <span className="size-1.5 shrink-0 rounded-full bg-warning" />
+                  <span className="truncate">
+                    {!state
+                      ? "Not saved yet"
+                      : !dirty
+                        ? "Saved, not applied to the file"
+                        : changed.length === 1
+                          ? `${changed[0]} changed`
+                          : `${changed.length} unsaved changes`}
+                  </span>
+                </span>
+              )}
+              <Button variant="outline" size="sm" disabled={saving || !dirty} onClick={() => save(false)}>
+                Save only
+              </Button>
+            </>
           )}
-          <Button size="sm" disabled={saving} onClick={() => save(true)}>
+          {/* A saved system that was never applied can still be applied without changes. */}
+          <Button size="sm" disabled={saving || (!dirty && !!state?.appliedAt)} onClick={() => save(true)}>
             {saving ? "Applying…" : state?.appliedAt ? "Save & update file" : "Save & apply to file"}
           </Button>
         </>
@@ -233,12 +290,12 @@ export function DesignSystemPanel({
 
         <TabsContent value="web" className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">
-            <Preview ds={ds} colors={colors[ds.mode]} />
+            <Preview ds={ds} colors={colors[view]} toolbar={<ModeSwitch value={view} onChange={setView} />} />
             {status}
           </div>
           <Section
             title="Style"
-            description="How web components look (shadcn/ui styles). App screens use their platform's components instead."
+            description="How web pages look (shadcn/ui styles). App screens never use it: the agent designs them freely, in the colors, fonts and radius below."
           >
             <div className="grid grid-cols-2 gap-2">
               {STYLE_PRESETS.map((s) => (
@@ -258,27 +315,22 @@ export function DesignSystemPanel({
 
         <TabsContent value="mobile" className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">
-            {platforms.length > 1 && (
-              <Choices
-                options={MOBILE_PLATFORMS.map((p) => [p.id, p.id === "ios" ? "iOS" : "Android"] as const)}
-                value={shown}
-                onChange={(v) => setPreviewed(v as MobilePlatform)}
-              />
-            )}
-            <MobilePreview ds={ds} colors={colors[ds.mode]} platform={shown} />
-            {!platforms.length && (
-              <Alert>
-                <InfoIcon />
-                <AlertDescription>
-                  No platform picked yet, so app screens would use the web components. Pick iOS, Android or both below.
-                </AlertDescription>
-              </Alert>
-            )}
+            <p className="text-xs text-muted-foreground">
+              The agent designs app screens freely, in the colors, fonts and radius below, and makes the app&apos;s own
+              shared components (App/Button, App/Card, …). Sample screens:
+            </p>
+            <MobilePreview
+              ds={ds}
+              colors={colors[view]}
+              platform={previewed}
+              onPlatform={setPreviewed}
+              toolbar={<ModeSwitch value={view} onChange={setView} />}
+            />
             {status}
           </div>
           <Section
-            title="Platform"
-            description="Native components for app screens (navigation and tab bars, lists, buttons, switches), drawn in the colors, fonts and radius below."
+            title="Native kit (optional)"
+            description="A starting point, not a rule: iOS or Material 3 components (bars, lists, buttons, switches) the agent may use where they fit, added to the file as components."
           >
             <div className="grid grid-cols-2 gap-2">
               {MOBILE_PLATFORMS.map((p) => {
@@ -316,7 +368,7 @@ export function DesignSystemPanel({
             <Swatch
               key={id}
               label={BASE_COLORS[id].title}
-              color={BASE_COLORS[id][ds.mode]["muted-foreground"]}
+              color={BASE_COLORS[id][view]["muted-foreground"]}
               on={ds.baseColor === id}
               onClick={() => set("baseColor", id)}
             />
@@ -331,7 +383,7 @@ export function DesignSystemPanel({
         <div className="grid grid-cols-6 gap-1">
           <Swatch
             label="Base"
-            color={BASE_COLORS[ds.baseColor][ds.mode].primary}
+            color={BASE_COLORS[ds.baseColor][view].primary}
             on={ds.accent === null && !custom}
             onClick={() => chooseAccent(null)}
           />
@@ -339,7 +391,7 @@ export function DesignSystemPanel({
             <Swatch
               key={id}
               label={ACCENT_COLORS[id].title}
-              color={(ACCENT_COLORS[id][ds.mode] as { primary?: string }).primary ?? colors[ds.mode].primary}
+              color={(ACCENT_COLORS[id][view] as { primary?: string }).primary ?? colors[view].primary}
               on={ds.accent === id && !custom}
               onClick={() => chooseAccent(id)}
             />
@@ -379,17 +431,18 @@ export function DesignSystemPanel({
 
       <Section
         title="Colors"
+        description="Base color and theme set all 31 color tokens. Change any one by hand here (text, borders, charts, …), for the appearance the preview shows."
         action={
           <Button variant="outline" size="xs" onClick={() => setShowAdvanced(!showAdvanced)}>
-            {showAdvanced ? "Hide" : "Edit"} individual colors ({ds.mode})
+            {showAdvanced ? "Hide" : "Edit"} individual colors ({view})
           </Button>
         }
       >
         {showAdvanced && (
           <div className="flex flex-col gap-1">
             {EDITABLE.map((token) => {
-              const own = ds.overrides?.[ds.mode]?.[token];
-              const value = colors[ds.mode][token];
+              const own = ds.overrides?.[view]?.[token];
+              const value = colors[view][token];
               return (
                 <div key={token} className="flex items-center gap-2">
                   <label
@@ -418,14 +471,17 @@ export function DesignSystemPanel({
               );
             })}
             <p className="text-xs text-muted-foreground">
-              Edits apply to the {ds.mode} appearance; switch Appearance below to edit the other one. #RRGGBBAA adds
-              transparency.
+              Edits apply to the {view} appearance; switch the preview to light or dark to edit the other one. #RRGGBBAA
+              adds transparency.
             </p>
           </div>
         )}
       </Section>
 
-      <Section title="Fonts">
+      <Section
+        title="Fonts"
+        description="Body is for all text: paragraphs, labels, buttons, inputs. Headings is for titles; keep it the same as Body for a single-font look, or pick a contrasting one (a serif, a display face)."
+      >
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">Body</Label>
@@ -439,12 +495,28 @@ export function DesignSystemPanel({
         <p className="text-xs text-muted-foreground">{FONTS.length} Google Fonts, all available in Figma.</p>
       </Section>
 
-      <Section title="Radius">
-        <Choices
-          options={RADII.map((r) => [String(r), String(r)] as const)}
-          value={String(ds.radius)}
-          onChange={(v) => set("radius", Number(v))}
-        />
+      <Section
+        title="Radius"
+        description="The corner of cards, inputs and buttons. Smaller and larger corners (badges, dialogs) follow from it."
+      >
+        <div className="grid grid-cols-7 gap-1.5">
+          {RADII.map((rem) => (
+            <Choice
+              key={rem}
+              on={ds.radius === rem}
+              onClick={() => set("radius", rem)}
+              className="flex-col gap-1.5 px-1 py-2"
+            >
+              {/* A card corner at the real size. */}
+              <span
+                aria-hidden
+                className="size-5 border-t-2 border-l-2 border-foreground"
+                style={{ borderTopLeftRadius: `${rem * 16}px` }}
+              />
+              <span className="text-xs">{rem * 16}px</span>
+            </Choice>
+          ))}
+        </div>
       </Section>
 
       <Section title="Icons">
@@ -455,17 +527,52 @@ export function DesignSystemPanel({
         />
       </Section>
 
-      <Section title="Appearance">
+      <Section
+        title="Default appearance"
+        description="Every token has a light and a dark value (the Theme collection's Light and Dark modes). New designs start in this one; switch a frame's mode in Figma for the other."
+      >
         <Choices
           options={[
             ["light", "Light"],
             ["dark", "Dark"],
           ]}
           value={ds.mode}
-          onChange={(v) => set("mode", v as DesignSystem["mode"])}
+          onChange={(v) => {
+            set("mode", v as DesignSystem["mode"]);
+            setView(v as DesignSystem["mode"]);
+          }}
         />
       </Section>
     </Panel>
+  );
+}
+
+/** Light / dark switch for the previews (what is shown and edited, not the default). */
+function ModeSwitch({ value, onChange }: { value: DesignSystem["mode"]; onChange: (m: DesignSystem["mode"]) => void }) {
+  return (
+    <div className="inline-flex rounded-lg bg-muted p-[3px]">
+      {(
+        [
+          ["light", "Light", SunIcon],
+          ["dark", "Dark", MoonIcon],
+        ] as const
+      ).map(([id, label, Icon]) => (
+        <button
+          key={id}
+          type="button"
+          title={`Preview ${label.toLowerCase()}`}
+          aria-label={`Preview ${label.toLowerCase()}`}
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            "flex h-7 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-3.5",
+            value === id && "bg-background text-foreground shadow-sm",
+          )}
+        >
+          <Icon />
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -613,7 +720,7 @@ function FontSelect({
  * request tabs, a breadcrumb, search, checkboxes, a slider, a progress bar, an alert, badges and
  * pagination. Muted surfaces and gray text show the base color, the rest the theme.
  */
-function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
+function Preview({ ds, colors: c, toolbar }: { ds: DesignSystem; colors: ThemeColors; toolbar?: ReactNode }) {
   const preset = STYLE_PRESETS.find((s) => s.id === ds.style)!.preview as (typeof STYLE_PRESETS)[number]["preview"] & {
     upper?: boolean;
     filledInputs?: boolean;
@@ -717,7 +824,8 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
   const row = (gap = 8): CSSProperties => ({ display: "flex", alignItems: "center", gap: `${gap}px` });
 
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex w-full flex-col items-center gap-3 rounded-lg border bg-muted/40 p-3">
+      {toolbar}
       <div
         className="flex w-full flex-col gap-3 rounded-lg border p-4"
         style={{ background: c.background, color: c.foreground, fontFamily: font, fontSize: fs() }}
@@ -913,7 +1021,7 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
           </div>
         )}
       </div>
-      <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setMore(!more)}>
+      <Button variant="ghost" size="xs" className="-mt-1 text-muted-foreground" onClick={() => setMore(!more)}>
         <ChevronDownIcon className={more ? "rotate-180" : undefined} />
         {more ? "Fewer components" : "More components"}
       </Button>

@@ -129,13 +129,18 @@ export const STYLE_PRESETS = [
   },
 ] as const satisfies readonly { id: string; title: string; description: string; preview: StylePreview }[];
 
-/** Pixel radius of a key for a base radius in rem (shadcn's scale: md = r − 2px, lg = r, xl = r + 4px, …). */
+/**
+ * shadcn/ui's radius scale (its theming docs: `--radius-sm: calc(var(--radius) * 0.6)`, …): every
+ * step is a multiple of `--radius`, which is `rounded-lg`. A radius of 0 makes every step square.
+ */
+export const RADIUS_FACTORS = { sm: 0.6, md: 0.8, lg: 1, xl: 1.4, "2xl": 1.8, "3xl": 2.2, "4xl": 2.6 } as const;
+
+/** Pixel radius of a key for a base radius in rem (shadcn's scale, see RADIUS_FACTORS). */
 export function radiusPx(key: RadiusKey, radiusRem: number, height = 0): number {
   if (key === "none") return 0;
   if (key === "full") return height / 2 || 9999;
 
-  const delta = { sm: -4, md: -2, lg: 0, xl: 4, "2xl": 8, "3xl": 12, "4xl": 16 }[key];
-  const r = Math.max(0, radiusRem * 16 + delta);
+  const r = Math.round(radiusRem * 16 * RADIUS_FACTORS[key] * 100) / 100;
   return height ? Math.min(r, height / 2) : r;
 }
 
@@ -148,8 +153,11 @@ export const ACCENT_IDS = Object.keys(ACCENT_COLORS) as AccentId[];
 
 export { FONTS, type FontInfo, type FontKind } from "./fonts";
 
-/** Base radius in rem (shadcn's `--radius`); the scale is derived from it. */
-export const RADII = [0, 0.3, 0.5, 0.625, 0.75, 1] as const;
+/**
+ * Base radius choices in rem (shadcn's `--radius`, what `rounded-lg` becomes): Tailwind's own radius
+ * steps (sm 0.25, md 0.375, lg 0.5, xl 0.75, 2xl 1rem) plus shadcn's default 0.625rem.
+ */
+export const RADII = [0, 0.25, 0.375, 0.5, 0.625, 0.75, 1] as const;
 
 /** Icon libraries a project can use: `prefix` is the Iconify set, `example` an icon id to show the format. */
 export const ICON_LIBRARIES = [

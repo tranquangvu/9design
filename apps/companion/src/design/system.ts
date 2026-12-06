@@ -5,8 +5,10 @@ import {
   FONTS,
   GRID_STYLES,
   ICON_LIBRARIES,
+  RADIUS_FACTORS,
   STYLE_PRESETS,
   THEME_TOKENS,
+  radiusPx,
   iconPrefix,
   parseDesignSystem,
   resolveColors,
@@ -149,11 +151,11 @@ export function colorsFor(ds: DesignSystem): ThemeColors {
   return resolveColors(ds)[ds.mode];
 }
 
-/** Radius scale in px for a base radius in rem (shadcn: sm = r - 4px, md = r - 2px, lg = r, xl = r + 4px, …). */
+/** Radius scale in px for a base radius in rem (shadcn's: sm = r × 0.6, md = r × 0.8, lg = r, xl = r × 1.4, …). */
 export function radiusScale(ds: DesignSystem): Record<string, number> {
-  const r = ds.radius * 16;
-  const at = (delta: number) => Math.max(0, Math.round((r + delta) * 100) / 100);
-  return { sm: at(-4), md: at(-2), lg: at(0), xl: at(4), "2xl": at(8), "3xl": at(12), "4xl": at(16) };
+  return Object.fromEntries(
+    Object.keys(RADIUS_FACTORS).map((k) => [k, radiusPx(k as keyof typeof RADIUS_FACTORS, ds.radius)]),
+  );
 }
 
 /** Tailwind input for render_html: theme colors, radius scale, fonts, base styles and the style's kit. */
@@ -161,8 +163,8 @@ export function designCss(ds: DesignSystem): string {
   const colors = colorsFor(ds);
   const vars = THEME_TOKENS.map((t) => `  --${t}: ${colors[t]};`).join("\n");
   const theme = THEME_TOKENS.map((t) => `  --color-${t}: var(--${t});`).join("\n");
-  const radii = Object.entries({ sm: -4, md: -2, lg: 0, xl: 4, "2xl": 8, "3xl": 12, "4xl": 16 })
-    .map(([k, d]) => `  --radius-${k}: max(0px, calc(var(--radius) + ${d}px));`)
+  const radii = Object.entries(RADIUS_FACTORS)
+    .map(([k, f]) => `  --radius-${k}: ${f === 1 ? "var(--radius)" : `calc(var(--radius) * ${f})`};`)
     .join("\n");
   const mono = monoFont(ds);
   return `:root {
@@ -377,8 +379,15 @@ const KIT_FILLS: Record<string, string> = {
   "ds-skeleton": "accent",
 };
 
-/** render_html options for a project with a design system (and, once created, its components). */
-export function htmlDesign(ds: DesignSystem, components: DesignSystemState["components"] = []) {
+/**
+ * render_html options for a project with a design system (and, once created, its components).
+ * `app`: an app screen (render_html with a device), designed freely rather than with the web kit.
+ */
+export function htmlDesign(
+  ds: DesignSystem,
+  components: DesignSystemState["components"] = [],
+  { app = false }: { app?: boolean } = {},
+) {
   return {
     css: designCss(ds),
     tokens: { ...colorsFor(ds) } as Record<string, string>,
@@ -388,7 +397,10 @@ export function htmlDesign(ds: DesignSystem, components: DesignSystemState["comp
     effectStyles: true,
     // With components in the file, kit markup becomes instances and so do icons (of icon components made on demand).
     ...(components.length
-      ? { instance: instanceResolver(components), iconInstances: { prefix: ICON_REF, size: ICON_COMPONENT_SIZE } }
+      ? {
+          instance: instanceResolver(components, { app }),
+          iconInstances: { prefix: ICON_REF, size: ICON_COMPONENT_SIZE },
+        }
       : {}),
   };
 }
@@ -416,7 +428,7 @@ export function designSystemPrompt(ds: DesignSystem, components: DesignSystemSta
   ] as const;
   const kit = KIT_REFERENCE.replace(/ICON\(([a-z-]+)\)/g, (_, name: string) => iconName(ds, name));
   return `# Design system (set up by the user for this project: follow it in every design)
-Style${ds.platforms?.length ? " (web screens)" : ""}: ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
+Style (web pages): ${style.title}, ${style.description.toLowerCase()} ${KITS[ds.style].notes}
 Colors: ${title(ds.baseColor)} base, ${accentLabel(ds)}${ds.overrides?.light || ds.overrides?.dark ? ", with hand-picked token values" : ""}. Appearance: ${ds.mode}. Radius: ${ds.radius}rem (sm ${r.sm}, md ${r.md}, lg ${r.lg}, xl ${r.xl}, 2xl ${r["2xl"]}px).
 Fonts: ${ds.font}${ds.headingFont ? `, headings in ${ds.headingFont}` : ""}. Icons: ${icons.title} only (${icons.prefix}:<name>, e.g. ${icons.example}).
 Every token in the file is named like its Tailwind class, so developers can map designs to code at a glance (collection "${COLLECTION}", modes Light/Dark):
@@ -428,18 +440,19 @@ Use these exact Tailwind classes (text-*, font-*, tracking-tight, rounded-*, sha
 With render_html (the theme and kit are preloaded):
 - Colors: only semantic classes: bg-background text-foreground, bg-card text-card-foreground, bg-primary text-primary-foreground, bg-secondary text-secondary-foreground, bg-muted text-muted-foreground, bg-accent text-accent-foreground, text-destructive, border-border, border-input, ring-ring, bg-chart-1…5, bg-sidebar…; opacity modifiers are fine (bg-primary/10). No palette colors (bg-blue-500) or hex, except inside imagery. They become variable-bound fills.
 - Radius: rounded-sm/md/lg/xl/2xl/3xl/4xl follow the theme radius. Type: font-sans, font-heading (h1–h6 use it), Tailwind sizes (text-4xl font-bold maps to Heading/H1, text-sm to Body/Small).
-- Components: use the kit classes, already styled for ${style.title}:
-${kit}${
+- Web pages: build controls with the kit classes, already styled for ${style.title}:
+${kit}
+- App screens (render_html with device) are not web pages: never use the ds-* kit or the ${style.title} style there. Design the app's own look freely, as a product designer would for this app and its platform, from the same theme: semantic colors, fonts, text sizes, rounded-*, the spacing scale and ${icons.title} icons. Give the app its own components: mark each reusable piece (buttons, inputs, cards, list rows, chips, navigation bar, tab bar, sheets) data-shared="App/<Name>" (App/Button, App/Card, App/Tab bar), with the same name and structure on every screen, so each becomes one component the screens share.${
     ds.platforms?.length
       ? `
-App screens use the native kit of their platform instead of the web kit and its style (same theme colors, fonts, radius and icons):
+  Native kits are there as a starting point, not a rule: use them where they fit the design (their buttons, switches and chips become the file's ${(ds.platforms ?? []).map((p) => (p === "ios" ? "iOS" : "M3")).join(" and ")} components):
 ${mobileKitReference(ds)}`
       : ""
   }
 - Spacing follows the Tailwind scale only (gap-*, p-*, m-*, space-*: 1 = 4px, 2 = 8px, 3 = 12px, 4 = 16px, 6 = 24px, 8 = 32px, 12 = 48px, 16 = 64px, 24 = 96px); no arbitrary values like p-[18px]. Gaps and padding snap to the scale and bind to the file's spacing/* variables.
 ${
   components.length
-    ? `- The kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Every component on a page must be an instance of the design system, as a designer's file would be, so editing a component changes every design that uses it. Kit markup becomes instances automatically: buttons (a label with an icon before and/or after it, or one icon with ds-btn-icon), badges, inputs, checkboxes, switches, radios, chips, tabs, nav items and menu items (label with an optional icon before it), alerts and toasts (a title and a description), tooltips, skeletons, pagination, avatars (initials), kbd, separators. Icons become instances of icon components. A <button> drawn with plain classes in the kit's colors also becomes a Button. Write controls with the kit classes, never as hand-made look-alikes.
+    ? `- On web pages, the kit is also a set of real Figma components in the file: ${components.map((c) => c.name).join(", ")}. Every component on a page must be an instance of the design system, as a designer's file would be, so editing a component changes every design that uses it. Kit markup becomes instances automatically: buttons (a label with an icon before and/or after it, or one icon with ds-btn-icon), badges, inputs, checkboxes, switches, radios, chips, tabs, nav items and menu items (label with an optional icon before it), alerts and toasts (a title and a description), tooltips, skeletons, pagination, avatars (initials), kbd, separators. Icons become instances of icon components. A <button> drawn with plain classes in the kit's colors also becomes a Button. Write controls with the kit classes, never as hand-made look-alikes.
 `
     : ""
 }- Composed blocks are components too: put data-shared="<Name>" on every card (ds-card), table, dialog, empty state, menu and composed alert, on a block that appears on several pages (header / nav, footer, sidebar) and on each copy of a repeated item (pricing tier, product card, list row, testimonial, feature): every copy becomes an instance of one component kept on the "${STYLE_GUIDE_PAGE}" page, made the first time and reused on every later page, each with its own texts and images. Keep every copy of a name the same structure (same layers, different content); a different structure needs a different name. Use the same names on every page of a product. render_html warns about kit blocks left without data-shared: fix them.
@@ -453,7 +466,7 @@ Token values (${ds.mode}): ${main.map((t) => `${t} ${colors[t]}`).join(", ")}.`;
  * product before its first design, so that design and every later one bind to tokens.
  */
 export const NO_DESIGN_SYSTEM_PROMPT = `# Design system (none yet)
-This project has no design system yet. Before the first new design in it, call set_design_system with choices that fit the product and the request: style, brandColor (the brand's main color, or a base color and accent for a neutral product), font and headingFont, radius, mode, and platforms for app screens. It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
+This project has no design system yet. Before the first new design in it, call set_design_system with choices that fit the product and the request: style (web pages), brandColor (the brand's main color, or a base color and accent for a neutral product), font and headingFont, radius, mode, and platforms only when app screens should start from a native iOS or Material kit. It writes Theme variables (colors, spacing, radius, type), text styles and components into the file and tells you its tokens; every design after it binds to them. Skip it only to edit existing work. Without it, a neutral default is applied at the first render_html.`;
 
 /**
  * The design-system section for a project that keeps the file's own system: the model designs with

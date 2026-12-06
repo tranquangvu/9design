@@ -155,9 +155,13 @@ describe("design system: choices and tokens", () => {
     });
   });
 
-  it("derives the radius scale from the base radius", () => {
+  it("derives the radius scale from the base radius, as shadcn does (multiples of --radius)", () => {
     expect(radiusScale(ds())).toMatchObject({ sm: 6, md: 8, lg: 10, xl: 14, "4xl": 26 });
-    expect(radiusScale(ds({ radius: 0 }))).toMatchObject({ sm: 0, lg: 0, "4xl": 16 });
+    expect(radiusScale(ds({ radius: 0.5 }))).toMatchObject({ sm: 4.8, md: 6.4, lg: 8, xl: 11.2, "2xl": 14.4 });
+    // No radius is square everywhere.
+    expect(radiusScale(ds({ radius: 0 }))).toMatchObject({ sm: 0, lg: 0, "4xl": 0 });
+    expect(designCss(ds())).toContain("--radius-sm: calc(var(--radius) * 0.6);");
+    expect(designCss(ds())).toContain("--radius-lg: var(--radius);");
     expect(radiusPx("4xl", 0.625, 36)).toBe(18);
   });
 
@@ -190,7 +194,7 @@ describe("design system: choices and tokens", () => {
 
   it("describes the system to the model with icons from the chosen library", () => {
     const prompt = designSystemPrompt(ds({ style: "sera", icons: "remix", accent: "orange" }));
-    expect(prompt).toContain("Style: Sera");
+    expect(prompt).toContain("Style (web pages): Sera");
     expect(prompt).toContain("ds-btn");
     expect(prompt).toContain("ri:arrow-down-s-line");
     expect(prompt).not.toContain("ICON(");
@@ -252,13 +256,17 @@ describe("design system: choices and tokens", () => {
     expect(prompt).toContain('class="ios-navbar"');
     expect(prompt).toContain('class="md-appbar"');
     expect(designSystemPrompt(ds())).not.toContain("ios-navbar");
-    // The web style is not the app's: app screens follow their platform, in the shared theme.
-    expect(prompt).toContain("Style (web screens): ");
-    expect(designSystemPrompt(ds())).toContain("Style: ");
+    // The web style is not the app's: app screens are designed freely, the native kits only a starting point.
+    expect(prompt).toContain("Style (web pages): ");
+    expect(prompt).toContain("not a rule");
+    const free = designSystemPrompt(ds());
+    expect(free).toContain("never use the ds-* kit");
+    expect(free).toContain('data-shared="App/<Name>"');
+    expect(free).not.toContain("not a rule");
     // iOS corners follow the theme radius (10pt list, 14pt button at the default 0.625rem).
     const ios = await tailwindCss(`<div class="ios-list"></div><button class="ios-btn"></button>`, [designCss(mobile)]);
-    expect(ios).toMatch(/\.ios-list \{[^}]*border-radius: max\(0px, calc\(var\(--radius\) \+ 0px\)\)/);
-    expect(ios).toMatch(/\.ios-btn \{[^}]*border-radius: max\(0px, calc\(var\(--radius\) \+ 4px\)\)/);
+    expect(ios).toMatch(/\.ios-list \{[^}]*border-radius: var\(--radius\)/);
+    expect(ios).toMatch(/\.ios-btn \{[^}]*border-radius: calc\(var\(--radius\) \* 1\.4\)/);
     const sheet = componentsHtml(mobile, "vega");
     for (const name of ["iOS Button", "iOS Switch", "iOS List row", "M3 Button", "M3 Chip", "M3 Switch", "M3 FAB"])
       expect(sheet).toContain(`data-component="${name}"`);
@@ -348,6 +356,14 @@ describe("design system: choices and tokens", () => {
       resolve({ classes: ["bg-[#1F4D3A]"], text: "Book", look: { tag: "button", fill: "#1F4D3A", height: 36 } }),
     ).toBeNull();
     expect(resolve({ classes: [], text: "Read more", look: { tag: "a", height: 20 } })).toBeNull();
+    // On app screens a button is the app's own design, never guessed into the web kit's Button.
+    expect(
+      instanceResolver([button] as any, { app: true })({
+        classes: ["bg-primary", "px-4"],
+        text: "Book",
+        look: { tag: "button", fill: "$primary", height: 36 },
+      } as any),
+    ).toBeNull();
     // A Button made before icon slots existed keeps icon buttons drawn.
     const old = instanceResolver([
       {

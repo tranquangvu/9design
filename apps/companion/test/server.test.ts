@@ -835,7 +835,7 @@ describe("design system setup", () => {
     await p.next("turn_end");
     const system = api.requests.at(-1)!.system[1].text;
     expect(system).toContain("# Design system");
-    expect(system).toMatch(/Style: (Nova|Maia)/);
+    expect(system).toMatch(/Style \(web pages\): (Nova|Maia)/);
     expect(system).toContain("Tailwind scale");
     expect(system).toContain("ds-btn");
 

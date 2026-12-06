@@ -274,7 +274,7 @@ const hasOption = (c: CreatedComponent, prop: string, value: string) =>
   c.properties[prop]?.options?.includes(value) ?? false;
 
 /** Kit markup → instance of the project's components (null keeps it as drawn layers). */
-export function instanceResolver(components: CreatedComponent[]) {
+export function instanceResolver(components: CreatedComponent[], { app = false }: { app?: boolean } = {}) {
   const byName = new Map(components.map((c) => [c.name, c]));
   return ({
     classes,
@@ -291,8 +291,9 @@ export function instanceResolver(components: CreatedComponent[]) {
     name?: string;
   } | null => {
     // A button drawn without kit classes but in the kit's colors is the kit's Button (a designer would use the component).
+    // Not on app screens: their buttons are the app's own design, never the web kit's.
     const asKit =
-      !classes.some((c) => c.startsWith("ds-") || c.startsWith("ios-") || c.startsWith("md-")) && look
+      !app && !classes.some((c) => c.startsWith("ds-") || c.startsWith("ios-") || c.startsWith("md-")) && look
         ? buttonLook(look)
         : null;
     if (asKit) classes = [...classes, ...asKit];

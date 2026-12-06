@@ -27,8 +27,11 @@ For a new app also load the `visual-design` skill and choose a direction: it app
 - One screen is one device tall. Longer content scrolls in the prototype, so keep writing it top to bottom. Tab bars, bottom action bars and FABs that stay put: `fixed` (they are lifted to the screen and fixed while scrolling). Pad the scrolling content (`pb-28`) so the last item clears them.
 - Inner scrolling regions: `overflow-y-auto` with a fixed height or `flex-1 min-h-0`. Carousels: `flex gap-3 overflow-x-auto` with fixed-width items (`w-64 shrink-0`), showing part of the next card.
 
-## Native kit
-When the design system lists iOS or Android components (`ios-*`, `md-*` classes), build app screens from them: navigation and tab bars, grouped lists, buttons, switches, segmented controls, chips, FABs, text fields and sheets. They follow the guidelines below, use the project's colors, and buttons, switches and chips become instances of the file's components. Without them, draw the same patterns with Tailwind.
+## The app's own design system
+App screens are designed freely: the web kit (`ds-*` classes) and its style are for web pages, never for the app. Give the app a look that fits the product and the platform, built only from the project's theme (semantic colors, fonts, text sizes, `rounded-*`, the spacing scale, its icon library), so the app and the site stay one brand.
+- Make the app's components as you go: every reusable piece (buttons, inputs, cards, list rows, chips, navigation bar, tab bar, sheets) gets `data-shared="App/<Name>"` (`App/Button`, `App/List row`, `App/Tab bar`). Keep the same name and structure on every screen; texts and images may differ. Each becomes one component, and every screen reuses it.
+- Variants that look different (a primary and a secondary button) are different names: `App/Button`, `App/Button secondary`.
+- When the design system lists native kits (`ios-*`, `md-*` classes), they are a starting point, not a rule: use them where they fit the design; their buttons, switches and chips become instances of the file's iOS / M3 components.
 
 ## Navigation in the prototype
 - Back buttons and close buttons: data-link="back".

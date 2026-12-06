@@ -48,7 +48,7 @@ describe("tokens.json", () => {
     const parsed = JSON.parse(tokensJson(ds)) as Record<string, Record<string, Record<string, unknown>>>;
     expect(parsed.color!.light!.primary).toEqual({ $type: "color", $value: resolveColors(ds).light.primary });
     expect(parsed.color!.dark!.primary).toEqual({ $type: "color", $value: resolveColors(ds).dark.primary });
-    expect(parsed.radius!.md).toEqual({ $type: "dimension", $value: "6px" });
+    expect(parsed.radius!.md).toEqual({ $type: "dimension", $value: "6.4px" });
     expect(parsed.spacing!["4"]).toEqual({ $type: "dimension", $value: "16px" });
     expect(parsed.fontFamily!.heading).toEqual({ $type: "fontFamily", $value: "Playfair Display" });
   });
