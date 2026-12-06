@@ -26,6 +26,8 @@
   --secondary-foreground: var(--figma-color-text, #1e1e1e);
   --muted: var(--figma-color-bg-secondary, #f5f5f5);
   --muted-foreground: var(--figma-color-text-secondary, #757575);
+  /* Figma's own placeholder gray: dimmer than secondary text, so an empty field never reads as filled. */
+  --placeholder: var(--figma-color-text-tertiary, #b3b3b3);
   --accent: var(--figma-color-bg-hover, #f5f5f5);
   --accent-foreground: var(--figma-color-text, #1e1e1e);
   --destructive: var(--figma-color-bg-danger, #f24822);
@@ -60,6 +62,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
