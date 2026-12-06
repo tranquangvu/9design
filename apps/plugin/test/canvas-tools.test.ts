@@ -509,6 +509,20 @@ describe("screenshot size", () => {
     // 390 × 844 is a phone screen: the pixel budget leaves room, so the upscale cap decides.
     expect([shot.width, shot.height]).toEqual([488, 1055]);
   });
+
+  it("follows the last render when it becomes a shared component", async () => {
+    // A design that is itself a data-shared block: componentize replaces its frame with a new node.
+    const root = await screen("Newsletter card", "$0");
+    const result = (await runTool("componentize", { ids: [root], name: "Newsletter card" }, {})) as {
+      moved: Record<string, string>;
+    };
+    const live = result.moved[root]!;
+    expect(live).toBeDefined();
+    expect(live).not.toBe(root);
+    expect((await figma.getNodeByIdAsync(live))?.type).toBe("COMPONENT");
+    // screenshot without a nodeId looks at the latest design, which is now the component.
+    await expect(runTool("screenshot", {}, {})).resolves.toMatchObject({ kind: "image" });
+  });
 });
 
 /** Figma's own red for a new grid. */

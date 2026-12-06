@@ -1,5 +1,6 @@
 import type { ComponentizeInput } from "@9design/shared";
 import { loadNodeFonts } from "./fonts";
+import { getLastRenderedId, setLastRenderedId } from "./render";
 
 const SHELF = "Shared components";
 
@@ -9,6 +10,9 @@ const SHELF = "Shared components";
  * on that page and every frame becomes an instance; with `componentId`, every frame becomes an
  * instance of that existing component. Instances keep each copy's own texts and images (matched
  * by order) and its sizing.
+ *
+ * Every frame that became something else leaves behind a node with a new id (`moved`: old → new),
+ * so callers holding the old ids (a render's root, the model's ids) can follow it.
  */
 export async function componentize({ ids, name, componentId, page }: ComponentizeInput) {
   const nodes = (await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter(
@@ -16,6 +20,7 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
   );
   if (!nodes.length) throw new Error("No frames to turn into a component.");
   const warnings: string[] = [];
+  const moved: Record<string, string> = {};
   let component: ComponentNode;
   let targets: FrameNode[];
   if (componentId) {
@@ -28,8 +33,10 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
     component = await shelve(nodes[0]!, name, page);
     targets = nodes;
   } else {
+    const first = nodes[0]!.id;
     component = figma.createComponentFromNode(nodes[0]!);
     component.name = name;
+    moved[first] = component.id;
     targets = nodes.slice(1);
   }
   let replaced = 0;
@@ -70,13 +77,17 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
       const fromPics = pictures(frame);
       const toPics = pictures(instance);
       for (let i = 0; i < Math.min(fromPics.length, toPics.length); i++) toPics[i]!.fills = fromPics[i]!.fills;
+      moved[frame.id] = instance.id;
       frame.remove();
       replaced++;
     } catch (err) {
       warnings.push(`${frame.name}: ${err instanceof Error ? err.message : err}`);
     }
   }
-  return { componentId: component.id, instances: replaced, warnings };
+  // screenshot and check_design without a nodeId look at the last render: keep that on the live node.
+  const last = getLastRenderedId();
+  if (last && moved[last]) setLastRenderedId(moved[last]!);
+  return { componentId: component.id, instances: replaced, moved, warnings };
 }
 
 /** A copy of the frame as a main component, stacked in a "Shared components" section on that page. */

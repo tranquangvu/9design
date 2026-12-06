@@ -355,11 +355,14 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(besideId && !replaceId ? { beside: { id: besideId, side: target.side ?? "right" } } : {}),
     ...((input.page ?? target.figmaPage) ? { page: input.page ?? target.figmaPage } : {}),
   })) as RenderResult;
-  if (page) ctx.flow?.rendered(page.id, rendered.rootId);
   // data-shared blocks become one component (made once, reused on every page).
   const sharing = converted.shared.length
     ? await shareBlocks(ctx.projectId, converted.shared, rendered.created ?? {}, ctx.callTool)
     : null;
+  // A shared block replaced its frame (the root too, when the whole design is the shared block): report live ids.
+  const live = (id: string) => sharing?.moved[id] ?? id;
+  const rootId = live(rendered.rootId);
+  if (page) ctx.flow?.rendered(page.id, rootId);
   // Plugins cannot set the prototype device, so Present shows a bare frame until the user picks one.
   if (device && !deviceTipShown.has(ctx.projectId)) {
     deviceTipShown.add(ctx.projectId);
@@ -368,7 +371,7 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
   reportUse(images.photos, images.keys);
 
   // Report Figma ids, not DSL ids.
-  const created = rendered.created ?? {};
+  const created = Object.fromEntries(Object.entries(rendered.created ?? {}).map(([dslId, id]) => [dslId, live(id)]));
   const ids = Object.fromEntries(
     Object.entries(converted.ids).flatMap(([htmlId, dslId]) => (created[dslId] ? [[htmlId, created[dslId]]] : [])),
   );
@@ -384,7 +387,7 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     .flatMap((c) => (created[c.id] ? [{ nodeId: created[c.id], rule: c.rule, detail: c.detail }] : []))
     .slice(0, 20);
   return {
-    rootId: rendered.rootId,
+    rootId,
     layers: converted.nodes.length,
     ...(device
       ? {

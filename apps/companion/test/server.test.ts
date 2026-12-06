@@ -976,6 +976,47 @@ describe("design system setup", () => {
     },
   );
 
+  it.skipIf(!chrome)("reports the live id when the whole design is the shared block", async () => {
+    const p = new FakePlugin("null", (name, input) => {
+      if (name === "apply_design_system") return { variables: 93, textStyles: 52, warnings: [] };
+      if (name === "nodes_exist") return { existing: input.ids };
+      if (name === "use_page") return { previous: "Page 1" };
+      // The shared root (9:1) moves to the Design System page; an instance takes its place.
+      if (name === "componentize")
+        return {
+          componentId: "main:Card",
+          instances: 1,
+          moved: Object.fromEntries(input.ids.map((id: string) => [id, `I${id}`])),
+          warnings: [],
+        };
+      return { ...rendered(input), components: [] };
+    });
+    await p.pair("proj-shared-root");
+    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+    await p.next("workspace");
+
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "render_html",
+            input: {
+              html: '<div data-shared="Card" class="flex flex-col gap-2 p-6"><h2>Letters</h2></div>',
+              width: 480,
+            },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "done" }] },
+    );
+    p.prompt("a card");
+    await p.next("turn_end");
+    const result = JSON.parse(api.requests.at(-1)!.messages.at(-1).content[0].content as string);
+    expect(result.rootId).toBe("I9:1");
+    p.close();
+  });
+
   it("keeps a file's own design system: no default, a prompt that says so, set_design_system refused", async () => {
     process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
     try {

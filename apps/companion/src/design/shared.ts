@@ -23,7 +23,7 @@ export async function shareBlocks(
   marks: { id: string; name: string }[],
   created: Record<string, string>,
   call: Call,
-): Promise<{ shared: SharedReport[]; warnings: string[] }> {
+): Promise<{ shared: SharedReport[]; warnings: string[]; moved: Record<string, string> }> {
   const groups = new Map<string, { first: number; ids: string[] }>();
   marks.forEach((m, i) => {
     const id = created[m.id];
@@ -32,7 +32,7 @@ export async function shareBlocks(
     g.ids.push(id);
     groups.set(m.name, g);
   });
-  if (!groups.size) return { shared: [], warnings: [] };
+  if (!groups.size) return { shared: [], warnings: [], moved: {} };
   const ds = await loadDesignSystem(projectId);
   const known = ds?.shared ?? {};
   const ids = [...groups.keys()].flatMap((n) => (known[n] ? [known[n]!] : []));
@@ -41,6 +41,8 @@ export async function shareBlocks(
     : new Set<string>();
   const shared: SharedReport[] = [];
   const warnings: string[] = [];
+  // Frames that became instances (or the main component) have new ids; a shared root is one of them.
+  const moved: Record<string, string> = {};
   // Inner blocks first, so an outer block's component holds instances of the inner ones.
   for (const [name, g] of [...groups].sort((a, b) => b[1].first - a[1].first)) {
     const existing = known[name] && alive.has(known[name]!) ? known[name] : undefined;
@@ -49,7 +51,8 @@ export async function shareBlocks(
         ids: g.ids,
         name,
         ...(existing ? { componentId: existing } : ds ? { page: STYLE_GUIDE_PAGE } : {}),
-      })) as { componentId: string; instances: number; warnings?: string[] };
+      })) as { componentId: string; instances: number; moved?: Record<string, string>; warnings?: string[] };
+      Object.assign(moved, r.moved);
       shared.push({ name, componentId: r.componentId, instances: r.instances, reused: !!existing });
       warnings.push(...(r.warnings ?? []).map((w) => `Shared "${name}": ${w}`));
       if (ds && !existing) ds.shared = { ...(ds.shared ?? {}), [name]: r.componentId };
@@ -58,5 +61,5 @@ export async function shareBlocks(
     }
   }
   if (ds && shared.some((s) => !s.reused)) await saveDesignSystem(projectId, ds);
-  return { shared, warnings };
+  return { shared, warnings, moved };
 }
