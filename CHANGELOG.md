@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-07)
 
 - **No stock photos when you say so.** A prompt like "don't use Unsplash, draw the images" turns stock photos off for that prompt (or the whole project when you ask), and the companion refuses any photo or stock-site image while it is off, so the agent draws the imagery instead.
 - **Start a project from your materials.** A new file opens on the chat instead of the design-system step: describe the product and attach a brand guide (PDF or images), a brief (Word or PDF) or tokens, and 9design reads them, sets the design system up with the guide's exact colors, fonts and radius, records its rules in the project brief, then designs. "Choose design system" opens the panel as before.
 - **PDF attachments.** PDFs are read as page images (legible small print, up to 8 images per message) plus their text when they have any.
 - **Word attachments.** `.docx` briefs, requirements and meeting notes are read as Markdown text: headings, lists and tables included (images inside them are not sent; attach a PDF export for those).
 - Update notices suggest `npm i -g @9design/companion@latest --prefer-online`, which a stale npm cache cannot trip up.
+- **A planned site keeps its brand.** When a flow is planned before the design system is set up, its first page now sets it up from your brief and attachments (exact colors, fonts, radius, dark or light) instead of falling back to the neutral light default.
+- **Attached files in the chat.** A prompt's files show under its text as chips with an icon for their type (PDF, document, image, sheet, code).
 - **Fixes.** The kit's icons (alerts, toasts, accordions, the default icon components) have their real names in Tabler, Hugeicons, Phosphor and Remix, so they no longer turn into placeholders there; a file on Figma's Free plan says plainly that its Theme collection keeps one mode; a design-system warning repeated by several components is shown once.
 
 ## 0.6.1 (2026-12-06)

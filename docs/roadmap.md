@@ -144,7 +144,7 @@
 - ✅ API key in the OS keychain, with automatic migration and file fallback
 - ✅ Bundled companion CLI (`dist/9design.mjs`) with `start`, `token`, `service install|uninstall` (macOS login item)
 - ✅ `networkAccess` limited to `localhost:7777`, with a reasoning for review
-- ✅ The companion on npm: `@9design/companion` (0.6.1), public (`npm i -g @9design/companion`, then `9design`)
+- ✅ The companion on npm: `@9design/companion` (0.7.0), public (`npm i -g @9design/companion`, then `9design`)
 - ✅ The landing site on Vercel (https://9design.vercel.app), with the privacy policy at /privacy
 - ⬜ Publish the plugin to Figma Community: submitted on 2026-12-05 under the id Figma issued ([listing](https://www.figma.com/community/plugin/1710959209351547653/9design)), waiting for Figma's review (up to two weeks)
 - ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
