@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { AlertTriangleIcon, InfoIcon, RotateCcwIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon, InfoIcon, RotateCcwIcon, SearchIcon } from "lucide-react";
 import {
   ACCENT_IDS,
   BASE_COLOR_IDS,
@@ -95,7 +95,6 @@ export function DesignSystemPanel({
   const colors = useMemo(() => resolveColors(ds), [ds]);
   const issues = useMemo(() => contrastIssues(colors[ds.mode]), [colors, ds.mode]);
   const [showAdvanced, setShowAdvanced] = useState(!!(ds.overrides?.light || ds.overrides?.dark));
-  const [vietnamese, setVietnamese] = useState(false);
   const custom = !!ds.brandColor;
   const chooseAccent = (accent: DesignSystem["accent"]) => setDs((d) => ({ ...d, accent, brandColor: null }));
   const chooseBrand = (hex: string) => setDs((d) => ({ ...d, accent: null, brandColor: hex.toUpperCase() }));
@@ -210,7 +209,10 @@ export function DesignSystemPanel({
         </div>
       </Section>
 
-      <Section title="Base color">
+      <Section
+        title="Base color"
+        description="The grays behind every design: page and card backgrounds, borders, dividers and secondary text. Pick a warm, cool or tinted gray to set the mood."
+      >
         <div className="grid grid-cols-6 gap-1">
           {BASE_COLOR_IDS.map((id) => (
             <Swatch
@@ -224,7 +226,10 @@ export function DesignSystemPanel({
         </div>
       </Section>
 
-      <Section title="Theme">
+      <Section
+        title="Theme"
+        description="Your brand color, on top of the grays: buttons, links, badges, switches, progress and charts. Base keeps them near-black (or white in dark mode)."
+      >
         <div className="grid grid-cols-6 gap-1">
           <Swatch
             label="Base"
@@ -277,7 +282,7 @@ export function DesignSystemPanel({
       <Section
         title="Colors"
         action={
-          <Button variant="ghost" size="xs" onClick={() => setShowAdvanced(!showAdvanced)}>
+          <Button variant="outline" size="xs" onClick={() => setShowAdvanced(!showAdvanced)}>
             {showAdvanced ? "Hide" : "Edit"} individual colors ({ds.mode})
           </Button>
         }
@@ -322,33 +327,18 @@ export function DesignSystemPanel({
         )}
       </Section>
 
-      <Section
-        title="Fonts"
-        action={
-          <Choice on={vietnamese} onClick={() => setVietnamese(!vietnamese)} className="h-6 px-2 text-xs">
-            Vietnamese only
-          </Choice>
-        }
-      >
+      <Section title="Fonts">
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">Body</Label>
-            <FontSelect value={ds.font} onChange={(f) => set("font", f ?? ds.font)} vietnamese={vietnamese} />
+            <FontSelect value={ds.font} onChange={(f) => set("font", f ?? ds.font)} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label className="text-xs text-muted-foreground">Headings</Label>
-            <FontSelect
-              value={ds.headingFont}
-              onChange={(f) => set("headingFont", f)}
-              allowSame
-              vietnamese={vietnamese}
-            />
+            <FontSelect value={ds.headingFont} onChange={(f) => set("headingFont", f)} allowSame />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {FONTS.length} Google Fonts, all available in Figma. <span className="font-medium">VI</span> = includes
-          Vietnamese.
-        </p>
+        <p className="text-xs text-muted-foreground">{FONTS.length} Google Fonts, all available in Figma.</p>
       </Section>
 
       <Section title="Radius">
@@ -508,15 +498,11 @@ function FontSelect({
   value,
   onChange,
   allowSame,
-  vietnamese,
 }: {
   value: string | null;
   onChange: (f: string | null) => void;
   allowSame?: boolean;
-  vietnamese?: boolean;
 }) {
-  // The current choice stays listed even when the filter would hide it.
-  const shown = FONTS.filter((f) => !vietnamese || f.vietnamese || f.family === value);
   return (
     <Select value={value ?? SAME} onValueChange={(v) => typeof v === "string" && onChange(v === SAME ? null : v)}>
       <SelectTrigger size="sm" className="w-full">
@@ -525,7 +511,7 @@ function FontSelect({
       <SelectContent className="max-h-72">
         {allowSame && <SelectItem value={SAME}>Same as body</SelectItem>}
         {FONT_GROUPS.map(([kind, title]) => {
-          const fonts = shown.filter((f) => f.kind === kind);
+          const fonts = FONTS.filter((f) => f.kind === kind);
           if (!fonts.length) return null;
           return (
             <SelectGroup key={kind}>
@@ -539,7 +525,6 @@ function FontSelect({
                   >
                     {f.family}
                   </span>
-                  {f.vietnamese && <span className="text-[10px] font-medium text-muted-foreground">VI</span>}
                   {f.weights[0] === f.weights[1] && <span className="text-[10px] text-muted-foreground">1 weight</span>}
                 </SelectItem>
               ))}
@@ -551,7 +536,11 @@ function FontSelect({
   );
 }
 
-/** A small live sample: card, field, buttons, badge and switch in the chosen style and colors. */
+/**
+ * A small live sample in the chosen style and colors: fields, buttons, a badge and a switch, then on
+ * request tabs, a breadcrumb, search, checkboxes, a slider, a progress bar, an alert, badges and
+ * pagination. Muted surfaces and gray text show the base color, the rest the theme.
+ */
 function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
   const p = STYLE_PRESETS.find((s) => s.id === ds.style)!.preview as (typeof STYLE_PRESETS)[number]["preview"] & {
     upper?: boolean;
@@ -566,7 +555,10 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
     { xs: "0 1px 2px rgba(0,0,0,.05)", sm: "0 1px 3px rgba(0,0,0,.1)", md: "0 4px 12px rgba(0,0,0,.1)" }[
       p.shadow ?? ""
     ] ?? "none";
+  // A short sample by default, so the settings below stay in view; the rest on request.
+  const [more, setMore] = useState(false);
   const label = (t: string) => (p.upper ? t.toUpperCase() : t);
+  const pad = p.cardPadding * 0.75;
   const button = (bg: string, fg: string, border = "transparent"): CSSProperties => ({
     display: "inline-flex",
     alignItems: "center",
@@ -582,90 +574,260 @@ function Preview({ ds, colors: c }: { ds: DesignSystem; colors: ThemeColors }) {
     fontFamily: font,
     whiteSpace: "nowrap",
   });
+  const card: CSSProperties = {
+    background: c.card,
+    color: c["card-foreground"],
+    borderRadius: r(p.cardRadius),
+    padding: `${pad}px`,
+    boxShadow: shadow === "none" ? `0 0 0 1px ${c.border}` : `0 0 0 1px ${c.border}, ${shadow}`,
+    display: "flex",
+    flexDirection: "column",
+    gap: `${Math.max(8, p.cardPadding / 2)}px`,
+  };
+  const title = (size = p.fontSize + 2): CSSProperties => ({
+    fontFamily: heading,
+    fontWeight: 600,
+    fontSize: `${size}px`,
+    textTransform: p.upper ? "uppercase" : "none",
+    letterSpacing: p.upper ? "0.06em" : "normal",
+  });
+  const small = { color: c["muted-foreground"], fontSize: `${p.fontSize - 1}px` };
+  const badge = (bg: string, fg: string, border = "transparent"): CSSProperties => ({
+    background: bg,
+    color: fg,
+    border: `1px solid ${border}`,
+    borderRadius: r(p.upper ? "none" : "4xl", 20),
+    padding: "1px 8px",
+    fontSize: "11px",
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+  });
+  const round = p.controlRadius === "none" ? "0" : "999px";
+  const box = (on: boolean, radio = false): CSSProperties => ({
+    width: "14px",
+    height: "14px",
+    flex: "none",
+    borderRadius: radio ? "999px" : p.controlRadius === "none" ? "0" : "4px",
+    border: `1px solid ${on ? c.primary : c.input}`,
+    background: on && !radio ? c.primary : "transparent",
+    color: c["primary-foreground"],
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: "10px",
+    lineHeight: 1,
+    boxShadow: on && radio ? `inset 0 0 0 3px ${c.card}, inset 0 0 0 7px ${c.primary}` : "none",
+  });
+  const field: CSSProperties = {
+    height: `${p.control}px`,
+    borderRadius: p.underlineInputs ? "0" : r(p.inputRadius, p.control),
+    border: p.underlineInputs ? "none" : `1px solid ${p.filledInputs ? "transparent" : c.input}`,
+    borderBottom: `1px solid ${p.filledInputs && !p.underlineInputs ? "transparent" : c.input}`,
+    background: p.filledInputs ? c.muted : "transparent",
+    padding: p.underlineInputs ? "0" : "0 10px",
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    color: c["muted-foreground"],
+    fontSize: `${p.fontSize}px`,
+    minWidth: 0,
+  };
+  const row = (gap = 8): CSSProperties => ({ display: "flex", alignItems: "center", gap: `${gap}px` });
+
   return (
-    <div className="rounded-lg border p-4" style={{ background: c.background, color: c.foreground, fontFamily: font }}>
+    <div className="flex flex-col items-start gap-1">
       <div
-        style={{
-          background: c.card,
-          color: c["card-foreground"],
-          borderRadius: r(p.cardRadius),
-          padding: `${p.cardPadding * 0.75}px`,
-          boxShadow: shadow === "none" ? `0 0 0 1px ${c.border}` : `0 0 0 1px ${c.border}, ${shadow}`,
-          display: "flex",
-          flexDirection: "column",
-          gap: `${Math.max(8, p.cardPadding / 2)}px`,
-        }}
+        className="flex w-full flex-col gap-3 rounded-lg border p-4"
+        style={{ background: c.background, color: c.foreground, fontFamily: font, fontSize: `${p.fontSize}px` }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-          <div>
-            <div
-              style={{
-                fontFamily: heading,
-                fontWeight: 600,
-                fontSize: `${p.fontSize + 2}px`,
-                textTransform: p.upper ? "uppercase" : "none",
-                letterSpacing: p.upper ? "0.06em" : "normal",
-              }}
-            >
-              Create project
+        <div style={card}>
+          <div style={{ ...row(), justifyContent: "space-between" }}>
+            <div>
+              <div style={title()}>Create project</div>
+              <div style={{ color: c["muted-foreground"] }}>Deploy in one click.</div>
             </div>
-            <div style={{ color: c["muted-foreground"], fontSize: `${p.fontSize}px` }}>Deploy in one click.</div>
+            <span style={badge(c.primary, c["primary-foreground"])}>{label("New")}</span>
           </div>
-          <span
-            style={{
-              background: c.primary,
-              color: c["primary-foreground"],
-              borderRadius: r(p.upper ? "none" : "4xl", 20),
-              padding: "2px 8px",
-              fontSize: "11px",
-              fontWeight: 500,
-            }}
-          >
-            {label("New")}
-          </span>
-        </div>
-        <div
-          style={{
-            height: `${p.control}px`,
-            borderRadius: p.underlineInputs ? "0" : r(p.inputRadius, p.control),
-            border: p.underlineInputs ? "none" : `1px solid ${p.filledInputs ? "transparent" : c.input}`,
-            borderBottom: `1px solid ${p.filledInputs && !p.underlineInputs ? "transparent" : c.input}`,
-            background: p.filledInputs ? c.muted : "transparent",
-            padding: p.underlineInputs ? "0" : "0 10px",
-            display: "flex",
-            alignItems: "center",
-            color: c["muted-foreground"],
-            fontSize: `${p.fontSize}px`,
-          }}
-        >
-          my-first-app
-        </div>
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-          <span style={button(c.primary, c["primary-foreground"])}>{label("Deploy")}</span>
-          <span style={button(c.background, c.foreground, c.border)}>{label("Cancel")}</span>
-          <span style={{ flex: 1 }} />
-          <span
-            style={{
-              width: "32px",
-              height: "18px",
-              borderRadius: p.controlRadius === "none" ? "0" : "999px",
-              background: c.primary,
-              display: "flex",
-              justifyContent: "flex-end",
-              padding: "1px",
-            }}
-          >
+          <div style={row()}>
+            <div style={{ ...field, flex: 1 }}>my-first-app</div>
+            <div style={{ ...field, width: "40%", justifyContent: "space-between", color: c.foreground }}>
+              Production <span style={{ color: c["muted-foreground"] }}>▾</span>
+            </div>
+          </div>
+          <div style={row()}>
+            <span style={button(c.primary, c["primary-foreground"])}>{label("Deploy")}</span>
+            <span style={button(c.background, c.foreground, c.border)}>{label("Cancel")}</span>
+            <span style={{ flex: 1 }} />
             <span
               style={{
-                width: "16px",
-                height: "16px",
-                borderRadius: p.controlRadius === "none" ? "0" : "999px",
-                background: c.background,
+                width: "32px",
+                height: "18px",
+                borderRadius: round,
+                background: c.primary,
+                display: "flex",
+                justifyContent: "flex-end",
+                padding: "1px",
               }}
-            />
-          </span>
+            >
+              <span style={{ width: "16px", height: "16px", borderRadius: round, background: c.background }} />
+            </span>
+          </div>
+          <div
+            style={{
+              ...small,
+              margin: `0 -${pad}px -${pad}px`,
+              padding: `8px ${pad}px`,
+              borderTop: `1px solid ${c.border}`,
+              background: c.muted,
+              borderRadius: `0 0 ${r(p.cardRadius)} ${r(p.cardRadius)}`,
+            }}
+          >
+            Last deployed 2 hours ago
+          </div>
         </div>
+
+        {more && (
+          <div style={card}>
+            <div
+              style={{
+                ...row(2),
+                alignSelf: "flex-start",
+                padding: "2px",
+                background: c.muted,
+                borderRadius: r(p.controlRadius, 26),
+              }}
+            >
+              {["Members", "Invites", "Billing"].map((t, i) => (
+                <span
+                  key={t}
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: r(p.controlRadius, 22),
+                    background: i === 0 ? c.background : "transparent",
+                    color: i === 0 ? c.foreground : c["muted-foreground"],
+                    boxShadow: i === 0 ? `0 1px 2px rgba(0,0,0,.08)` : "none",
+                    fontWeight: 500,
+                    fontSize: `${p.fontSize - 1}px`,
+                  }}
+                >
+                  {label(t)}
+                </span>
+              ))}
+            </div>
+            <div style={{ ...row(6), ...small }}>
+              <span>Home</span>/<span>Projects</span>/
+              <span style={{ color: c.foreground, fontWeight: 500 }}>Northstay</span>
+            </div>
+            <div style={{ ...field, gap: "8px" }}>
+              <SearchIcon size={14} style={{ flex: "none" }} />
+              <span style={{ flex: 1 }}>Search projects…</span>
+              <span
+                style={{
+                  padding: "0 5px",
+                  borderRadius: r("sm", 16),
+                  border: `1px solid ${c.border}`,
+                  background: c.muted,
+                  fontSize: "10px",
+                  lineHeight: "16px",
+                }}
+              >
+                ⌘K
+              </span>
+            </div>
+            <div style={{ ...row(16), flexWrap: "wrap" }}>
+              <span style={row(6)}>
+                <span style={box(true)}>✓</span>Email alerts
+              </span>
+              <span style={row(6)}>
+                <span style={box(false)} />
+                Weekly report
+              </span>
+              <span style={row(6)}>
+                <span style={box(true, true)} />
+                Monthly
+              </span>
+            </div>
+            <div style={{ ...row(10), ...small }}>
+              <span>Volume</span>
+              <div style={{ flex: 1, position: "relative", height: "6px", borderRadius: round, background: c.muted }}>
+                <div style={{ width: "40%", height: "100%", borderRadius: round, background: c.primary }} />
+                <span
+                  style={{
+                    position: "absolute",
+                    left: "40%",
+                    top: "50%",
+                    width: "14px",
+                    height: "14px",
+                    margin: "-7px 0 0 -7px",
+                    borderRadius: "999px",
+                    background: c.background,
+                    border: `2px solid ${c.primary}`,
+                  }}
+                />
+              </div>
+            </div>
+            <div>
+              <div style={{ ...row(), justifyContent: "space-between", ...small, marginBottom: "4px" }}>
+                <span>Storage</span>
+                <span>72%</span>
+              </div>
+              <div style={{ height: "6px", borderRadius: round, background: c.muted, overflow: "hidden" }}>
+                <div style={{ width: "72%", height: "100%", borderRadius: round, background: c.primary }} />
+              </div>
+            </div>
+            <div
+              style={{
+                ...row(8),
+                alignItems: "flex-start",
+                padding: "8px 10px",
+                border: `1px solid ${c.border}`,
+                borderRadius: r(p.inputRadius),
+              }}
+            >
+              <InfoIcon size={14} style={{ flex: "none", marginTop: "2px", color: c.primary }} />
+              <div>
+                <div style={{ fontWeight: 500 }}>Heads up</div>
+                <div style={small}>Your trial ends in 3 days.</div>
+              </div>
+            </div>
+            <div style={{ ...row(6), flexWrap: "wrap" }}>
+              <span style={badge(c.primary, c["primary-foreground"])}>{label("Live")}</span>
+              <span style={badge(c.secondary, c["secondary-foreground"])}>{label("Draft")}</span>
+              <span style={badge("transparent", c.foreground, c.border)}>{label("Archived")}</span>
+              <span style={badge(c.destructive, "#fff")}>{label("Failed")}</span>
+            </div>
+            <div style={row(4)}>
+              {["‹", "1", "2", "3", "›"].map((t, i) => (
+                <span
+                  key={t}
+                  style={{
+                    width: "26px",
+                    height: "26px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: r(p.controlRadius, 26),
+                    border: `1px solid ${i === 1 ? c.border : "transparent"}`,
+                    color: i === 0 || i === 4 ? c["muted-foreground"] : c.foreground,
+                    fontSize: `${p.fontSize - 1}px`,
+                  }}
+                >
+                  {t}
+                </span>
+              ))}
+            </div>
+            <div style={{ ...row(), justifyContent: "flex-end" }}>
+              <span style={button("transparent", c.foreground)}>{label("Skip")}</span>
+              <span style={button(c.destructive, "#fff")}>{label("Delete")}</span>
+              <span style={button(c.secondary, c["secondary-foreground"])}>{label("Invite")}</span>
+            </div>
+          </div>
+        )}
       </div>
+      <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setMore(!more)}>
+        <ChevronDownIcon className={more ? "rotate-180" : undefined} />
+        {more ? "Fewer components" : "More components"}
+      </Button>
     </div>
   );
 }
