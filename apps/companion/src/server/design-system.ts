@@ -50,6 +50,8 @@ interface Applied {
 export class DesignSystems {
   /** Set while the system is being written into the file: a second write would fight over the same nodes. */
   private applying = false;
+  /** Settles when a write started from the panel ends: a prompt sent meanwhile waits for it. */
+  private written: Promise<unknown> = Promise.resolve();
   /** The running setup before a first design, shared by parallel renders. */
   private ensuring?: Promise<string | null>;
   /** The design system could not be written into this file: do not try on every render. */
@@ -58,6 +60,16 @@ export class DesignSystems {
   private detected?: Promise<void>;
 
   constructor(private conn: Connection) {}
+
+  /**
+   * A design system being written from the panel finishes first: a turn that drew alongside it would
+   * use the old components and tokens, and its canvas calls would interleave with the write.
+   */
+  async settled(): Promise<void> {
+    if (!this.applying) return;
+    this.conn.send({ type: "notice", text: "Waiting for the design system to finish writing into the file…" });
+    await this.written.catch(() => undefined);
+  }
 
   /** set_design_system from a model: validate, save and apply like the panel does. */
   async setFromTool(raw: DesignSystem): Promise<string> {
@@ -230,8 +242,10 @@ export class DesignSystems {
         });
       } else {
         this.applying = true;
+        const writing = this.apply(state, inTurn, !!prev?.appliedAt);
+        this.written = writing;
         try {
-          failed = await this.apply(state, inTurn, !!prev?.appliedAt);
+          failed = await writing;
         } finally {
           this.applying = false;
         }

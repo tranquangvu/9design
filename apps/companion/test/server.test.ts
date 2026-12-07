@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import http from "node:http";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -88,13 +88,13 @@ class FakePlugin {
       const msg = JSON.parse(d.toString()) as ServerMessage;
       this.received.push(msg);
       if (msg.type === "tool_call") {
-        // A throwing onTool is the plugin failing the call (Figma refused it).
-        try {
-          const result = this.onTool(msg.name, msg.input, msg.source);
-          this.send({ type: "tool_result", callId: msg.callId, ok: true, result });
-        } catch (err) {
-          this.send({ type: "tool_result", callId: msg.callId, ok: false, error: (err as Error).message });
-        }
+        // A throwing onTool is the plugin failing the call (Figma refused it); a promise is a slow call.
+        void Promise.resolve()
+          .then(() => this.onTool(msg.name, msg.input, msg.source))
+          .then(
+            (result) => this.send({ type: "tool_result", callId: msg.callId, ok: true, result }),
+            (err) => this.send({ type: "tool_result", callId: msg.callId, ok: false, error: (err as Error).message }),
+          );
       }
       for (const w of [...this.waiters]) {
         if (w.pred(msg)) {
@@ -1061,6 +1061,37 @@ describe("design system setup", () => {
       p.close();
     },
   );
+
+  it("lets a prompt sent while the panel writes the design system wait for it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const order: string[] = [];
+    const p = new FakePlugin("null", async (name, input) => {
+      order.push(name);
+      if (name === "apply_design_system") {
+        await gate;
+        return { variables: 93, textStyles: 52, warnings: [] };
+      }
+      if (name === "nodes_exist") return { existing: input.ids };
+      if (name === "use_page") return { previous: "Page 1" };
+      return { ...rendered(input), components: [] };
+    });
+    await p.pair("proj-apply-wait");
+    p.send({ type: "set_design_system", system: DEFAULT_DESIGN_SYSTEM, apply: true });
+    await vi.waitFor(() => expect(order).toContain("apply_design_system"));
+
+    api.script({ blocks: [{ type: "text", text: "done" }] });
+    const before = api.requests.length;
+    p.prompt("a pricing page");
+    const waiting = await p.next("notice");
+    expect(waiting.text).toMatch(/Waiting for the design system/);
+    expect(api.requests.length).toBe(before);
+
+    release();
+    await p.next("turn_end");
+    expect(api.requests.length).toBe(before + 1);
+    p.close();
+  });
 
   it.skipIf(!chrome)("reports the live id when the whole design is the shared block", async () => {
     const p = new FakePlugin("null", (name, input) => {

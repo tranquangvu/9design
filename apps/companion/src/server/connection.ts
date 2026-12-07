@@ -604,6 +604,7 @@ export class Connection {
   ): Promise<TurnEnd> {
     const ready = await this.readyModel(requested);
     if ("type" in ready) return ready;
+    await this.designSystems.settled();
     // A turn that did not pick its own tools gets every canvas tool this editor can actually run.
     const canvasTools = opts.canvasTools ?? chatCanvasTools(this.context.editor);
     opts = { ...opts, ...(canvasTools ? { canvasTools } : {}) };

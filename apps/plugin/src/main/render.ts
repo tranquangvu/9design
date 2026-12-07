@@ -142,7 +142,22 @@ async function makeComponents(
     }
   }
 
-  const textProps = nodes.filter((n): n is Extract<DslNode, { type: "text" }> => n.type === "text" && !!n.property);
+  // The component each layer belongs to (its nearest component frame, itself included), read from the
+  // tree once: asking Figma for every layer's ancestors, once per component, took seconds on a kit.
+  const specById = new Map(nodes.map((n) => [n.id, n]));
+  const members = new Map<string, DslNode[]>();
+  for (const n of nodes) {
+    if (n.type === "text" ? !n.property : !(n.type === "instance" && n.swap) && !n.toggle) continue;
+    for (let s: DslNode | undefined = n; s; s = s.parent ? specById.get(s.parent) : undefined) {
+      if (s.type !== "frame" || !s.component) continue;
+      if (created.get(s.id)?.type === "COMPONENT") {
+        const list = members.get(s.component);
+        if (list) list.push(n);
+        else members.set(s.component, [n]);
+      }
+      break;
+    }
+  }
   const madeHere = new Set([...created.values()].map((n) => n.id));
   const out: CreatedComponent[] = [];
   for (const [name, comps] of groups) {
@@ -168,28 +183,33 @@ async function makeComponents(
         }
         return key;
       };
-      const inThese = (node: SceneNode | undefined): node is SceneNode =>
-        !!node && !node.removed && comps.some((c) => isInside(node, c));
+      const own = members.get(name) ?? [];
+      const live = (id: string) => {
+        const node = created.get(id);
+        return node && !node.removed ? node : undefined;
+      };
 
-      for (const t of textProps) {
-        const node = created.get(t.id);
-        if (!inThese(node) || node.type !== "TEXT") continue;
+      for (const t of own) {
+        if (t.type !== "text" || !t.property) continue;
+        const node = live(t.id);
+        if (node?.type !== "TEXT") continue;
         const key = propertyKey(t.property!, t.property!, "TEXT", node.characters);
         node.componentPropertyReferences = { ...node.componentPropertyReferences, characters: key };
       }
       // Slots: a nested instance others can be swapped in for (icons), and booleans that show or hide layers.
-      for (const spec of nodes) {
-        const node = created.get(spec.id);
-        if (spec.type !== "instance" || !spec.swap || !inThese(node) || node.type !== "INSTANCE") continue;
+      for (const spec of own) {
+        if (spec.type !== "instance" || !spec.swap) continue;
+        const node = live(spec.id);
+        if (node?.type !== "INSTANCE") continue;
         const main = await node.getMainComponentAsync();
         if (!main) continue;
         const key = propertyKey(`swap:${spec.swap}`, spec.swap, "INSTANCE_SWAP", main.id);
         node.componentPropertyReferences = { ...node.componentPropertyReferences, mainComponent: key };
       }
-      for (const spec of nodes) {
-        const node = created.get(spec.id);
-        if (!spec.toggle || !inThese(node)) continue;
-        const key = propertyKey(`toggle:${spec.toggle}`, spec.toggle, "BOOLEAN", node.visible);
+      for (const spec of own) {
+        const node = spec.toggle ? live(spec.id) : undefined;
+        if (!node) continue;
+        const key = propertyKey(`toggle:${spec.toggle!}`, spec.toggle!, "BOOLEAN", node.visible);
         node.componentPropertyReferences = { ...node.componentPropertyReferences, visible: key };
       }
     } catch (err) {
@@ -302,11 +322,6 @@ function availableWidth(from: FrameNode): number {
       return Math.max(200, n.width - padding);
   }
   return Math.max(200, from.width - padding);
-}
-
-function isInside(node: BaseNode, ancestor: BaseNode): boolean {
-  for (let n: BaseNode | null = node; n; n = n.parent) if (n.id === ancestor.id) return true;
-  return false;
 }
 
 const CONTAINERS = new Set(["frame"]);
