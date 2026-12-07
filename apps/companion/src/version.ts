@@ -1,5 +1,5 @@
 /** The companion's version (kept in step with package.json). */
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 
 /**
  * The update command shown with an update notice. `--prefer-online` makes npm ask the registry: right

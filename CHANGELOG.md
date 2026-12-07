@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 (2026-12-08)
+
+- **The design system is chosen for the product.** There is no neutral default: the model picks every part (style, base and brand color, fonts, icons, radius, light or dark) for the product from the curated lists, the plan shows it with the reason, and a new screen without one is refused until it is set.
+- **Graphics need no design system.** Banners and ads, posters, social posts, thumbnails, app store images, illustrations, logos, invitations, cards and other one-off pieces (`render_html` `kind: "graphic"`) get a palette chosen for the piece, with fonts from the curated list. In a project with a design system, they follow it.
+- **`/init` asks in an empty file.** Up to five questions (product, audience, platform, brand materials, look), any of which can be skipped. It sets the design system when the answers describe the look; otherwise the brief comes with a **Choose a design system** button.
+- **A clearer empty chat.** One next step: **Set up your product** (`/init`), or choose the design system.
+- **Applying a design system no longer freezes Figma.** Component properties are bound in under two seconds instead of about ten on the kit. **Save & apply** returns to the chat while it runs, and a prompt sent meanwhile waits for it.
+- **Fixes.** Instances and new components keep their bound paint opacities (a `$destructive/10` button no longer turns solid red); `/init` through Claude Code no longer takes the companion down; the New chat item has a plus icon.
+
 ## 0.7.0 (2026-12-07)
 
 - **No stock photos when you say so.** A prompt like "don't use Unsplash, draw the images" turns stock photos off for that prompt (or the whole project when you ask), and the companion refuses any photo or stock-site image while it is off, so the agent draws the imagery instead.
