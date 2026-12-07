@@ -59,20 +59,24 @@ const TOKENS = [
   ],
   ["Shadows (7)", "shadow/sm … shadow/2xl as effect styles"],
   [
-    "Components (20 sets)",
-    "Button, Input, Select, Tabs, Badge, Card, Alert, Avatar… with variants and hover and pressed states",
+    "Components (25 sets)",
+    "Button, Input, Select, Checkbox, Switch, Tab, Badge, Alert, Avatar, Dialog, Toast… with variants and hover and pressed states",
   ],
+  ["Layout grids (4)", "grid/desktop, grid/tablet, grid/mobile, grid/baseline"],
 ] as const;
 
 const COMMANDS = [
-  ["/init", "Read the file and write the project brief"],
+  ["/init", "Write the project brief: from the file, or by asking about the product in an empty one"],
   ["/review", "Review and polish the selection, or the last design"],
+  ["/compare <url> [match]", "Compare the selection with the live product; add match to update it"],
+  ["/second-opinion [model]", "Another model, from another vendor, critiques the selection"],
   ["/responsive [mobile tablet desktop]", "Versions of the selection for other screens"],
   ["/responsive sync", "Carry hand edits of one breakpoint to the others"],
   ["/states", "Empty, loading, error, success, long-content and permission states of the selected screen"],
   ["/dark", "Copy the selection into dark mode and check contrast"],
   ["/explore <what>", "Three genuinely different design directions side by side"],
   ["/audit", "Bind stray values to tokens and find design-system drift"],
+  ["/a11y", "Accessibility pass: measured checks, fixes and Dev Mode notes for developers"],
   ["/brand <url>", "Set up the design system from a website's brand"],
   ["/handoff", "Dev Mode annotations, React/HTML export and a spec page"],
   ["/translate <language>", "Translated copies of the selected frames, with the layout checked"],
@@ -83,6 +87,7 @@ const COMMANDS = [
   ["/usability-test [task]", "Simulated users walk the prototype and report where they get stuck"],
   ["/selftest", "Check every canvas tool in this Figma, on a scratch page removed afterwards"],
   ["/remember <text>", "Save a decision to project memory"],
+  ["/example [name]", "Keep the selected design as the example later designs follow"],
   ["/compact", "Continue in a fresh, smaller session with the conversation carried over"],
   ["/clear", "Start a new, empty session (the old one stays in History)"],
   ["/help", "List every command"],
@@ -114,9 +119,11 @@ const CLI = [
   ["9design models", "Providers, sign-in status and models"],
   ["9design model <provider> <id>", "Set the default model, e.g. model claude-code opus"],
   ["9design claude-code", "Print the command that adds 9design to a Claude Code terminal"],
+  ["9design plugin [dir]", "Write 9design's design skills as a Claude Code plugin"],
   ["9design browser", "Show the browser used for layout; browser install downloads one"],
   ["9design convert page.html", "Print what an HTML file would draw in Figma"],
   ["9design doctor", "Check your setup"],
+  ["9design --version", "Print the version"],
 ] as const;
 
 /** Every feature of 9design, one section each, with an outline. */
@@ -198,11 +205,13 @@ export default function DocsPage() {
 
             <DocSection id="design-system" title="Design system">
               <p>
-                Every design binds to tokens, so a project gets a design system before its first design. In a new file,
-                describe the product and attach your brand guide (PDF or images), brief (Word or PDF) or tokens: 9design
-                reads them, sets the design system and the project brief up from them, then designs. Or choose it
-                yourself with the <b className="text-ink">Design</b> button, the way shadcn/ui&apos;s project builder
-                works, with a live preview:
+                Every design binds to tokens, so a project gets a design system before its first design. There is no
+                default: 9design chooses every part of it for the product. In a new file, describe the product and
+                attach your brand guide (PDF or images), brief (Word or PDF) or tokens, or click{" "}
+                <b className="text-ink">Set up your product</b> (<Code>/init</Code>) and answer a few questions: 9design
+                sets the design system and the project brief up from them, then designs. Or choose it yourself with the{" "}
+                <b className="text-ink">Design system</b> button, the way shadcn/ui&apos;s project builder works, with a
+                live preview:
               </p>
               <Bullets>
                 <li>Style: Vega, Nova, Maia, Lyra, Mira, Luma, Sera or Rhea.</li>
@@ -214,8 +223,15 @@ export default function DocsPage() {
               <p className="mt-4">
                 <b className="text-ink">Save & apply</b> writes everything into the file, named like Tailwind classes so
                 developers can read the code straight off a layer in Dev Mode, and draws a style guide on a Design
-                System page. Applying again updates in place and keeps every binding. The panel warns when a color pair
-                fails WCAG AA.
+                System page. The panel closes and the chat tells you when it is done; a prompt sent meanwhile waits for
+                it. Applying again updates in place and keeps every binding. The panel warns when a color pair fails
+                WCAG AA.
+              </p>
+              <p className="mt-4">
+                <b className="text-ink">Graphics need none.</b> Banners and ads, posters, social posts and stories,
+                thumbnails, app store images, illustrations, logos, invitations, cards and other one-off pieces get a
+                palette chosen for the piece, with fonts from the same curated list. In a project that has a design
+                system, they follow it like every design.
               </p>
               <p className="mt-4">
                 <b className="text-ink">Already have one?</b> When the file has its own variables, styles and
@@ -370,7 +386,8 @@ export default function DocsPage() {
                 </li>
                 <li>
                   <b className="text-ink">Illustrations</b> drawn by the prompt&apos;s own model, as images or editable
-                  vectors.
+                  vectors. Ask for no stock photos, for one prompt or the whole project, and every picture is drawn
+                  instead.
                 </li>
                 <li>
                   <b className="text-ink">Icons</b> from the icon library of your design system.

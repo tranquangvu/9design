@@ -196,19 +196,27 @@ export default function GetStartedPage() {
 
             <Step id="system" title="Set up the project">
               <p>
-                Each Figma file is a project. Run <Code>/init</Code> once: 9design reads your pages, styles, variables
-                and components and writes a short project brief it follows on every turn.
+                Each Figma file is a project. Click <b className="text-ink">Set up your product</b> in the empty chat
+                (or type <Code>/init</Code>) once. In a file that already has designs, 9design reads your pages, styles,
+                variables and components and writes a short project brief it follows on every turn. In an empty file it
+                asks a few questions first: the product, who it is for, web or mobile, brand materials and the look you
+                want. Skip any you like.
               </p>
               <p className="mt-4">
-                Then choose a design system with the <b className="text-ink">Design</b> button: a style, base color,
-                accent or your own brand color, fonts, radius, icon library and light or dark. Save & apply writes color
-                variables (Light and Dark), text styles, shadows and 20 component sets into the file. Prefer your brand?{" "}
-                <Code>/brand https://your-site.com</Code> builds the system from your website.
+                Every design is bound to a design system. Describe the look in your answers and 9design chooses one for
+                the product (style, base and brand color, fonts, icons, radius, light or dark) and tells you why. Or
+                choose it yourself with <b className="text-ink">Choose a design system</b>, or the{" "}
+                <b className="text-ink">Design system</b> button (the brush in the header). Save & apply writes color
+                variables (Light and Dark), text styles, shadows, layout grids and 25 component sets into the file, and
+                takes you back to the chat while it finishes. Prefer your brand?{" "}
+                <Code>/brand https://your-site.com</Code> builds the system from your website, and a brand guide or logo
+                you attach to a prompt is read too.
               </p>
               <DesignSystemShot />
               <p className="mt-5">
-                Skip it and 9design picks one that fits your first request, so every design is bound to tokens from the
-                start.
+                Skip it and 9design chooses one for the product with your first design, so every design is bound to
+                tokens from the start. Banners, posters, social posts and other one-off graphics need none: they get a
+                palette of their own, and in a project that has a design system they follow it.
               </p>
             </Step>
 
