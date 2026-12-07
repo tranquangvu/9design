@@ -1,4 +1,4 @@
-import { CheckIcon, MessagesSquareIcon, SquarePenIcon } from "lucide-react";
+import { CheckIcon, MessagesSquareIcon, PlusIcon } from "lucide-react";
 import type { SessionSummary } from "@9design/shared";
 import { Button } from "./components/ui/button";
 import {
@@ -64,7 +64,7 @@ export function SessionsMenu({
       </Tooltip>
       <DropdownMenuContent align="start" className="max-h-96 w-72">
         <DropdownMenuItem onClick={onNew}>
-          <SquarePenIcon /> New chat
+          <PlusIcon /> New chat
         </DropdownMenuItem>
         {sessions.length > 0 && (
           <>

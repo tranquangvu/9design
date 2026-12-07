@@ -6,8 +6,7 @@ import { Logo } from "./logo";
  * The empty chat, centered in the whole height: what to ask for, and one next step as a card: /init
  * while the project has no brief (in a new file it also sets up the design system, or offers the
  * panel; a link opens the panel directly), else in a new file (no design system, no designs) choosing
- * the design system by hand (the first prompt otherwise sets it up). A quiet line at the bottom says
- * where commands and attachments are. A model is always connected here: without one the plugin shows
+ * the design system by hand (the first prompt otherwise sets it up). A model is always connected here: without one the plugin shows
  * "Connect a model" instead.
  */
 export function GettingStarted({
@@ -24,7 +23,7 @@ export function GettingStarted({
   onPickDesignSystem: () => void;
 }) {
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center px-6 py-10">
+    <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
       <div className="flex w-full max-w-[300px] flex-col items-center gap-6 text-center motion-safe:animate-rise">
         <Logo className="size-12 drop-shadow-sm" />
 
@@ -65,10 +64,6 @@ export function GettingStarted({
           )
         )}
       </div>
-
-      <p className="absolute inset-x-0 bottom-3 text-center text-[11px] text-muted-foreground/70">
-        Type <Kbd>/</Kbd> for commands · <Kbd>+</Kbd> to attach a style guide or logo
-      </p>
     </div>
   );
 }
@@ -103,11 +98,5 @@ function NextStep({
       </span>
       <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
     </button>
-  );
-}
-
-function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="mx-0.5 rounded border bg-muted px-1 font-sans text-[10px] text-muted-foreground">{children}</kbd>
   );
 }
