@@ -82,6 +82,7 @@ export function DesignScreen() {
       send={app.send}
       error={notice}
       onClose={() => app.closePanel(true)}
+      onApply={app.applyingDesignSystem}
     />
   );
 }

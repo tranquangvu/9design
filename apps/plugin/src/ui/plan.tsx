@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, HammerIcon, XIcon } from "lucide-react";
-import type { DesignPlan, LearnedPrinciple } from "@9design/shared";
+import { STYLE_PRESETS, type DesignPlan, type LearnedPrinciple, type PlannedDesignSystem } from "@9design/shared";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { ScrollArea } from "./components/ui/scroll-area";
@@ -66,6 +66,7 @@ export function PlanCard({
               <p className="font-medium">Direction</p>
               <p className="text-muted-foreground">{plan.direction}</p>
             </div>
+            {plan.designSystem && <PlannedSystem planned={plan.designSystem} />}
             <PlanList title="Sections" ordered>
               {plan.sections.map((s, i) => (
                 <li key={i}>
@@ -143,6 +144,32 @@ export function LearnedList({ learned }: { learned: LearnedPrinciple[] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** The design system a plan proposes for a project without one: what will be set up, and why. */
+export function PlannedSystem({ planned }: { planned: PlannedDesignSystem }) {
+  const { system: ds, why } = planned;
+  const style = STYLE_PRESETS.find((s) => s.id === ds.style)?.title ?? ds.style;
+  const fonts = ds.headingFont && ds.headingFont !== ds.font ? `${ds.headingFont} / ${ds.font}` : ds.font;
+  return (
+    <div>
+      <p className="font-medium">Design system</p>
+      <div className="flex items-center gap-1.5 text-muted-foreground">
+        {ds.brandColor && (
+          <span
+            className="size-3 shrink-0 rounded-full shadow-[inset_0_0_0_1px_var(--swatch-edge)]"
+            style={{ background: ds.brandColor }}
+          />
+        )}
+        <span className="min-w-0 truncate">
+          {[ds.brandColor, fonts, `radius ${ds.radius}`, ds.mode === "dark" ? "Dark" : "Light", style]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </div>
+      <p className="text-muted-foreground">{why}</p>
     </div>
   );
 }

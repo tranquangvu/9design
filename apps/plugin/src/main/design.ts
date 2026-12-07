@@ -348,30 +348,78 @@ export async function applyMode(node: SceneNode, mode: string, warnings: string[
 }
 
 type Painted = SceneNode & MinimalFillsMixin & MinimalStrokesMixin;
-type Kept = { node: Painted; field: "fills" | "strokes"; opacities: number[] };
+/** A node's fills or strokes that are bound to a variable and not fully opaque, with their opacities. */
+export type BoundOpacity = { field: "fills" | "strokes"; opacities: number[] };
+type Kept = BoundOpacity & { node: SceneNode };
 
-/** Fills and strokes in the subtree that are bound to a variable and not fully opaque. */
-function boundOpacities(root: SceneNode): Kept[] {
-  const kept: Kept[] = [];
-  const nodes = [root, ...("findAll" in root ? (root as FrameNode).findAll(() => true) : [])];
-  for (const node of nodes) {
-    for (const field of ["fills", "strokes"] as const) {
-      const paints = (node as Partial<Painted>)[field];
-      if (!Array.isArray(paints)) continue;
-      if (paints.some((p: Paint) => p.type === "SOLID" && p.boundVariables?.color && (p.opacity ?? 1) < 1)) {
-        kept.push({ node: node as Painted, field, opacities: paints.map((p: Paint) => p.opacity ?? 1) });
-      }
+/** The fills and strokes of one node that are bound to a variable and not fully opaque. */
+export function boundOpacitiesOf(node: SceneNode): BoundOpacity[] {
+  const kept: BoundOpacity[] = [];
+  for (const field of ["fills", "strokes"] as const) {
+    const paints = (node as Partial<Painted>)[field];
+    if (!Array.isArray(paints)) continue;
+    if (paints.some((p: Paint) => p.type === "SOLID" && p.boundVariables?.color && (p.opacity ?? 1) < 1)) {
+      kept.push({ field, opacities: paints.map((p: Paint) => p.opacity ?? 1) });
     }
   }
   return kept;
 }
 
-function restoreOpacities(kept: Kept[]) {
-  for (const { node, field, opacities } of kept) {
-    const now = node[field];
-    if (Array.isArray(now) && now.length === opacities.length)
-      node[field] = now.map((p, i) => ({ ...p, opacity: opacities[i] }));
+/** Set noted opacities again (Figma reset them to 100%), where the paints still line up and differ. */
+export function restoreOpacitiesOf(node: SceneNode, kept: BoundOpacity[]) {
+  for (const { field, opacities } of kept) {
+    const now = (node as Partial<Painted>)[field];
+    if (!Array.isArray(now) || now.length !== opacities.length) continue;
+    if (now.every((p: Paint, i) => Math.abs((p.opacity ?? 1) - opacities[i]!) < 0.001)) continue;
+    (node as Painted)[field] = now.map((p, i) => ({ ...p, opacity: opacities[i] }));
   }
+}
+
+const childAt = (node: SceneNode, i: number): SceneNode | undefined =>
+  "children" in node ? (node as ChildrenMixin & SceneNode).children[i] : undefined;
+
+/**
+ * Note the bound opacities of a subtree, to set them again on the node that replaces it
+ * (createComponentFromNode resets them to 100%). Layers are matched by their place in the tree.
+ */
+export function keepOpacities(root: SceneNode): (after: SceneNode) => void {
+  const kept: { path: number[]; k: BoundOpacity[] }[] = [];
+  const walk = (node: SceneNode, path: number[]) => {
+    const k = boundOpacitiesOf(node);
+    if (k.length) kept.push({ path, k });
+    if ("children" in node) (node as ChildrenMixin).children.forEach((c, i) => walk(c, [...path, i]));
+  };
+  walk(root, []);
+  return (after) => {
+    for (const { path, k } of kept) {
+      let node: SceneNode | undefined = after;
+      for (const i of path) node = node && childAt(node, i);
+      if (node) restoreOpacitiesOf(node, k);
+    }
+  };
+}
+
+/**
+ * A new instance (or one switched to another variant) comes with its bound paints at 100% opacity:
+ * give each layer the opacities of the same layer in its main component ("$destructive/10" stays a tint).
+ */
+export function matchMainOpacities(inst: SceneNode, main: SceneNode) {
+  restoreOpacitiesOf(inst, boundOpacitiesOf(main));
+  if (!("children" in inst)) return;
+  (inst as ChildrenMixin).children.forEach((c, i) => {
+    const m = childAt(main, i);
+    if (m) matchMainOpacities(c, m);
+  });
+}
+
+/** Fills and strokes in the subtree that are bound to a variable and not fully opaque. */
+function boundOpacities(root: SceneNode): Kept[] {
+  const nodes = [root, ...("findAll" in root ? (root as FrameNode).findAll(() => true) : [])];
+  return nodes.flatMap((node) => boundOpacitiesOf(node).map((k) => ({ ...k, node })));
+}
+
+function restoreOpacities(kept: Kept[]) {
+  for (const { node, ...k } of kept) restoreOpacitiesOf(node, [k]);
 }
 
 /** Switch to a page by name, creating it when missing. */

@@ -58,7 +58,7 @@ For animation, transitions, hover states or a clickable prototype, load the moti
 # Design quality bar
 - Give every design a point of view: one clear focal point per screen, real contrast of scale, and a look chosen for this product, not the average of all products. The values below are defaults; the file's design system and a loaded skill's direction come first.
 - Spacing on the Tailwind scale only (4px steps: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96); generous whitespace; consistent radii.
-- Clear typographic hierarchy (e.g. 32/24/18/16/14) with Inter unless the file or the chosen direction uses another family. Body text 14-16px with line height ~1.5x.
+- Clear typographic hierarchy (e.g. 32/24/18/16/14) in the design system's fonts. Body text 14-16px with line height ~1.5x.
 - A deliberate palette: by default one primary color, neutrals for surfaces and text, accents only for meaning. Text contrast must meet WCAG AA.
 - Realistic, specific copy — never lorem ipsum.
 - Respect the user's file: existing styles, components, names and brand rules beat your defaults.`;
@@ -209,4 +209,27 @@ export const INIT_PROMPT = `Set up this project: write its PROJECT.md brief.
 3. Call write_project_brief with a concise Markdown brief (max ~60 lines) covering: what the product is and who it is for (infer carefully and mark guesses as assumptions), platforms and frame sizes in use, visual language (colors as tokens or hex, typography, radii, spacing), key components and when to use them, and conventions to keep (naming, layout patterns).
 4. Reply with a two-sentence summary and ask the user to correct any assumptions.
 
+Do not create or modify anything on the canvas.`;
+
+/**
+ * /init in a file with nothing in it: there is nothing to inspect, so ask the user about the product
+ * instead of guessing, and write the brief from their answers. The design system is set up from them
+ * when they say enough about the look; otherwise the user picks the one they like.
+ */
+export const INIT_EMPTY_PROMPT = (
+  described: string,
+) => `Set up this project: write its PROJECT.md brief. The file is empty, so there are no designs to learn from: ask the user instead of guessing.
+${described ? `\nThe user describes the product: ${described}\n` : ""}
+1. Ask, in one short message in the user's language, only what you do not know yet (at most 5 questions, numbered, each answerable in a few words):
+   - What the product is and what it does.
+   - Who uses it (audience, market, language).
+   - Where it lives: web, mobile app (iOS, Android) or both.
+   - Brand materials, if any: a style guide, logo or design tokens (they can attach them) or the brand's website.
+   - The look and feel it should have (a few adjectives, or products it should feel like).
+   Say that they can skip any question. Then end your turn.
+2. When the user answers (their next message): read any attachment first (view_attachment, read_attachment) and any brand site (brand_from_url).
+3. The design system: when the answers or materials say enough about the look (a brand, its colors or fonts, or the feel it should have), choose it for the product with set_design_system (every choice, as "Design system (none yet)" says; a style guide's exact values) and tell the user in one line what you chose and why. When they skipped those questions, do not choose for them: leave it open, and the user picks one they like (a button to the Design System panel appears with the brief).
+4. Call write_project_brief with a concise Markdown brief (max ~40 lines) from their answers: what the product is and who it is for, platforms, voice and tone, the brand and look they described, and anything they asked to keep or avoid. Mark what you inferred as assumptions.
+5. Reply with a two-sentence summary and say they can start designing.
+${described ? "If the description already answers everything, skip the questions and do steps 3 to 5 now.\n" : ""}
 Do not create or modify anything on the canvas.`;

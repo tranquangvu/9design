@@ -217,7 +217,8 @@ function buildServer({ resolve, source, localTools, canvasTools, instructions, o
       }),
   );
 
-  for (const name of localTools) {
+  // Once each: the SDK throws on a second registration of the same name.
+  for (const name of new Set(localTools)) {
     const t = LOCAL_TOOLS[name];
     listed.push({ name, description: t.description, schema: t.schema });
     server.registerTool(name, { description: t.description, inputSchema: t.schema }, (args: unknown) =>

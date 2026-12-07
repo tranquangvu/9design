@@ -7,7 +7,7 @@ import { listExamples, saveExample } from "../examples";
 import { responsiveJob, VIEWPORTS, type Viewport } from "../flow";
 import { DEFAULT_LOCAL_TOOLS } from "../local-tools";
 import { addMemory } from "../memory";
-import { INIT_PROMPT } from "../prompt";
+import { INIT_EMPTY_PROMPT, INIT_PROMPT } from "../prompt";
 import { groupOf, syncPrompt } from "../responsive";
 import { runSelfTest, selftestReport } from "../selftest";
 import { createSession, listSessions, loadSession, saveSession, summary, type Session } from "../sessions";
@@ -59,6 +59,15 @@ export async function runCommand(
   return handler ? handler(conn, c) : skillCommand(conn, name, c);
 }
 
+/** Whether the Figma file has nothing on any page (a lookup that fails counts as not empty). */
+async function fileIsEmpty(conn: Connection): Promise<boolean> {
+  const overview = (await conn.callTool("get_page_overview", {}, "agent").catch(() => null)) as {
+    pages?: { topLevelCount?: number }[];
+  } | null;
+  const pages = overview?.pages;
+  return Array.isArray(pages) && pages.length > 0 && pages.every((p) => p.topLevelCount === 0);
+}
+
 /** Show an error in the chat and end the command. */
 function fail(conn: Connection, message: string): TurnEnd {
   conn.send({ type: "error", message });
@@ -70,13 +79,16 @@ const turn = (conn: Connection, c: Command, modelText: string, withSelection: bo
   conn.modelTurn(c.sessionId, c.text, modelText, c.context, DEFAULT_LOCAL_TOOLS, model, withSelection);
 
 const COMMANDS: Record<string, Handler> = {
-  "/init": (conn, c) =>
+  "/init": async (conn, c) =>
     conn.modelTurn(
       c.sessionId,
-      "/init",
-      INIT_PROMPT,
+      c.text,
+      // An empty file has nothing to learn from: the model asks about the product instead.
+      (await fileIsEmpty(conn))
+        ? INIT_EMPTY_PROMPT(c.arg)
+        : `${INIT_PROMPT}${c.arg ? `\nThe user adds: ${c.arg}` : ""}`,
       c.context,
-      [...DEFAULT_LOCAL_TOOLS, "write_project_brief"],
+      DEFAULT_LOCAL_TOOLS,
       c.model,
     ),
 

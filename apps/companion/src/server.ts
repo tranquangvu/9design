@@ -54,7 +54,12 @@ export function startServer(config: Config, opts: ServerOptions = {}): Server {
   const port = () => (http.address() as AddressInfo | null)?.port ?? config.port;
 
   http.on("request", (req, res) => {
-    if (req.url?.split("?")[0] === "/mcp") return void handleMcpRequest(req, res, { config, hub, port: port() });
+    if (req.url?.split("?")[0] === "/mcp")
+      // A failing request answers 500; it must never take the companion (and every open plugin) down.
+      return void handleMcpRequest(req, res, { config, hub, port: port() }).catch((err: unknown) => {
+        if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+        res.end(err instanceof Error ? err.message : "MCP request failed");
+      });
     res.writeHead(404).end();
   });
 

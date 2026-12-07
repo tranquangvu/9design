@@ -194,6 +194,14 @@ export const KITS: Record<StyleId, Kit> = {
   },
 };
 
+/**
+ * What each style looks like, for the model choosing one (set_design_system, a plan's designSystem):
+ * the ids alone say nothing, and a style's shapes win over the radius (Sera and Lyra stay square).
+ */
+export const STYLE_CHOICES = `The kit's look: ${Object.entries(KITS)
+  .map(([id, k]) => `${id}: ${k.notes}`)
+  .join(" ")} Pick the style whose shapes match the radius you choose.`;
+
 /** The kit as CSS (Tailwind input). Variants come after the base class so they win. */
 export function kitCss(style: StyleId): string {
   const k = KITS[style];

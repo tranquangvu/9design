@@ -182,8 +182,10 @@ export class FlowRunner {
 
     const index = flow.pages.indexOf(page) + 1;
     const kind = flow.kind ?? "flow";
-    // A new flow in a project with no design system: this turn sets it up from the user's materials.
-    const setup = kind === "flow" && (await this.needsDesignSystem());
+    // A project with no design system: this turn may set it up (a new flow from the user's materials,
+    // unless its plan proposed one, applied at its first render). There is no default to fall back
+    // on, so a job's turn (directions, states) gets the setup tools too.
+    const setup = await this.needsDesignSystem();
     const prompt =
       kind === "flow"
         ? pagePrompt(flow, page, setup)

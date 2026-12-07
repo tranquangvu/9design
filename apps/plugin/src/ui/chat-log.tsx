@@ -401,6 +401,11 @@ const ChatRow = memo(function ChatRow({
                 Add a photo key
               </Button>
             )}
+            {item.action === "design_system" && (
+              <Button size="xs" variant="outline" onClick={() => app.openPanel("design")}>
+                Choose a design system
+              </Button>
+            )}
           </span>
         </div>
       );

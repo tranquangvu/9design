@@ -1,4 +1,5 @@
 import type { ComponentizeInput } from "@9design/shared";
+import { keepOpacities, matchMainOpacities } from "./design";
 import { loadNodeFonts } from "./fonts";
 import { getLastRenderedId, setLastRenderedId } from "./render";
 
@@ -34,7 +35,10 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
     targets = nodes;
   } else {
     const first = nodes[0]!.id;
+    // Becoming a component resets bound paints' opacity to 100%: set them again.
+    const restore = keepOpacities(nodes[0]!);
     component = figma.createComponentFromNode(nodes[0]!);
+    restore(component);
     component.name = name;
     moved[first] = component.id;
     targets = nodes.slice(1);
@@ -46,6 +50,7 @@ export async function componentize({ ids, name, componentId, page }: Componentiz
       if (!parent) continue;
       const instance = component.createInstance();
       parent.insertChild(parent.children.indexOf(frame), instance);
+      matchMainOpacities(instance, component);
       instance.x = frame.x;
       instance.y = frame.y;
       if (frame.layoutPositioning === "ABSOLUTE") instance.layoutPositioning = "ABSOLUTE";

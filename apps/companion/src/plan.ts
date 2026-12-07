@@ -1,6 +1,20 @@
 import { randomUUID } from "node:crypto";
-import type { DesignPlan, Flow, LearnedPrinciple } from "@9design/shared";
+import {
+  BASE_COLOR_IDS,
+  DEFAULT_DESIGN_SYSTEM,
+  FONTS,
+  ICON_LIBRARIES,
+  parseDesignSystem,
+  STYLE_PRESETS,
+  THEME_TOKENS,
+  type DesignPlan,
+  type DesignSystem,
+  type Flow,
+  type LearnedPrinciple,
+  type PlannedDesignSystem,
+} from "@9design/shared";
 import { z } from "zod";
+import { STYLE_CHOICES } from "./design/kit";
 
 /**
  * Plans: before a new screen (plan_design) or a flow (plan_flow) is drawn, the model writes down
@@ -26,6 +40,58 @@ export const Learned = z
   .describe(
     "Up to 5 principles learned from references (only when you looked at some), each with its source. Principles, never a layout to reproduce",
   );
+
+const HEX = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** Exact token colors per appearance (set_design_system's overrides, a plan's designSystem). */
+export const TOKEN_COLORS = z.partialRecord(z.enum(THEME_TOKENS), HEX);
+
+/** The design system a plan proposes for a project that has none yet (plan_design, plan_flow). */
+export const PlannedDesignSystemInput = z
+  .object({
+    brandColor: HEX.describe("The product's main color (hex): the brand's exact one, or your deliberate pick"),
+    font: z.string().describe("Body font, a curated Google Font"),
+    headingFont: z.string().nullable().optional().describe("Heading font when it differs from the body font"),
+    radius: z.number().min(0).max(1.5).describe("rem, e.g. 0.625"),
+    mode: z.enum(["light", "dark"]),
+    style: z.enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]]).describe(STYLE_CHOICES),
+    baseColor: z.enum(BASE_COLOR_IDS as [string, ...string[]]).describe("Neutral family of surfaces, text and borders"),
+    icons: z.enum(ICON_LIBRARIES.map((i) => i.id) as [string, ...string[]]),
+    overrides: z
+      .object({ light: TOKEN_COLORS.optional(), dark: TOKEN_COLORS.optional() })
+      .optional()
+      .describe("Other exact token colors the brand prescribes, per appearance"),
+    why: Line(240).describe("One line on why these choices fit the product, shown to the user"),
+  })
+  .optional()
+  .describe(
+    "Only while the project has no design system (see 'Design system (none yet)'): the one you chose for this product. Shown with the plan and applied before its first design. Leave it out for a graphic (banner, poster, social post, illustration, …): graphics need none",
+  );
+type PlannedDesignSystemInput = NonNullable<z.infer<typeof PlannedDesignSystemInput>>;
+
+export const CURATED_FONTS = new Set(FONTS.map((f) => f.family));
+
+/** Fonts must be curated Google Fonts: the error names them so the model can pick again. */
+export function checkCuratedFonts(...fonts: (string | null | undefined)[]) {
+  for (const f of fonts) {
+    if (f && !CURATED_FONTS.has(f))
+      throw new Error(
+        `"${f}" is not one of the curated fonts. Pick the closest from: ${FONTS.map((x) => x.family).join(", ")}`,
+      );
+  }
+}
+
+/** A plan's proposed design system → a complete, valid one (every choice is the model's; only structure comes from the default). */
+export function plannedDesignSystem({ why, ...choices }: PlannedDesignSystemInput): PlannedDesignSystem {
+  checkCuratedFonts(choices.font, choices.headingFont);
+  const system = parseDesignSystem({
+    ...DEFAULT_DESIGN_SYSTEM,
+    ...Object.fromEntries(Object.entries(choices).filter(([, v]) => v !== undefined)),
+    accent: null,
+  });
+  if (!system) throw new Error("designSystem: invalid choices.");
+  return { system: system as DesignSystem, why };
+}
 
 export const PlanDesignInput = z.object({
   goal: Line(400).describe("What is being made and for whom, e.g. 'Pricing page for Quill, a note app for students'"),
@@ -64,10 +130,16 @@ export const PlanDesignInput = z.object({
     .max(6)
     .describe("2-6 acceptance criteria the result will be verified against (each one observable on the canvas)"),
   learned: Learned,
+  designSystem: PlannedDesignSystemInput,
 });
 export type PlanDesignInput = z.infer<typeof PlanDesignInput>;
 
-export function createPlan(input: PlanDesignInput, approval: DesignPlan["approval"]): DesignPlan {
+/** `designSystem`: the input's proposal, resolved, when the project has no design system yet. */
+export function createPlan(
+  input: PlanDesignInput,
+  approval: DesignPlan["approval"],
+  designSystem?: PlannedDesignSystem,
+): DesignPlan {
   return {
     id: randomUUID(),
     goal: input.goal,
@@ -78,6 +150,7 @@ export function createPlan(input: PlanDesignInput, approval: DesignPlan["approva
     ...(input.states?.length ? { states: input.states } : {}),
     checks: input.checks,
     ...(input.learned?.length ? { learned: input.learned } : {}),
+    ...(designSystem ? { designSystem } : {}),
     approval,
     createdAt: new Date().toISOString(),
   };
@@ -85,7 +158,10 @@ export function createPlan(input: PlanDesignInput, approval: DesignPlan["approva
 
 /** The plan as text for a prompt (the build turn after approval, the reviewer). */
 export function planBrief(
-  plan: Pick<DesignPlan, "goal" | "platform" | "direction" | "sections" | "checks" | "states" | "learned">,
+  plan: Pick<
+    DesignPlan,
+    "goal" | "platform" | "direction" | "sections" | "checks" | "states" | "learned" | "designSystem"
+  >,
 ) {
   const sections = plan.sections
     .map((s, i) => `${i + 1}. ${s.name}: ${s.purpose}${s.content.length ? ` (${s.content.join("; ")})` : ""}`)
@@ -96,8 +172,12 @@ Direction: ${plan.direction}
 Sections:
 ${sections}${plan.states?.length ? `\nStates: ${plan.states.join("; ")}` : ""}
 Checks:
-${plan.checks.map((c) => `- ${c}`).join("\n")}${plan.learned?.length ? `\n${learnedBrief(plan.learned)}` : ""}`;
+${plan.checks.map((c) => `- ${c}`).join("\n")}${plan.learned?.length ? `\n${learnedBrief(plan.learned)}` : ""}${plan.designSystem ? `\n${plannedBrief(plan.designSystem)}` : ""}`;
 }
+
+/** A proposed design system for a prompt: it is applied before the first design (DesignSystems.ensure). */
+export const plannedBrief = ({ system: s, why }: PlannedDesignSystem) =>
+  `Design system (applied before the first design, do not set it again): brand ${s.brandColor}, ${s.font}${s.headingFont ? ` / headings ${s.headingFont}` : ""}, radius ${s.radius}rem, ${s.mode}, ${s.style}. ${why}`;
 
 /** Learned principles for a prompt: to apply from the design's own direction, never to copy. */
 export const learnedBrief = (learned: readonly LearnedPrinciple[]) =>

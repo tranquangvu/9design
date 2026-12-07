@@ -1,5 +1,4 @@
 import {
-  DEFAULT_DESIGN_SYSTEM,
   hasOwnDesignSystem,
   parseDesignSystem,
   STYLE_PRESETS,
@@ -33,6 +32,10 @@ import type { Connection } from "./connection";
 import type { CanvasCall } from "./edit-tracking";
 import { errorText } from "./util";
 
+/** Why a new design is sent back while the project has no design system. */
+export const NO_SYSTEM_REMINDER =
+  'This project has no design system yet, so nothing was drawn. Choose one for this product first (see "Design system (none yet)"): call set_design_system with every choice (brandColor or accent, baseColor, font, headingFont, radius, mode, style, icons), then call render_html again. A graphic (banner, poster, social post, illustration, …) needs none: call render_html again with kind "graphic".';
+
 /** What apply_design_system reports back from the plugin. */
 interface Applied {
   variables: number;
@@ -42,14 +45,14 @@ interface Applied {
 
 /**
  * The project's design system for one connection: saved from the panel or by the model
- * (set_design_system), applied as a default before the first design, and written into the file.
+ * (set_design_system), proposed by a plan or learned from the file before the first design, and written into the file.
  */
 export class DesignSystems {
   /** Set while the system is being written into the file: a second write would fight over the same nodes. */
   private applying = false;
-  /** The running default setup, shared by parallel renders. */
+  /** The running setup before a first design, shared by parallel renders. */
   private ensuring?: Promise<string | null>;
-  /** The default design system could not be written into this file: do not try on every render. */
+  /** The design system could not be written into this file: do not try on every render. */
   private ensureFailed = false;
   /** The file was checked for a design system of its own (once per connection). */
   private detected?: Promise<void>;
@@ -78,15 +81,17 @@ export class DesignSystems {
   }
 
   /**
-   * A new design in a Figma file whose project has no design system: apply the default first, so
-   * the design binds to tokens like every later one. Once per project; parallel renders share it.
+   * A new design in a Figma file whose project has no design system: set one up first, so the
+   * design binds to tokens like every later one: the one the current plan proposed, else the style
+   * of the file's existing screens. Without either the design is sent back until the model chooses
+   * one with set_design_system; there is no default. Parallel renders share the setup.
    */
   ensure(): Promise<string | null> {
-    this.ensuring ??= this.applyDefault().finally(() => (this.ensuring = undefined));
+    this.ensuring ??= this.setUp().finally(() => (this.ensuring = undefined));
     return this.ensuring;
   }
 
-  private async applyDefault(): Promise<string | null> {
+  private async setUp(): Promise<string | null> {
     if (process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM === "off" || (this.conn.context.editor ?? "figma") !== "figma")
       return null;
     if (await loadDesignSystem(this.conn.projectId)) return null;
@@ -95,31 +100,52 @@ export class DesignSystems {
     await this.detect();
     if (await loadFileDesignSystem(this.conn.projectId)) return null;
 
-    // Existing screens with a style of their own: the system matches them instead of the neutral default.
-    const learned = await loadLearnedDesign(this.conn.projectId);
-    const s = learned?.learned.style.summary;
-    this.conn.send({
-      type: "notice",
-      text: learned
-        ? `This file has no design system yet, so one is set up from your existing designs first (${[s?.font, s?.brandColor, s?.mode].filter(Boolean).join(", ")}): every design binds to its tokens. Change it any time in the Design System panel.`
-        : "This file has no design system yet, so the default one (neutral, Inter) is set up first: every design binds to its tokens. Change it any time in the Design System panel.",
-    });
+    const setup = await this.fallback();
+    // No default: the model chooses one for the product, so designs do not all start from the same look.
+    if (!setup) throw new Error(NO_SYSTEM_REMINDER);
+    this.conn.send({ type: "notice", text: setup.notice });
     try {
-      const applied = await this.setFromTool(learned?.learned.system ?? DEFAULT_DESIGN_SYSTEM);
-      return learned
-        ? `There was no design system, so one learned from the file's existing designs was applied before this render (their fonts, colors and radius; layers that match it are bound). Use its tokens from now on. ${applied}`
-        : `There was no design system, so the default one was applied before this render (layers that match it are bound). Use its tokens from now on, or change it with set_design_system if the product needs other colors or fonts. ${applied}`;
+      return `${setup.told} ${await this.setFromTool(setup.system)}`;
     } catch (err) {
       // The design still renders, with plain values.
       this.ensureFailed = true;
-      this.conn.send({ type: "error", message: `Could not set up the default design system: ${errorText(err)}` });
+      this.conn.send({ type: "error", message: `Could not set up the design system: ${errorText(err)}` });
       return null;
     }
   }
 
+  /** The system to set up before a first design, with what to tell the user and the model; null: the model must choose one. */
+  private async fallback(): Promise<{ system: DesignSystem; notice: string; told: string } | null> {
+    const summary = (ds: DesignSystem) => [ds.font, ds.brandColor, ds.mode].filter(Boolean).join(", ");
+
+    // The plan the user saw (and approved, when approvals are on) chose it for the product.
+    const flow = this.conn.flows.current;
+    const plan = this.conn.plans.current;
+    const planned =
+      (flow?.status !== "awaiting_approval" ? flow?.designSystem : undefined) ??
+      (plan && plan.approval !== "pending" ? plan.designSystem : undefined);
+    if (planned)
+      return {
+        system: planned.system,
+        notice: `The design system from the plan is set up first (${summary(planned.system)}): every design binds to its tokens. Change it any time in the Design System panel.`,
+        told: "The design system the plan proposed was applied before this render (layers that match it are bound). Use its tokens from now on.",
+      };
+
+    // Existing screens with a style of their own: the system matches them.
+    const learned = (await loadLearnedDesign(this.conn.projectId))?.learned.system;
+    if (learned)
+      return {
+        system: learned,
+        notice: `This file has no design system yet, so one is set up from your existing designs first (${summary(learned)}): every design binds to its tokens. Change it any time in the Design System panel.`,
+        told: "There was no design system, so one learned from the file's existing designs was applied before this render (their fonts, colors and radius; layers that match it are bound). Use its tokens from now on.",
+      };
+
+    return null;
+  }
+
   /**
    * Before a turn in a project with no design system yet: does the file have one of its own? Then the
-   * project keeps it (saved, so the prompt says so) and 9design never adds its default. Once per connection.
+   * project keeps it (saved, so the prompt says so) and 9design never adds a system of its own. Once per connection.
    */
   detect(): Promise<void> {
     this.detected ??= this.detectOnce().catch(() => undefined);
@@ -157,7 +183,7 @@ export class DesignSystems {
 
   /**
    * No design system anywhere, maybe screens: learn their fonts, colors and radius, so the system the
-   * model (or the default step) sets up matches them. Learned again on every connection: designs change.
+   * model (or the setup before a first design) sets up matches them. Learned again on every connection: designs change.
    */
   private async learn() {
     const survey = (await this.conn.callTool("survey_designs", {}, "agent")) as DesignSurvey | null;

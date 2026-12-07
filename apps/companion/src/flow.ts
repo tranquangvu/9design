@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { Flow, FlowJourney, FlowPage } from "@9design/shared";
+import type { Flow, FlowJourney, FlowPage, PlannedDesignSystem } from "@9design/shared";
 import { z } from "zod";
 import { DEVICE_IDS, DEVICES } from "./devices";
-import { Learned, learnedBrief } from "./plan";
+import { Learned, learnedBrief, plannedBrief, PlannedDesignSystemInput } from "./plan";
 
 /**
  * Multi-screen work (an app, a feature, a user flow): the model plans the
@@ -98,13 +98,14 @@ export const PlanFlowInput = z.object({
     .optional()
     .describe("Acceptance criteria every page is verified against (observable on the canvas)"),
   learned: Learned,
+  designSystem: PlannedDesignSystemInput,
 });
 export type PlanFlowInput = z.infer<typeof PlanFlowInput>;
 
 const WIDTH = { mobile: 390, tablet: 768, desktop: 1440 } as const;
 
-/** A validated plan → a flow ready to build. */
-export function createFlow(plan: PlanFlowInput): Flow {
+/** A validated plan → a flow ready to build. `designSystem`: the plan's proposal, resolved, when the project has none yet. */
+export function createFlow(plan: PlanFlowInput, designSystem?: PlannedDesignSystem): Flow {
   const ids = new Set<string>();
   for (const p of plan.pages) {
     if (p.id === "back")
@@ -141,6 +142,7 @@ export function createFlow(plan: PlanFlowInput): Flow {
     ...(plan.scope?.length ? { scope: plan.scope } : {}),
     ...(plan.checks?.length ? { checks: plan.checks } : {}),
     ...(plan.learned?.length ? { learned: plan.learned } : {}),
+    ...(designSystem ? { designSystem } : {}),
   };
 }
 
@@ -335,12 +337,13 @@ export const SETUP_NOTE = `This project has no design system yet. Before render_
 
 `;
 
+/** `setup`: the project has no design system yet (the plan's proposal, if any, is applied at the first render). */
 export function pagePrompt(flow: Flow, page: FlowPage, setup = false): string {
   const index = flow.pages.indexOf(page) + 1;
   const built = flow.pages.filter((p) => p.status === "done").map((p) => p.name);
   const names = flow.pages.map((p) => `${p.id} (${p.name})`).join(", ");
   const targets = page.links.map((id) => flow.pages.find((p) => p.id === id)).filter(Boolean) as FlowPage[];
-  return `${setup ? SETUP_NOTE : ""}Build page ${index}/${flow.pages.length} of the "${flow.name}" flow: ${page.name}.
+  return `${setup && !flow.designSystem ? SETUP_NOTE : ""}Build page ${index}/${flow.pages.length} of the "${flow.name}" flow: ${page.name}.
 Purpose: ${page.purpose}
 Content, top to bottom:
 ${page.content.map((c) => `- ${c}`).join("\n")}
@@ -349,7 +352,7 @@ ${targets.length ? `Leads to: ${targets.map((t) => `${t.name} (data-link="${t.id
 Call render_html once for this page with flowPage: "${page.id}" (${sizeNote(flow)}, and is placed in the flow's section${flow.figmaPage ? ` on the "${flow.figmaPage}" page` : ""}).
 ${built.length ? `Keep the design language of the pages already built (${built.join(", ")}): the same navigation, header, spacing, type and components, so the screens read as one product. Reuse their data-shared names (header, footer, cards) for the same blocks: they become instances of the components made on those pages.` : "This is the first page: it sets the design language (navigation, header, spacing, type, components) for the rest of the flow. Mark the blocks the other pages will repeat (header, nav, footer, cards) with data-shared names."}
 ${presentationNote(flow, page)}Put data-link="<page id>" on the elements that navigate (buttons, links, tabs, list rows), and data-link="back" on back buttons and close buttons. Pages: ${names}.
-${flow.direction ? `Direction: ${flow.direction}\n` : ""}${flow.learned?.length ? `${learnedBrief(flow.learned)}\n` : ""}${flow.checks?.length ? `Check the result with one screenshot against these criteria, fix real problems, then reply with one short sentence:\n${flow.checks.map((c) => `- ${c}`).join("\n")}` : "Check the result with one screenshot, fix real problems, then reply with one short sentence."}`;
+${flow.direction ? `Direction: ${flow.direction}\n` : ""}${setup && flow.designSystem ? `${plannedBrief(flow.designSystem)}\n` : ""}${flow.learned?.length ? `${learnedBrief(flow.learned)}\n` : ""}${flow.checks?.length ? `Check the result with one screenshot against these criteria, fix real problems, then reply with one short sentence:\n${flow.checks.map((c) => `- ${c}`).join("\n")}` : "Check the result with one screenshot, fix real problems, then reply with one short sentence."}`;
 }
 
 function presentationNote(flow: Flow, page: FlowPage): string {

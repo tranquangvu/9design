@@ -258,6 +258,11 @@ export function createAppController({ store, toMain, timers, now = Date.now }: A
       store.setState(clearNotice ? { panel: null, panelFocus: null, notice: "" } : { panel: null, panelFocus: null });
     },
 
+    /** Applying a design system runs on in the companion: back to the chat, which reports when it is done. */
+    applyingDesignSystem() {
+      store.setState({ panel: null, panelFocus: null, notice: "", toast: "Applying the design system to the file…" });
+    },
+
     dismissReview() {
       store.setState({ review: null });
     },

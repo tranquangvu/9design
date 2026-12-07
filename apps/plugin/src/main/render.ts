@@ -16,7 +16,7 @@ import {
   type Ctx,
   type Props,
 } from "./props";
-import { applyMode, usePage } from "./design";
+import { applyMode, boundOpacitiesOf, matchMainOpacities, restoreOpacitiesOf, usePage } from "./design";
 import { appendToGrid, applyGridTracks, planGrids, type GridPlan } from "./grid";
 import { nodeImage, placeBeside } from "./canvas";
 import { fitSection, LINK_KEY, placeInSection } from "./flow";
@@ -86,7 +86,16 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
   }
 
   // 4. Frames marked as components become main components; same-named ones become variants of a set.
+  // Turning frames into components and variant sets resets bound paints' opacity to 100%, like a
+  // mode switch ("$destructive/10" turned solid red): note them first, set them again after.
+  const kept = input.nodes.some((n) => n.type === "frame" && n.component)
+    ? [...created].map(([id, node]) => [id, boundOpacitiesOf(node)] as const).filter(([, k]) => k.length)
+    : [];
   const components = await makeComponents(input.nodes, created, ctx, root!.id);
+  for (const [id, k] of kept) {
+    const node = created.get(id);
+    if (node && !node.removed) restoreOpacitiesOf(node, k);
+  }
   root = created.get(input.nodes.find((n) => !n.parent)!.id)!;
 
   // The tree is final (components included): the replaced layers' interactions can point at it.
@@ -406,6 +415,9 @@ async function createInstance(componentId: string, p: Props, ctx: Ctx): Promise<
     throw new Error(`"${p.id}": componentId ${componentId} is not a component. Use ids from get_design_context.`);
   const inst = main.createInstance();
   await applyInstanceProps(inst, p, ctx);
+  // Its bound paints come at 100% opacity: take the main component's (after the variant is chosen).
+  const shown = await inst.getMainComponentAsync();
+  if (shown) matchMainOpacities(inst, shown);
   if (typeof p.color === "string") await recolorVectors(inst, p.color, ctx);
   // An icon component at another size: scaled with its vectors and strokes, as the scale tool does.
   const scale = (p as { scale?: number }).scale;

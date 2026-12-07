@@ -121,6 +121,7 @@ export function DesignSystemPanel({
   send,
   error,
   onClose,
+  onApply,
   firstRun,
   onSkip,
   fileSystem,
@@ -134,6 +135,8 @@ export function DesignSystemPanel({
   send: (msg: ClientMessage) => void;
   error: string;
   onClose?: () => void;
+  /** Save & apply was pressed: the panel leaves while the companion writes the file. */
+  onApply?: () => void;
   /** A new project: this step comes before designing pages. */
   firstRun?: boolean;
   /** Leave the step (the file already has its own styles or a team library). */
@@ -169,6 +172,7 @@ export function DesignSystemPanel({
   const save = (apply: boolean, system: DesignSystem = ds) => {
     setSaving(true);
     send({ type: "set_design_system", system, apply });
+    if (apply) onApply?.();
   };
 
   const status = (

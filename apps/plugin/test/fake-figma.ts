@@ -556,7 +556,19 @@ export function installFakeFigma(): FakeFigma {
       const parent = node.parent as FakeContainer | null;
       if (parent) parent.insertChild(parent.children.indexOf(node), component);
       for (const child of [...node.children]) component.appendChild(child);
-      Object.assign(component, { width: node.width, height: node.height, componentPropertyDefinitions: {} });
+      // The frame's paints come across, but a variable-bound paint comes back fully opaque, as in Figma
+      // (a "$destructive/10" Button variant turned solid red in a real file).
+      const opaque = (paints: unknown[]) =>
+        paints.map((p) =>
+          (p as { boundVariables?: { color?: unknown } }).boundVariables?.color ? { ...(p as object), opacity: 1 } : p,
+        );
+      Object.assign(component, {
+        width: node.width,
+        height: node.height,
+        fills: opaque(node.fills),
+        strokes: opaque(node.strokes),
+        componentPropertyDefinitions: {},
+      });
       node.remove();
       return component;
     },

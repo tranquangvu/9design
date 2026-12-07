@@ -12,6 +12,7 @@ const fake = installFakeFigma();
 const { render } = await import("../src/main/render");
 const { serializeSelection } = await import("../src/main/serialize");
 const { LINK_KEY } = await import("../src/main/flow");
+const { matchMainOpacities } = await import("../src/main/design");
 
 const card = (withCta = true): RenderInput["nodes"] =>
   [
@@ -94,6 +95,58 @@ describe("render", () => {
     expect(root.children.map((c) => c.name)).toEqual(["Chip"]);
     expect(root.children[0]!.type).toBe("COMPONENT_SET");
     expect(result.components?.map((c) => c.name)).toEqual(["Chip"]);
+  });
+
+  it("keeps a token's opacity on frames that become components", async () => {
+    fake.variable("destructive", "COLOR");
+    const button = (id: string, variant: string): RenderInput["nodes"][number] => ({
+      id,
+      parent: "s",
+      name: "Button",
+      type: "frame",
+      component: "Button",
+      variant,
+      layout: "horizontal",
+      padding: 8,
+      fill: "$destructive/10",
+    });
+    const result = await render({
+      nodes: [
+        { id: "s", parent: null, name: "Buttons", type: "frame", layout: "horizontal", gap: 16 },
+        button("d", "Variant=Destructive"),
+        button("h", "Variant=Destructive Hover"),
+      ],
+    } as RenderInput);
+
+    const set = node(result.rootId).children[0]!;
+    expect(set.type).toBe("COMPONENT_SET");
+    for (const variant of set.children) {
+      expect(variant.fills).toEqual([expect.objectContaining({ opacity: 0.1, boundVariables: expect.anything() })]);
+    }
+  });
+
+  it("gives a new instance's layers the token opacities of its main component", () => {
+    const bound = (opacity: number) => ({
+      type: "SOLID",
+      color: { r: 1, g: 0, b: 0 },
+      opacity,
+      boundVariables: { color: { type: "VARIABLE_ALIAS", id: "v" } },
+    });
+    const tree = (opacity: number) => {
+      const root = figma.createFrame();
+      const label = figma.createFrame();
+      root.appendChild(label);
+      root.fills = [bound(opacity)] as Paint[];
+      label.fills = [bound(opacity)] as Paint[];
+      return root;
+    };
+    const main = tree(0.1);
+    const inst = tree(1);
+
+    matchMainOpacities(inst, main);
+
+    expect(inst.fills).toEqual([expect.objectContaining({ opacity: 0.1 })]);
+    expect((inst.children[0] as FrameNode).fills).toEqual([expect.objectContaining({ opacity: 0.1 })]);
   });
 
   it("marks a layer's flow link so link_flow can wire it later", async () => {

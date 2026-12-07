@@ -298,6 +298,8 @@ export interface Flow {
   checks?: string[];
   /** Principles research took from references, with their sources. */
   learned?: LearnedPrinciple[];
+  /** The design system proposed for a project that has none yet, applied before the first page. */
+  designSystem?: PlannedDesignSystem;
   /** Prototype connections made after the last page. */
   linked?: number;
   /** The user-flow diagram drawn at the start of the flow's section. */
@@ -320,6 +322,12 @@ export interface PlanSection {
 }
 
 /** The plan for one new screen or page (plan_design), shown to the user before it is built. */
+/** A design system a plan proposes (the model's choices for the product) and why. */
+export interface PlannedDesignSystem {
+  system: DesignSystem;
+  why: string;
+}
+
 export interface DesignPlan {
   id: string;
   goal: string;
@@ -335,6 +343,8 @@ export interface DesignPlan {
   checks: string[];
   /** What research took from references: principles only, with their sources. */
   learned?: LearnedPrinciple[];
+  /** The design system proposed for a project that has none yet, applied before the plan's first design. */
+  designSystem?: PlannedDesignSystem;
   /** pending: waiting for the user (approval gate); approved: the user said build it; not_required: shown only (no gate). */
   approval: "pending" | "approved" | "not_required";
   createdAt: string;
@@ -451,7 +461,7 @@ export type AuthErrorReason = "token" | "denied" | "unavailable" | "protocol" | 
 
 /** Messages the companion sends (replies, streamed output and tool calls for the canvas). */
 /** What a notice's button does in the plugin. */
-export type NoticeAction = "photo_keys";
+export type NoticeAction = "photo_keys" | "design_system";
 
 export type ServerMessage =
   /** mcpUrl: Streamable HTTP endpoint for external agents such as Claude Code. */

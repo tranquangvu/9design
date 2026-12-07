@@ -8,19 +8,27 @@ import {
   ICON_LIBRARIES,
   resolveColors,
   STYLE_PRESETS,
-  THEME_TOKENS,
   type CanvasToolName,
   type DesignPlan,
   type DesignSystem,
   type Flow,
   type NoticeAction,
+  type PlannedDesignSystem,
   type ScreenshotResult,
 } from "@9design/shared";
 import { z } from "zod";
 import { writePrivate } from "./config";
 import { resolveIconRefs } from "./design/icons";
+import { STYLE_CHOICES } from "./design/kit";
 import { shareBlocks } from "./design/shared";
-import { designCss, htmlDesign, liveComponents, loadDesignSystem } from "./design/system";
+import {
+  designCss,
+  htmlDesign,
+  liveComponents,
+  loadDesignSystem,
+  loadFileDesignSystem,
+  loadLearnedDesign,
+} from "./design/system";
 import { componentName, htmlDocument, reactComponent } from "./export-code";
 import { codeConnectFile, pascal, tokensCss, tokensJson, tokensReadme } from "./tokens-export";
 import { designSystemFrom, importReport, parseTokens } from "./tokens-import";
@@ -34,7 +42,15 @@ import { DiagramInput, diagramHtml, diagramLayout } from "./diagram";
 import { groupOf, saveGroup } from "./responsive";
 import { DEVICE_IDS, DEVICES, viewportLabel, withDeviceChrome, type DeviceId, type SystemBars } from "./devices";
 import { createFlow, journeyGaps, PlanFlowInput, PlanVariantsInput, variantsJob } from "./flow";
-import { createPlan, PlanDesignInput, planResult } from "./plan";
+import {
+  checkCuratedFonts,
+  createPlan,
+  CURATED_FONTS,
+  PlanDesignInput,
+  plannedDesignSystem,
+  planResult,
+  TOKEN_COLORS,
+} from "./plan";
 import { noStockPhotosError, saveProjectStockPhotos, stockPhotoUses } from "./photo-rule";
 import { findPhotos, isPhotoMarker, reportUse, type PhotoKeys } from "./photos";
 import { generateIllustrations, isIllustrationMarker, type ImageKeys } from "./illustrations";
@@ -58,7 +74,6 @@ import { loadSkills, readSkillFile, skillBriefing } from "./skills";
 
 const READ_ATTACHMENT_CHARS = 40_000;
 /** Token colors a model may set exactly (set_design_system overrides): known Theme tokens, #RRGGBB. */
-const TOKEN_COLORS = z.partialRecord(z.enum(THEME_TOKENS), z.string().regex(/^#[0-9a-fA-F]{6}$/));
 /** Code Connect files per export: the file's own components, not every icon in it. */
 const MAX_CODE_CONNECT = 24;
 
@@ -222,6 +237,12 @@ const RenderHtmlSchema = z.object({
     .describe(
       "With device: dark icons (light screens, default), light icons (dark screens or photos under the bar), or none",
     ),
+  kind: z
+    .enum(["screen", "graphic"])
+    .optional()
+    .describe(
+      "graphic: a one-off piece (banner, ad, poster, flyer, social post or story, thumbnail, store screenshot, illustration, logo, card, invitation, infographic, wallpaper, slide). In a project without a design system it needs none: choose its colors (any hex) and fonts (curated list) for the piece. In a project with one, it follows that system like every design. Default screen: web pages and app screens, which use the design system",
+    ),
   breakpoints: z
     .array(z.number().int().min(320).max(2560))
     .min(2)
@@ -345,13 +366,49 @@ async function fillImages(nodes: DslRecord[], photos: ConvertedPhoto[], ctx: Loc
   return { keys, photos: found.photos, warnings: [...found.warnings, ...drawn.warnings] };
 }
 
+/** Font families of a design's text (and its styled spans) that are not curated fonts. */
+export function uncuratedFonts(nodes: DslRecord[]): string[] {
+  const families = nodes.flatMap((n) => [
+    n.fontFamily,
+    ...(Array.isArray(n.spans) ? (n.spans as DslRecord[]).map((s) => s.fontFamily) : []),
+  ]);
+  return [...new Set(families.filter((f): f is string => typeof f === "string" && !CURATED_FONTS.has(f)))];
+}
+
+/** The choices a project's first design system must make itself (there is no default to fall back on). */
+export function missingChoices(c: Partial<Record<keyof DesignSystem, unknown>>): string[] {
+  const required = ["baseColor", "font", "radius", "mode", "style", "icons"] as const;
+  return [
+    ...(c.brandColor || c.accent ? [] : ["brandColor or accent"]),
+    ...required.filter((k) => c[k] === undefined || c[k] === null),
+  ];
+}
+
+/**
+ * A plan's proposed design system, resolved; or why it is left out: only a Figma design file whose
+ * project has no design system (neither 9design's nor the file's own) takes one.
+ */
+async function proposedSystem(
+  input: PlanDesignInput["designSystem"],
+  ctx: LocalToolContext,
+): Promise<{ planned?: PlannedDesignSystem; note: string }> {
+  if (!input) return { note: "" };
+  if ((ctx.editor?.() ?? "figma") !== "figma") return { note: "" };
+  if ((await loadDesignSystem(ctx.projectId)) || (await loadFileDesignSystem(ctx.projectId)))
+    return { note: "\n(designSystem left out: the project already has a design system; design with its tokens.)" };
+  return { planned: plannedDesignSystem(input), note: "" };
+}
+
 /** One render_html layout and render (render_html with breakpoints calls it once per width). */
 async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
   const target = await renderTarget(input, ctx);
   const { device, page, replaceId, besideId, section } = target;
 
-  // A new design in a project without a design system gets the default one first, so it binds to tokens.
-  const autoSystem = replaceId ? null : ((await ctx.ensureDesignSystem?.()) ?? null);
+  // A new screen in a project without a design system gets one first, so it binds to tokens.
+  // A graphic (banner, poster, …) is a one-off piece with a palette of its own: it needs none.
+  const graphic = input.kind === "graphic";
+  const autoSystem = replaceId || graphic ? null : ((await ctx.ensureDesignSystem?.()) ?? null);
+  // A graphic in a project with a design system follows it like any design.
   const ds = await loadDesignSystem(ctx.projectId);
   // App screens: the system bars as fixed layers and the safe areas as CSS variables.
   const html = device
@@ -370,6 +427,14 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
     ...(ds ? { design: htmlDesign(ds.system, await liveComponents(ds, ctx.callTool), { app: !!device }) } : {}),
   });
   const nodes = converted.nodes as DslRecord[];
+  // A graphic chooses its own type, still from the curated fonts (they load in Figma and stay varied).
+  if (graphic) {
+    const outside = uncuratedFonts(nodes);
+    if (outside.length)
+      throw new Error(
+        `${outside.join(", ")} ${outside.length > 1 ? "are" : "is"} not among the curated fonts, so nothing was drawn. Pick the closest from: ${FONTS.map((f) => f.family).join(", ")}`,
+      );
+  }
   // Buttons with icons: the icons become components (once) and are swapped into the Button's slots.
   // The user asked for drawn imagery: refuse before anything is fetched or drawn, so the model redraws.
   if (ctx.stockPhotos && !(await ctx.stockPhotos.allowed())) {
@@ -509,11 +574,12 @@ export const LOCAL_TOOLS = {
 
   plan_flow: define({
     description:
-      "Plan a multi-screen design (an app, a feature, a user flow) before drawing it: every screen, its purpose and content, and which screens lead to which. The screens are then built one by one on a Figma page of their own (named after the flow), side by side in one section, and linked as a clickable prototype.",
+      "Plan a multi-screen design (an app, a feature, a user flow) before drawing it: every screen, its purpose and content, and which screens lead to which. The screens are then built one by one on a Figma page of their own (named after the flow), side by side in one section, and linked as a clickable prototype. While the project has no design system, put the one you chose for the product in designSystem.",
     schema: PlanFlowInput,
     async run(plan, ctx) {
       if (!ctx.flow) throw new Error("Flows are not available here.");
-      const flow = createFlow(plan);
+      const proposal = await proposedSystem(plan.designSystem, ctx);
+      const flow = createFlow(plan, proposal.planned);
       // The companion builds the pages after this turn; with approvals on it waits for the user first.
       const gated = ctx.flow.auto && !!ctx.plan?.approval;
       if (gated) {
@@ -523,9 +589,10 @@ export const LOCAL_TOOLS = {
       ctx.flow.set(flow);
       const list = flow.pages.map((p, i) => `${i + 1}. ${p.id}: ${p.name}`).join("\n");
       const gaps = journeyGaps(flow);
-      const hints = gaps.length
-        ? `\nCheck these against the journeys (call plan_flow again if they are not intended):\n${gaps.map((g) => `- ${g}`).join("\n")}`
-        : "";
+      const hints =
+        (gaps.length
+          ? `\nCheck these against the journeys (call plan_flow again if they are not intended):\n${gaps.map((g) => `- ${g}`).join("\n")}`
+          : "") + proposal.note;
       if (gated)
         return `Plan saved: ${flow.pages.length} pages.\n${list}${hints}\nThe plan is shown to the user for approval; once they approve, the pages are built one per turn. Stop here and draw nothing: reply with a short overview of the flow (2-3 sentences) and ask the user to approve it or say what to add or drop.`;
       return ctx.flow.auto
@@ -890,14 +957,17 @@ export const LOCAL_TOOLS = {
   }),
 
   set_design_system: define({
-    description: `Set up or change the project's design system and write it into the file (Theme variables, text styles, components, style guide). Call it when the user asks, or before the first new design in a project that has none yet (pick what fits the product). Do not change an existing one unasked. Fields not given keep their current value. Fonts must be curated Google Fonts (e.g. ${FONTS.slice(
+    description: `Set up or change the project's design system and write it into the file (Theme variables, text styles, components, style guide). Call it when the user asks, or before the first new design in a project that has none yet: then choose every field for the product (brandColor or accent, baseColor, font, headingFont, radius, mode, style, icons); there is no default. Do not change an existing one unasked. Fields not given keep their current value. Fonts must be curated Google Fonts (e.g. ${FONTS.slice(
       0,
       12,
     )
       .map((f) => f.family)
       .join(", ")}, …).`,
     schema: z.object({
-      style: z.enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]]).optional(),
+      style: z
+        .enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]])
+        .optional()
+        .describe(STYLE_CHOICES),
       baseColor: z.enum(BASE_COLOR_IDS as [string, ...string[]]).optional(),
       accent: z
         .enum(ACCENT_IDS as [string, ...string[]])
@@ -929,14 +999,18 @@ export const LOCAL_TOOLS = {
     }),
     async run({ overrides, ...changes }, ctx) {
       if (!ctx.setDesignSystem) throw new Error("Not available here.");
-      const current = (await loadDesignSystem(ctx.projectId))?.system ?? DEFAULT_DESIGN_SYSTEM;
-      const fonts = new Set(FONTS.map((f) => f.family));
-      for (const f of [changes.font, changes.headingFont]) {
-        if (f && !fonts.has(f))
+      const saved = (await loadDesignSystem(ctx.projectId))?.system;
+      checkCuratedFonts(changes.font, changes.headingFont);
+      // A first system is the model's own choice for the product, not the default with a few changes.
+      // (A file with its own system is refused by setDesignSystem.)
+      if (!saved && !(await loadFileDesignSystem(ctx.projectId))) {
+        const missing = missingChoices(changes);
+        if (missing.length)
           throw new Error(
-            `"${f}" is not one of the curated fonts. Pick the closest from: ${FONTS.map((x) => x.family).join(", ")}`,
+            `This project has no design system yet, so choose every part of it for this product: ${missing.join(", ")} missing.`,
           );
       }
+      const current = saved ?? DEFAULT_DESIGN_SYSTEM;
       const next = {
         ...current,
         ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)),
@@ -1096,7 +1170,18 @@ export const LOCAL_TOOLS = {
     schema: z.object({ markdown: z.string().min(20).max(20_000) }),
     async run({ markdown }, ctx) {
       await writePrivate(join(projectDir(ctx.projectId), "PROJECT.md"), markdown.trim() + "\n");
-      ctx.notify("Project brief saved (PROJECT.md)");
+      // The brief is set but the look is not (the user left it open): they pick the system they like.
+      const open =
+        (ctx.editor?.() ?? "figma") === "figma" &&
+        !(await loadDesignSystem(ctx.projectId)) &&
+        !(await loadFileDesignSystem(ctx.projectId)) &&
+        !(await loadLearnedDesign(ctx.projectId));
+      if (open)
+        ctx.notify(
+          "Project brief saved. Pick a design system you like, or 9design chooses one for the product with your first design.",
+          "design_system",
+        );
+      else ctx.notify("Project brief saved (PROJECT.md)");
       ctx.workspaceChanged();
       return { saved: true };
     },
@@ -1133,14 +1218,15 @@ export const LOCAL_TOOLS = {
 
   plan_design: define({
     description:
-      "Plan one new screen or page before drawing it (new screens, pages and big restyles; not small edits): the goal, the platform, what your research found, the visual direction, the sections top to bottom, the states, the checks the result will be verified against, and the principles you learned from references (with sources). The plan is shown to the user; when the result says to wait for approval, stop and draw nothing. For several screens use plan_flow instead.",
+      "Plan one new screen or page before drawing it (new screens, pages and big restyles; not small edits): the goal, the platform, what your research found, the visual direction, the sections top to bottom, the states, the checks the result will be verified against, the principles you learned from references (with sources) and, while the project has no design system, the one you chose for the product (designSystem). The plan is shown to the user; when the result says to wait for approval, stop and draw nothing. For several screens use plan_flow instead.",
     schema: PlanDesignInput,
     async run(input, ctx) {
       if (!ctx.plan) throw new Error("Plans are not available here.");
       const gated = ctx.plan.approval;
-      const plan = createPlan(input, gated ? "pending" : "not_required");
+      const proposal = await proposedSystem(input.designSystem, ctx);
+      const plan = createPlan(input, gated ? "pending" : "not_required", proposal.planned);
       ctx.plan.propose(plan);
-      return planResult(plan, gated);
+      return planResult(plan, gated) + proposal.note;
     },
   }),
 } as const;

@@ -941,19 +941,22 @@ describe("design system setup", () => {
     const p = dsPlugin(calls);
     await p.pair("proj-ds-model");
     const start = api.requests.length;
+    const choices = {
+      brandColor: "#1F4D3A",
+      font: "Inter",
+      radius: 0.75,
+      // Exact colors from a brand guide: kept as overrides of the generated tokens.
+      overrides: { light: { background: "#FAF7F2", destructive: "#D14751" } },
+    };
     api.script(
+      // A first system is the model's own choice: it may not leave parts of it to a default.
+      { blocks: [{ type: "tool_use", name: "set_design_system", input: choices }] },
       {
         blocks: [
           {
             type: "tool_use",
             name: "set_design_system",
-            input: {
-              brandColor: "#1F4D3A",
-              font: "Inter",
-              radius: 0.75,
-              // Exact colors from a brand guide: kept as overrides of the generated tokens.
-              overrides: { light: { background: "#FAF7F2", destructive: "#D14751" } },
-            },
+            input: { ...choices, baseColor: "stone", mode: "light", style: "maia", icons: "phosphor" },
           },
         ],
       },
@@ -961,6 +964,11 @@ describe("design system setup", () => {
     );
     p.prompt("a landing page for a yoga studio");
     await p.next("turn_end");
+    const incomplete = api.requests[start + 1]!.messages.at(-1).content[0];
+    expect(incomplete).toMatchObject({
+      is_error: true,
+      content: expect.stringContaining("baseColor, mode, style, icons missing"),
+    });
     expect(api.requests[start]!.system[1].text).toContain("# Design system (none yet)");
     // A new project reads the user's materials first and records their rules in the brief.
     expect(api.requests[start]!.system[1].text).toMatch(/Read everything first.*view_attachment.*write_project_brief/s);
@@ -969,14 +977,14 @@ describe("design system setup", () => {
     // The style guide is drawn in the background: the user is put back on their page for the design.
     expect(calls[0]).toMatchObject({ name: "use_page", input: {} });
     expect(calls.at(-1)).toMatchObject({ name: "use_page", input: { name: "Page 1" } });
-    const result = api.requests[start + 1]!.messages.at(-1).content[0];
+    const result = api.requests[start + 2]!.messages.at(-1).content[0];
     expect(result).toMatchObject({
       type: "tool_result",
       content: expect.stringContaining("# Design system (set up by the user"),
     });
     expect(result.is_error).toBeFalsy();
     const saved = (await loadDesignSystem("proj-ds-model"))!.system;
-    expect(saved).toMatchObject({ brandColor: "#1F4D3A", radius: 0.75 });
+    expect(saved).toMatchObject({ brandColor: "#1F4D3A", radius: 0.75, style: "maia", icons: "phosphor" });
     expect(saved.overrides).toEqual({ light: { background: "#FAF7F2", destructive: "#D14751" } });
     p.close();
   });
@@ -1239,44 +1247,187 @@ describe("design system setup", () => {
     }
   });
 
-  it.skipIf(!chrome)(
-    "applies the default design system before the first new design when the model did not pick one",
-    async () => {
-      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
-      try {
-        const calls: { name: string; input: any }[] = [];
-        const p = dsPlugin(calls);
-        await p.pair("proj-ds-auto");
-        const start = api.requests.length;
-        const html = `<div class="bg-background p-6 flex flex-col gap-4"><h1 class="text-2xl font-semibold text-foreground">Hi</h1><button class="bg-primary text-primary-foreground px-4 py-2 rounded-md">Go</button></div>`;
-        api.script(
-          { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
-          { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
-          { blocks: [{ type: "text", text: "done" }] },
-        );
-        p.prompt("a hello card");
-        expect((await p.next("notice")).text).toMatch(/no design system yet/);
-        await p.next("turn_end");
-        // apply_design_system comes before the design's own render, which is then bound to the tokens.
-        const applyAt = calls.findIndex((c) => c.name === "apply_design_system");
-        const designs = calls.filter((c) => c.name === "render" && c.input.page !== "Design System");
-        expect(applyAt).toBeGreaterThanOrEqual(0);
-        expect(calls.indexOf(designs[0]!)).toBeGreaterThan(applyAt);
-        expect(designs[0]!.input.nodes[0]).toMatchObject({ fill: "$background" });
-        expect(designs[0]!.input.mode).toBe("Light");
-        // Once only: the second design finds the system in place.
-        expect(calls.filter((c) => c.name === "apply_design_system")).toHaveLength(1);
-        const first = api.requests[start + 1]!.messages.at(-1).content[0];
-        expect(first.content).toContain("the default one was applied");
-        expect(api.requests[start + 2]!.messages.at(-1).content[0].content).not.toContain(
-          "the default one was applied",
-        );
-        p.close();
-      } finally {
-        process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+  it.skipIf(!chrome)("refuses new designs until the model chooses a design system: there is no default", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls);
+      await p.pair("proj-ds-auto");
+      const start = api.requests.length;
+      const html = `<div class="bg-background p-6 flex flex-col gap-4"><h1 class="text-2xl font-semibold text-foreground">Hi</h1><button class="bg-primary text-primary-foreground px-4 py-2 rounded-md">Go</button></div>`;
+      const system = {
+        brandColor: "#7C3AED",
+        baseColor: "mauve",
+        font: "Sora",
+        radius: 1,
+        mode: "dark",
+        style: "luma",
+        icons: "tabler",
+      };
+      api.script(
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "tool_use", name: "set_design_system", input: system }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "text", text: "done" }] },
+      );
+      p.prompt("a hello card");
+      await p.next("turn_end");
+      // Every try before the model chooses draws nothing, and nothing is applied on its behalf.
+      for (const r of [start + 1, start + 2]) {
+        expect(api.requests[r]!.messages.at(-1).content[0]).toMatchObject({
+          is_error: true,
+          content: expect.stringContaining("nothing was drawn"),
+        });
       }
-    },
-  );
+      const applies = calls.filter((c) => c.name === "apply_design_system");
+      expect(applies).toHaveLength(1);
+      expect(applies[0]!.input.strings.find((t: any) => t.name === "font/sans")?.value).toBe("Sora");
+      // The design is drawn after the model's own system, bound to its tokens.
+      const designs = calls.filter((c) => c.name === "render" && c.input.page !== "Design System");
+      expect(designs).toHaveLength(1);
+      expect(calls.indexOf(designs[0]!)).toBeGreaterThan(calls.indexOf(applies[0]!));
+      expect(designs[0]!.input.nodes[0]).toMatchObject({ fill: "$background" });
+      expect(designs[0]!.input.mode).toBe("Dark");
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
+
+  it.skipIf(!chrome)("draws a graphic without a design system, in its own colors and curated fonts", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls);
+      await p.pair("proj-graphic");
+      const start = api.requests.length;
+      const banner = (font: string) =>
+        `<div style="background:#1e1b4b;font-family:'${font}'" class="w-[1200px] h-[628px] p-16 flex flex-col justify-end"><h1 style="color:#fde68a" class="text-6xl font-bold">Summer sale</h1></div>`;
+      api.script(
+        {
+          blocks: [
+            {
+              type: "tool_use",
+              name: "render_html",
+              input: { html: banner("Comic Sans MS"), width: 1200, kind: "graphic" },
+            },
+          ],
+        },
+        {
+          blocks: [
+            {
+              type: "tool_use",
+              name: "render_html",
+              input: { html: banner("Bricolage Grotesque"), width: 1200, kind: "graphic" },
+            },
+          ],
+        },
+        { blocks: [{ type: "text", text: "done" }] },
+      );
+      p.prompt("a summer sale banner");
+      await p.next("turn_end");
+      // A font outside the curated list is refused; the curated one draws, with no design system set up.
+      expect(api.requests[start + 1]!.messages.at(-1).content[0]).toMatchObject({
+        is_error: true,
+        content: expect.stringContaining("Comic Sans MS is not among the curated fonts"),
+      });
+      expect(api.requests[start + 2]!.messages.at(-1).content[0].is_error).toBeFalsy();
+      expect(calls.filter((c) => c.name === "apply_design_system")).toHaveLength(0);
+      const designs = calls.filter((c) => c.name === "render");
+      expect(designs).toHaveLength(1);
+      expect(designs[0]!.input.nodes[0].fill).toMatch(/^#1e1b4b/i);
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
+
+  it.skipIf(!chrome)("draws a graphic with the project's design system when it has one", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls);
+      await p.pair("proj-graphic-system");
+      const system = {
+        brandColor: "#7C3AED",
+        baseColor: "mauve",
+        font: "Sora",
+        radius: 1,
+        mode: "dark",
+        style: "luma",
+        icons: "tabler",
+      };
+      const html = `<div class="bg-primary w-[600px] h-[300px] p-8"><h1 class="text-4xl font-bold">Sale</h1></div>`;
+      api.script(
+        { blocks: [{ type: "tool_use", name: "set_design_system", input: system }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 600, kind: "graphic" } }] },
+        { blocks: [{ type: "text", text: "done" }] },
+      );
+      p.prompt("a sale banner");
+      await p.next("turn_end");
+      const [banner] = calls.filter((c) => c.name === "render" && c.input.page !== "Design System");
+      // Bound to the system's tokens, in its appearance and fonts, like any design in the project.
+      expect(banner!.input.nodes[0].fill).toBe("$primary");
+      expect(banner!.input.mode).toBe("Dark");
+      expect(banner!.input.nodes.find((n: any) => n.type === "text").fontFamily).toBe("Sora");
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
+
+  it.skipIf(!chrome)("applies the design system the plan proposed before its first design", async () => {
+    process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "on";
+    try {
+      const calls: { name: string; input: any }[] = [];
+      const p = dsPlugin(calls);
+      await p.pair("proj-ds-planned");
+      const plan = {
+        goal: "Home screen of Calm, a meditation app",
+        platform: "Desktop 1440",
+        research: ["People who want a short daily session", "Assumed: one featured session"],
+        direction: "Quiet, airy, one soft accent",
+        sections: [{ name: "Hero", purpose: "Today's session" }],
+        checks: ["One primary action", "Calm palette"],
+        designSystem: {
+          brandColor: "#0f766e",
+          font: "Figtree",
+          radius: 1,
+          mode: "light",
+          style: "luma",
+          baseColor: "mist",
+          icons: "lucide",
+          why: "A calm wellness app: soft teal, rounded",
+        },
+      };
+      const html = `<div class="bg-background p-6"><h1 class="text-2xl text-foreground">Breathe</h1></div>`;
+      api.script(
+        { blocks: [{ type: "tool_use", name: "plan_design", input: plan }] },
+        { blocks: [{ type: "tool_use", name: "render_html", input: { html, width: 400 } }] },
+        { blocks: [{ type: "text", text: "done" }] },
+      );
+      p.prompt("a home screen for a meditation app");
+      let shown;
+      do shown = (await p.next("plan")).plan;
+      while (!shown);
+      expect(shown.designSystem).toMatchObject({
+        system: { brandColor: "#0F766E", font: "Figtree", style: "luma" },
+        why: plan.designSystem.why,
+      });
+      expect((await p.next("notice")).text).toMatch(/design system from the plan is set up first \(Figtree, #0F766E/);
+      await p.next("turn_end");
+
+      // No reminder and no default: the plan's choices are what the file gets.
+      const apply = calls.find((c) => c.name === "apply_design_system")!;
+      expect(apply.input.colors.find((t: any) => t.name === "primary").values[0]).toBe("#0F766E");
+      expect(apply.input.strings.find((t: any) => t.name === "font/sans")?.value).toBe("Figtree");
+      expect(calls.filter((c) => c.name === "render" && c.input.page !== "Design System")).toHaveLength(1);
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_AUTO_DESIGN_SYSTEM = "off";
+    }
+  });
 });
 
 describe("flows: plan an app, build every page, link the prototype", () => {
@@ -2635,6 +2786,51 @@ describe("commands and workspace", () => {
     p.close();
   });
 
+  it("offers the design system panel with a brief when the project has no system yet", async () => {
+    const p = new FakePlugin("null", () => null);
+    await p.pair("proj-brief-open");
+    api.script(
+      {
+        blocks: [
+          { type: "tool_use", name: "write_project_brief", input: { markdown: "# Spa booking\nFor women 25-40." } },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Brief written." }] },
+    );
+    p.prompt("a spa booking app, I'll pick the look myself");
+    let notice = await p.next("notice");
+    while (!notice.text.startsWith("Project brief saved")) notice = await p.next("notice");
+    expect(notice.action).toBe("design_system");
+    await p.next("turn_end");
+    p.close();
+  });
+
+  it("/init asks about the product in an empty file instead of guessing", async () => {
+    const empty = { pages: [{ name: "Page 1", current: true, topLevelCount: 0, frames: [] }] };
+    const p = new FakePlugin("null", (name) => (name === "get_page_overview" ? empty : null));
+    await p.pair("proj-init-empty");
+    api.script({ blocks: [{ type: "text", text: "1. What is the product?" }] });
+    p.prompt("/init a booking app for spas");
+    await p.next("turn_end");
+    const sent = JSON.stringify(api.requests.at(-1)!.messages);
+    expect(sent).toContain("The file is empty");
+    expect(sent).toContain("a booking app for spas");
+    p.close();
+  });
+
+  it("/init learns from the designs in a file that has some", async () => {
+    const full = { pages: [{ name: "Page 1", current: true, topLevelCount: 2, frames: [] }] };
+    const p = new FakePlugin("null", (name) => (name === "get_page_overview" ? full : null));
+    await p.pair("proj-init-full");
+    api.script({ blocks: [{ type: "text", text: "Brief written." }] });
+    p.prompt("/init");
+    await p.next("turn_end");
+    const sent = JSON.stringify(api.requests.at(-1)!.messages);
+    expect(sent).toContain("Call get_page_overview");
+    expect(sent).not.toContain("The file is empty");
+    p.close();
+  });
+
   it("/compact carries the conversation into a new session without a model call", async () => {
     const p = new FakePlugin();
     await p.pair("proj-compact");
@@ -3157,6 +3353,19 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     p.prompt("Smaller", session.id, { provider: "codex", model: "default" });
     await p.next("turn_end");
     expect(runs(codexLog)[1].args.slice(-3)).toEqual(["resume", "thread-abc", "-"]);
+    p.close();
+  });
+
+  it("runs /init through Claude Code without taking the companion down", async () => {
+    const calls: string[] = [];
+    const p = await plugin((name) => {
+      calls.push(name);
+      return name === "render" ? { rootId: "1:1", created: { root: "1:1" } } : null;
+    });
+    // DRAW makes the fake CLI call a tool over MCP, which registers the /init turn's tools.
+    p.prompt("/init DRAW", null, CC);
+    expect((await p.next("turn_end")).stopReason).toBe("end_turn");
+    expect(calls).toContain("render");
     p.close();
   });
 

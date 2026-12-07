@@ -1,10 +1,19 @@
+import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { codexArgs } from "../src/cli/codex";
 import { createFlow, journeyGaps, journeyProblems, pagePrompt, PlanFlowInput } from "../src/flow";
-import { createPlan, flowPageContext, PlanDesignInput, planBrief, planResult, writesCanvas } from "../src/plan";
+import {
+  createPlan,
+  flowPageContext,
+  PlanDesignInput,
+  planBrief,
+  plannedDesignSystem,
+  planResult,
+  writesCanvas,
+} from "../src/plan";
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
-import { LOCAL_TOOLS, type LocalToolContext } from "../src/local-tools";
+import { LOCAL_TOOLS, missingChoices, type LocalToolContext } from "../src/local-tools";
 import { droppedKeys, forModel, jsonSchema, toolSpecs } from "../src/tools";
 import { DEFAULT_LOCAL_TOOLS } from "../src/local-tools";
 import { chatCanvasTools, JOB_TOOLS } from "../src/tool-scope";
@@ -481,6 +490,97 @@ describe("flows: plans", () => {
     expect(journeyProblems(flow, ["list>cart"])).toEqual([]);
     // An older plugin reports no edges: only missing pages count.
     expect(journeyProblems(flow)).toEqual([]);
+  });
+});
+
+describe("plans: a proposed design system", () => {
+  it("a first design system leaves nothing to a default", () => {
+    expect(missingChoices({ font: "Inter" })).toEqual([
+      "brandColor or accent",
+      "baseColor",
+      "radius",
+      "mode",
+      "style",
+      "icons",
+    ]);
+    expect(
+      missingChoices({
+        accent: "blue",
+        baseColor: "zinc",
+        font: "Inter",
+        radius: 0,
+        mode: "dark",
+        style: "lyra",
+        icons: "remix",
+      }),
+    ).toEqual([]);
+  });
+
+  const choices = {
+    brandColor: "#0f766e",
+    font: "Figtree",
+    headingFont: "Fraunces",
+    radius: 1,
+    mode: "light" as const,
+    style: "luma",
+    baseColor: "mist",
+    icons: "phosphor",
+    why: "A calm wellness app: soft teal, rounded and airy",
+  };
+
+  it("resolves the choices into a complete design system", () => {
+    const planned = plannedDesignSystem(choices);
+    expect(planned.why).toBe(choices.why);
+    expect(planned.system).toMatchObject({
+      brandColor: "#0F766E",
+      accent: null,
+      font: "Figtree",
+      headingFont: "Fraunces",
+      radius: 1,
+      style: "luma",
+      icons: "phosphor",
+      baseColor: "mist",
+    });
+  });
+
+  it("tells the model what each style looks like, so its shapes match the radius", () => {
+    const style = (z.toJSONSchema(PlanDesignInput) as any).properties.designSystem.properties.style.description;
+    expect(style).toMatch(/sera: Editorial and typographic:.*no rounding/);
+    expect(style).toMatch(/maia: .*pill buttons/);
+    expect(style).toContain("Pick the style whose shapes match the radius you choose.");
+  });
+
+  it("refuses fonts that are not curated, naming the ones that are", () => {
+    expect(() => plannedDesignSystem({ ...choices, font: "Comic Sans MS" })).toThrow(/not one of the curated.*Inter/);
+  });
+
+  it("goes into the plan and its brief, and a flow's first page builds with it instead of setting one up", () => {
+    const goal = { goal: "Home of Calm", platform: "iPhone", research: ["a", "b"], direction: "Soft" };
+    const input = PlanDesignInput.parse({
+      ...goal,
+      sections: [{ name: "Hero", purpose: "x" }],
+      checks: ["a", "b"],
+      designSystem: choices,
+    });
+    const plan = createPlan(input, "pending", plannedDesignSystem(input.designSystem!));
+    expect(plan.designSystem?.system.font).toBe("Figtree");
+    expect(planBrief(plan)).toContain("Design system (applied before the first design, do not set it again)");
+    expect(PlanDesignInput.safeParse({ ...input, designSystem: { ...choices, why: undefined } }).success).toBe(false);
+
+    const flowPlan = {
+      name: "Calm",
+      platform: "mobile" as const,
+      summary: "Meditate.",
+      pages: [
+        { id: "home", name: "Home", purpose: "x", content: ["x"], links: [] },
+        { id: "play", name: "Play", purpose: "x", content: ["x"], links: [] },
+      ],
+    };
+    const flow = createFlow(flowPlan, plannedDesignSystem(choices));
+    const first = pagePrompt(flow, flow.pages[0]!, true);
+    expect(first).not.toContain("This project has no design system yet");
+    expect(first).toContain("brand #0F766E, Figtree / headings Fraunces");
+    expect(pagePrompt(flow, flow.pages[0]!)).not.toContain("brand #0F766E");
   });
 });
 

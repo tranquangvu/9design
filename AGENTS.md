@@ -49,7 +49,7 @@ pnpm build     # plugin + companion bundle
 - `apply_design_system`, `swap_components`, `nodes_exist`, `file_design_system`, `survey_designs` are internal (`INTERNAL_TOOL_INPUTS`); models never see them.
 - A file's own design system wins: never add 9design's on top of it (`DesignSystems.detect`, `file-design-system.json`), and never overwrite a collection or style 9design did not make (plugin data mark, `adopt` only after the project's first apply).
 - A file with screens but no design system: learn their style (`survey_designs` → `design/learn.ts`) and set the system up from it, never the neutral default over a styled product.
-- Every design binds to tokens: a project gets a design system before its first design (`set_design_system`, else `DesignSystems.ensure` applies the learned one or the default). Spacing stays on the Tailwind scale (`snapSpacing`, `snapDslSpacing`).
+- Every design binds to tokens: a project gets a design system before its first design (`set_design_system`, a plan's `designSystem`, else `DesignSystems.ensure` applies the learned one). There is no default: without one, new designs are refused until the model chooses every part of it for the product (fonts, icons, styles, base colors and modes from their lists, any brand hex). Graphics (banners, posters, social posts, illustrations, …: `render_html` `kind: "graphic"`) need none: they skip `ensure` and choose their own palette (any hex), fonts still from the curated list (`uncuratedFonts`); in a project with a design system they follow it like every design. Spacing stays on the Tailwind scale (`snapSpacing`, `snapDslSpacing`).
 
 ### Skills
 - Claude Code format (`<name>/SKILL.md` + reference files); stay compatible.

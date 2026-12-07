@@ -15,7 +15,7 @@ import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { ScrollArea } from "./components/ui/scroll-area";
 import { cn } from "./lib/utils";
-import { LearnedList } from "./plan";
+import { LearnedList, PlannedSystem } from "./plan";
 
 const KIND_LABEL = { flow: "Flow", responsive: "Responsive", states: "States", directions: "Directions" } as const;
 
@@ -126,6 +126,11 @@ export function FlowCard({
                 ))}
               </div>
             ))}
+            {awaiting && flow.designSystem && (
+              <div className="px-1 pt-1.5 text-xs">
+                <PlannedSystem planned={flow.designSystem} />
+              </div>
+            )}
             {awaiting && flow.learned && flow.learned.length > 0 && (
               <div className="px-1 pt-1.5 text-xs">
                 <LearnedList learned={flow.learned} />

@@ -6,7 +6,7 @@ export interface Command {
 
 /** The slash commands the composer suggests; /help lists them in the chat. */
 export const COMMANDS: Command[] = [
-  { name: "/init", help: "Inspect the file and write the project brief" },
+  { name: "/init", help: "Write the project brief: from the file, or by asking about the product in an empty one" },
   { name: "/review", help: "Review and polish the selection (or the last design)" },
   {
     name: "/compare",
