@@ -2390,6 +2390,44 @@ describe("plans: research → plan → execute → verify", () => {
     p.close();
   });
 
+  it("does not review sheets drawn on the design system page", async () => {
+    const p = new FakePlugin("null", (name, input) => {
+      if (name === "render") return { ...rendered(input), rootId: "9:1" };
+      if (name === "node_info")
+        return { nodes: [{ id: "9:1", name: "Icons", type: "FRAME", width: 480, height: 300, top: "9:1" }] };
+      return { ok: true };
+    });
+    await p.pair("proj-review-sheet");
+    p.send({ type: "set_auto_review", enabled: true });
+    await p.next("workspace");
+
+    const start = api.requests.length;
+    api.script(
+      {
+        blocks: [
+          {
+            type: "tool_use",
+            name: "render",
+            input: { page: "Design System", nodes: [{ id: "root", type: "frame", name: "Icons" }] },
+          },
+        ],
+      },
+      { blocks: [{ type: "text", text: "Rebuilt the icons." }] },
+    );
+    p.prompt("Rebuild the icon sheet");
+    await p.next("turn_end");
+    // A review would start right after the turn: give it the time to show up.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(p.received.some((m) => m.type === "review" && m.review)).toBe(false);
+    expect(api.requests.slice(start).some((r: any) => r.tools.some((t: any) => t.name === "submit_review"))).toBe(
+      false,
+    );
+
+    p.send({ type: "set_auto_review", enabled: false });
+    await p.next("workspace");
+    p.close();
+  });
+
   it("with approvals off, the plan is shown and built in the same turn, and the reviewer checks against it", async () => {
     const calls: string[] = [];
     const p = new FakePlugin("null", (name, input) => {

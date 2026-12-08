@@ -21,7 +21,7 @@ import { replyToComment } from "../comments";
 import { compactLimit } from "../compaction";
 import { libraryCatalog } from "../library-catalog";
 import { resolveFigmaToken, resolveKey, resolvePhotoKeys, type Config } from "../config";
-import { loadDesignSystem, radiusScale, snapDslSpacing } from "../design/system";
+import { loadDesignSystem, radiusScale, snapDslSpacing, STYLE_GUIDE_PAGE } from "../design/system";
 import { SECOND_OPINION_NOTE } from "./second-opinion";
 import { browserPool, browserSetup, onBrowserSetup } from "../html/browser";
 import { dslToHtml } from "../html/from-dsl";
@@ -1028,6 +1028,8 @@ export class Connection {
   private noteRender(input: unknown, result: unknown) {
     const rootId = (result as Partial<RenderResult> | null)?.rootId;
     if (!rootId) return;
+    // Sheets on the design system page (icons, kit) are the system rebuilding itself, not a design to review or track.
+    if ((input as { page?: string }).page === STYLE_GUIDE_PAGE) return;
     this.referenceBudget.drew();
 
     const replaced = (input as { replaceId?: string }).replaceId;
