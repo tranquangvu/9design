@@ -646,6 +646,20 @@ describe.skipIf(!browser)("html: end to end in headless Chrome", () => {
     expect(byName(nodes, "Title")).toMatchObject({ width: "fill", maxLines: 1 });
   });
 
+  it("lets a flex-1 label fill its row, with the row's own gap", async () => {
+    // Settings rows: measured from its glyphs, the label's room became a gap, different on every row,
+    // so rows made one component all took the first row's gap and lost the right-edge value.
+    const row = (label: string, value: string) =>
+      `<div class="flex items-center gap-3 py-3 px-4"><p class="flex-1 min-w-0">${label}</p><p class="shrink-0 text-sm">${value}</p></div>`;
+    const html = `<div class="flex flex-col w-[390px]">${row("Thông báo", "Bật")}${row("Ngôn ngữ của ứng dụng", "Tiếng Việt")}</div>`;
+    const { nodes } = await htmlToDsl({ html, width: 390 });
+    expect(byName(nodes, "Thông báo")).toMatchObject({ width: "fill" });
+    expect(byName(nodes, "Ngôn ngữ của ứng dụng")).toMatchObject({ width: "fill" });
+    const rows = nodes.filter((n: any) => n.layout === "horizontal");
+    expect(rows.map((r: any) => r.gap)).toEqual([12, 12]);
+    expect(nodes.some((n: any) => n.name === "Spacer")).toBe(false);
+  });
+
   it("keeps cut text inside its box, even when an opacity wrapper holds it", async () => {
     // A user-flow diagram node: a fixed box, a long detail line cut with an ellipsis, at 70% opacity.
     const html = `<div class="relative" style="width:400px;height:120px"><div class="absolute flex flex-col gap-0.5 border px-4" style="left:20px;top:20px;width:200px;height:72px"><span class="truncate text-sm">Welcome</span><span class="truncate text-xs opacity-70">Brand and promise in one screen with a long description that overflows</span></div></div>`;

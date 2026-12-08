@@ -884,7 +884,7 @@ export const ComponentizeInput = z.object({
     .max(100)
     .optional()
     .describe(
-      "Keep the new main component on this page (e.g. 'Design System') and make every frame, the first too, an instance",
+      "Keep the new main component on this page (e.g. 'Design System') and make every frame, the first too, an instance. With componentId: where a new main component goes when the frames' layout no longer matches that component's",
     ),
 });
 export type ComponentizeInput = z.infer<typeof ComponentizeInput>;

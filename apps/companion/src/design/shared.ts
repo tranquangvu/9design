@@ -4,8 +4,9 @@ import { loadDesignSystem, saveDesignSystem, STYLE_GUIDE_PAGE } from "./system";
 /**
  * Blocks marked data-shared="Name" (a header, a footer, a pricing card) are one component: the
  * first copy ever drawn becomes a main component on the Design System page, and every copy, on
- * this page and on later ones, an instance of it that keeps its own texts and images. Editing the
- * main component then changes the block everywhere, as in a designer's file.
+ * this page and on later ones, an instance of it that keeps its own texts, images and icons. Editing the
+ * main component then changes the block everywhere, as in a designer's file. Copies drawn later
+ * with another layout get a component of their own (the old one would force its layout on them).
  */
 
 type Call = (name: CanvasToolName, input: unknown) => Promise<unknown>;
@@ -50,12 +51,21 @@ export async function shareBlocks(
       const r = (await call("componentize", {
         ids: g.ids,
         name,
-        ...(existing ? { componentId: existing } : ds ? { page: STYLE_GUIDE_PAGE } : {}),
-      })) as { componentId: string; instances: number; moved?: Record<string, string>; warnings?: string[] };
+        // With the page as well, a copy whose layout changed gets a new component instead of the old one's.
+        ...(existing ? { componentId: existing } : {}),
+        ...(ds ? { page: STYLE_GUIDE_PAGE } : {}),
+      })) as {
+        componentId: string;
+        instances: number;
+        moved?: Record<string, string>;
+        warnings?: string[];
+        remade?: boolean;
+      };
+      const reused = !!existing && !r.remade;
       Object.assign(moved, r.moved);
-      shared.push({ name, componentId: r.componentId, instances: r.instances, reused: !!existing });
+      shared.push({ name, componentId: r.componentId, instances: r.instances, reused });
       warnings.push(...(r.warnings ?? []).map((w) => `Shared "${name}": ${w}`));
-      if (ds && !existing) ds.shared = { ...(ds.shared ?? {}), [name]: r.componentId };
+      if (ds && !reused) ds.shared = { ...(ds.shared ?? {}), [name]: r.componentId };
     } catch (err) {
       warnings.push(`Shared "${name}" stays drawn: ${err instanceof Error ? err.message : String(err)}`);
     }

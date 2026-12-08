@@ -57,6 +57,8 @@ export interface TextItem extends Base {
   attrs: Record<string, string>;
   /** Width the text wraps at (content box of its holder). */
   wrapW: number;
+  /** Left edge of its holder's box, when the text took the holder's place (a flex-1 label is wider than its glyphs). */
+  boxX?: number;
 }
 
 export interface BoxItem extends Base {

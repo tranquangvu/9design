@@ -1061,7 +1061,12 @@ describe("design system setup", () => {
       // Page A: the header becomes a component kept on the Design System page; page B reuses it.
       const componentize = calls.filter((c) => c.name === "componentize");
       expect(componentize[0]!.input).toMatchObject({ name: "Header", page: "Design System" });
-      expect(componentize[1]!.input).toMatchObject({ name: "Header", componentId: "main:Header" });
+      // With the page too: a header drawn with another layout would get a component of its own.
+      expect(componentize[1]!.input).toMatchObject({
+        name: "Header",
+        componentId: "main:Header",
+        page: "Design System",
+      });
       // The icon became a component first (once), then the Button's trailing slot swaps it in.
       const iconRenders = calls.filter(
         (c) => c.name === "render" && c.input.nodes.some((n: any) => n.component === "Icon / lucide:mail-plus"),

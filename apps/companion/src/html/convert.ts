@@ -353,6 +353,7 @@ class Converter {
       holder: el.s,
       attrs: el.a,
       wrapW: el.w,
+      boxX: el.x,
       names: [...base.names, ...t.names],
     };
   }
@@ -711,7 +712,13 @@ class Converter {
     const s = item.el.s;
     const flex = (s.display ?? "").endsWith("flex") && !layout.rows;
     const mainAlign = mainAlignOf(flex ? (s["justify-content"] ?? "normal") : "normal", flow.length, mainSizing);
-    const gaps = flow.slice(1).map((it, i) => start(it, main) - end(flow[i]!, main));
+    // A growing text (a flex-1 label) spans its holder's box, not just its glyphs: measured from the
+    // glyphs, the room it takes would turn into a gap, different on every row.
+    const spans = (f: Item) => main === "x" && f.k === "text" && f.grow && f.boxX !== undefined;
+    const startOf = (f: Item) => (spans(f) ? Math.min(start(f, main), (f as TextItem).boxX!) : start(f, main));
+    const endOf = (f: Item) =>
+      spans(f) ? Math.max(end(f, main), (f as TextItem).boxX! + (f as TextItem).wrapW) : end(f, main);
+    const gaps = flow.slice(1).map((it, i) => startOf(it) - endOf(flow[i]!));
     // Equal columns that fill the row (grid tracks, equal flex items) stretch together. Items spread
     // by justify-between always span the row, whatever their width, so they keep their own size.
     if (dir === "horizontal" && flow.length > 1 && mainSizing !== "hug" && mainAlign !== "space-between") {
@@ -720,8 +727,8 @@ class Converter {
       if (equal && Math.abs(used - (c1 - c0)) < 2) flow = flow.map((f) => ({ ...f, grow: true }));
     }
     const gap = item.gapHint ?? (gaps.length ? Math.min(...gaps) : 0);
-    const lead = start(flow[0]!, main) - c0;
-    const trail = c1 - end(flow.at(-1)!, main);
+    const lead = startOf(flow[0]!) - c0;
+    const trail = c1 - endOf(flow.at(-1)!);
     const mainStart = main === "y" ? 0 : 3;
     const mainEnd = main === "y" ? 2 : 1;
     if (mainAlign === "start" || mainAlign === "space-between") if (lead > 0.5) pad[mainStart]! += lead;
@@ -809,8 +816,9 @@ class Converter {
           crossIsX && stretch && f.crossSizing !== "hug" && !wrapped
             ? "fill"
             : r2(truncates(child.holder) ? Math.min(natural, room) : natural);
-        if (!crossIsX && child.grow && f.mainSizing !== "hug") width = "fill";
       }
+      // A flex-1 label fills its row whether it wraps or not.
+      if (!crossIsX && child.grow && f.mainSizing !== "hug" && !wrapped) width = "fill";
       return { width, height: "hug" };
     }
 

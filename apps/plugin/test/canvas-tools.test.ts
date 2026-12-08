@@ -523,6 +523,81 @@ describe("screenshot size", () => {
     // screenshot without a nodeId looks at the latest design, which is now the component.
     await expect(runTool("screenshot", {}, {})).resolves.toMatchObject({ kind: "image" });
   });
+
+  it("reuses a shared component only while the copies keep its layout", async () => {
+    // A row drawn with the chevron next to the label, then redrawn with it pushed to the right edge.
+    const row = (align: string) => {
+      const frame = figma.createFrame();
+      frame.name = "Row";
+      frame.layoutMode = "HORIZONTAL";
+      frame.primaryAxisAlignItems = align as FrameNode["primaryAxisAlignItems"];
+      frame.appendChild(figma.createText());
+      figma.currentPage.appendChild(frame);
+      return frame.id;
+    };
+    const first = (await runTool("componentize", { ids: [row("MIN")], name: "Row", page: "Design System" }, {})) as {
+      componentId: string;
+    };
+
+    const same = (await runTool(
+      "componentize",
+      { ids: [row("MIN")], name: "Row", componentId: first.componentId, page: "Design System" },
+      {},
+    )) as { componentId: string; remade?: boolean };
+    expect(same.componentId).toBe(first.componentId);
+    expect(same.remade).toBeUndefined();
+
+    const moved = (await runTool(
+      "componentize",
+      { ids: [row("SPACE_BETWEEN")], name: "Row", componentId: first.componentId, page: "Design System" },
+      {},
+    )) as { componentId: string; remade?: boolean; warnings: string[] };
+    expect(moved.componentId).not.toBe(first.componentId);
+    expect(moved.remade).toBe(true);
+    expect(moved.warnings.join()).toMatch(/another layout/);
+    // Without a page to keep a new one on, the existing component is still used.
+    const forced = (await runTool(
+      "componentize",
+      { ids: [row("SPACE_BETWEEN")], name: "Row", componentId: first.componentId },
+      {},
+    )) as { componentId: string };
+    expect(forced.componentId).toBe(first.componentId);
+  });
+
+  it("keeps each copy's own icon when rows become one component", async () => {
+    // Settings rows that differ by their icon: every instance showed the first row's until it was redrawn.
+    const icon = (name: string) => {
+      const c = figma.createComponent();
+      c.name = name;
+      return c;
+    };
+    const icons = [icon("user-round"), icon("map-pin"), icon("credit-card")];
+    const list = figma.createFrame();
+    figma.currentPage.appendChild(list);
+    const rows = icons.map((ic) => {
+      const row = figma.createFrame();
+      row.name = "Row";
+      const box = figma.createFrame();
+      box.appendChild(ic.createInstance());
+      row.appendChild(box);
+      list.appendChild(row);
+      return row.id;
+    });
+
+    const result = (await runTool("componentize", { ids: rows, name: "App/Settings row" }, {})) as {
+      moved: Record<string, string>;
+      warnings: string[];
+    };
+    const used = await Promise.all(
+      rows.map(async (id) => {
+        const node = (await figma.getNodeByIdAsync(result.moved[id]!)) as FrameNode;
+        const inner = node.findAllWithCriteria({ types: ["INSTANCE"] })[0] as InstanceNode;
+        return (await inner.getMainComponentAsync())?.name;
+      }),
+    );
+    expect(used).toEqual(["user-round", "map-pin", "credit-card"]);
+    expect(result.warnings).toEqual([]);
+  });
 });
 
 /** Figma's own red for a new grid. */

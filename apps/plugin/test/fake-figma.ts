@@ -270,6 +270,9 @@ function structuredCopy(value: unknown): unknown {
   return value;
 }
 
+/** Each instance's main component, for mirroring nested instances. */
+const mainOf = new WeakMap<FakeNode, { main: FakeComponent }>();
+
 /**
  * A main component (`figma.createComponent`): it makes instances and lists them. An instance is a
  * plain frame of type INSTANCE that knows its main component and can be swapped to another.
@@ -285,6 +288,20 @@ class FakeComponent extends FakeContainer {
     registerNode(instance);
     const state = { main: this as FakeComponent };
     this.instances.push(instance);
+    mainOf.set(instance, state);
+    // The instance mirrors the component's layers; nested instances stay instances of their own components.
+    const mirror = (node: FakeNode): FakeNode => {
+      const nested = mainOf.get(node);
+      if (nested) return nested.main.createInstance();
+      // A leaf's copy lands beside the original; appending it to the instance moves it there.
+      if (!(node instanceof FakeContainer)) return node.clone();
+      const box = new FakeContainer(node.type);
+      box.name = node.name;
+      registerNode(box);
+      for (const child of node.children) box.appendChild(mirror(child));
+      return box;
+    };
+    for (const child of this.children) instance.appendChild(mirror(child));
     Object.assign(instance, {
       getMainComponentAsync: () => Promise.resolve(state.main),
       swapComponent: (next: FakeComponent) => {
@@ -624,6 +641,19 @@ export function installFakeFigma(): FakeFigma {
         paints.map((p) =>
           (p as { boundVariables?: { color?: unknown } }).boundVariables?.color ? { ...(p as object), opacity: 1 } : p,
         );
+      // The frame's auto layout comes across as it is.
+      const layout = node as unknown as Record<string, unknown>;
+      for (const key of [
+        "layoutMode",
+        "primaryAxisAlignItems",
+        "counterAxisAlignItems",
+        "itemSpacing",
+        "paddingTop",
+        "paddingRight",
+        "paddingBottom",
+        "paddingLeft",
+      ])
+        if (key in layout) (component as unknown as Record<string, unknown>)[key] = layout[key];
       Object.assign(component, {
         width: node.width,
         height: node.height,

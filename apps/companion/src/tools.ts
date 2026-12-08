@@ -47,7 +47,7 @@ export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   audit_design_system:
     "Find design-system drift on a frame or the whole page: colors, text, spacing and radius that match a token but are not bound to it (fix: bind them in place), colors and text outside the system, and drawn layers that should be component instances. Use before handoff or to clean up a file.",
   componentize:
-    "Turn repeated frames into a component: the first becomes the main component in place, the others become its instances (keeping their texts and sizing). Use audit_design_system's repeated list to find them. Every frame replaced gets a new id: `moved` maps old ids to new.",
+    "Turn repeated frames into a component: the first becomes the main component in place, the others become its instances (keeping their texts, images, nested components such as icons, and sizing). Use audit_design_system's repeated list to find them. Every frame replaced gets a new id: `moved` maps old ids to new.",
   sticky_notes:
     "FigJam only: sticky notes in labeled columns (brainstorms, affinity maps, retros, research findings), optionally inside a titled section.",
   check_design:
