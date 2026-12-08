@@ -165,9 +165,56 @@ export type ToolOutcome = { ok: true; text: string; image?: ScreenshotResult } |
  * Companion-internal reads (edit tracking, self-test) call the plugin directly and keep it.
  */
 export function forModel(name: string, input: unknown, result: unknown): unknown {
+  if (name === "render") return capCreated(result);
   if (name !== "get_selection" || (input as { dsl?: boolean } | null)?.dsl === true) return result;
   const { nodes: _dsl, ...rest } = (result ?? {}) as { nodes?: unknown; html?: unknown };
-  return Array.isArray(rest.html) && rest.html.length ? rest : result;
+  return Array.isArray(rest.html) && rest.html.length ? { ...rest, ...capHtml(rest.html) } : result;
+}
+
+/** Ids a direct render reports to the model: a 1,000-node render maps ~28k chars of DSL id → Figma id. */
+export const MAX_CREATED_IDS = 60;
+
+/** The first ids of a render (the root and the top of the tree come first), and how many more there are. */
+function capCreated(result: unknown): unknown {
+  const created = (result as { created?: Record<string, string> } | null)?.created;
+  if (!created) return result;
+  const entries = Object.entries(created);
+  if (entries.length <= MAX_CREATED_IDS) return result;
+  return {
+    ...(result as object),
+    created: Object.fromEntries(entries.slice(0, MAX_CREATED_IDS)),
+    createdMore: `${entries.length - MAX_CREATED_IDS} more layers; find_layers or get_selection on the root gives their ids`,
+  };
+}
+
+/** The most selection HTML one get_selection result hands the model (400 layers can be 80k chars). */
+export const MAX_SELECTION_RESULT_CHARS = 40_000;
+
+/** Whole layers while they fit, then the rest by id only: the model asks for those by ids. */
+function capHtml(html: { id: string; html: string }[]): { html: { id: string; html: string }[]; omitted?: string } {
+  let used = 0;
+  const kept: { id: string; html: string }[] = [];
+  const left: string[] = [];
+  for (const h of html) {
+    if (!left.length && used + h.html.length <= MAX_SELECTION_RESULT_CHARS) {
+      kept.push(h);
+      used += h.html.length;
+    } else left.push(h.id);
+  }
+  // One layer larger than the whole budget: its head, marked, rather than nothing.
+  if (!kept.length && html[0]) {
+    kept.push({
+      id: html[0].id,
+      html: `${html[0].html.slice(0, MAX_SELECTION_RESULT_CHARS)}\n<!-- truncated: select a smaller part, or pass its children's ids -->`,
+    });
+    left.shift();
+  }
+  return left.length
+    ? {
+        html: kept,
+        omitted: `${left.length} more layer(s) left out to save context: call get_selection with ids ${left.slice(0, 10).join(", ")}${left.length > 10 ? " (then the rest, 10 at a time)" : ""}`,
+      }
+    : { html: kept };
 }
 
 export async function executeTool(name: string, input: unknown, ctx: ToolContext): Promise<ToolOutcome> {

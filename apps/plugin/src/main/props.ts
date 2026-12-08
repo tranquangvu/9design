@@ -17,6 +17,11 @@ export interface Ctx {
   assets: AssetMap;
   /** Images already made in this tool call, by url: a picture used many times is decoded or exported once. */
   images: Map<string, Image>;
+  /**
+   * SVG markup used more than once in a render, with the node made from it and how many uses are
+   * still to come: each use but the last gets a clone, the last one the node itself.
+   */
+  svgs?: Map<string, { node: FrameNode | null; uses: number }>;
 }
 
 /** A fresh context for one render or update call. */

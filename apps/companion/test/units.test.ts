@@ -14,7 +14,15 @@ import {
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, missingChoices, uncuratedHtmlFonts, type LocalToolContext } from "../src/local-tools";
-import { droppedKeys, executeTool, forModel, jsonSchema, toolSpecs } from "../src/tools";
+import {
+  droppedKeys,
+  executeTool,
+  forModel,
+  jsonSchema,
+  MAX_CREATED_IDS,
+  MAX_SELECTION_RESULT_CHARS,
+  toolSpecs,
+} from "../src/tools";
 import { DEFAULT_LOCAL_TOOLS } from "../src/local-tools";
 import { chatCanvasTools, JOB_TOOLS, sentTools } from "../src/tool-scope";
 import { estimateTokens } from "../src/compaction";
@@ -562,7 +570,10 @@ describe("plans: a proposed design system", () => {
   });
 
   it("tells the model what each style looks like, so its shapes match the radius", () => {
-    const style = (z.toJSONSchema(PlanDesignInput) as any).properties.designSystem.properties.style.description;
+    // Written out once, on set_design_system (always sent with the plans); a plan points to it.
+    const planned = (z.toJSONSchema(PlanDesignInput) as any).properties.designSystem.properties.style.description;
+    expect(planned).toMatch(/set_design_system's style/);
+    const style = (z.toJSONSchema(LOCAL_TOOLS.set_design_system.schema) as any).properties.style.description;
     expect(style).toMatch(/sera: Editorial and typographic:.*no rounding/);
     expect(style).toMatch(/maia: .*pill buttons/);
     expect(style).toContain("Pick the style whose shapes match the radius you choose.");
@@ -1019,7 +1030,7 @@ describe("references during research: the browser budget", () => {
 
     budget.turnStarted(true);
     for (let i = 0; i < 10; i++) budget.spend("open");
-    expect(RESEARCH_BROWSER_ACTIONS).toBe(16);
+    expect(RESEARCH_BROWSER_ACTIONS).toBe(10);
   });
 
   it("browse_reference spends the budget before it opens anything", async () => {
@@ -1147,6 +1158,27 @@ describe("token diet", () => {
     // Without HTML (it could not be made) the DSL stays; other tools are untouched.
     expect(forModel("get_selection", {}, { nodes: read.nodes })).toEqual({ nodes: read.nodes });
     expect(forModel("screenshot", {}, read)).toBe(read);
+  });
+
+  it("reports the first ids of a large direct render, and how many more", () => {
+    const created = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`n${i}`, `1:${i}`]));
+    const out = forModel("render", {}, { rootId: "1:0", created }) as any;
+    expect(Object.keys(out.created)).toHaveLength(MAX_CREATED_IDS);
+    expect(out.created.n0).toBe("1:0");
+    expect(out.createdMore).toMatch(/^140 more layers/);
+    const small = { rootId: "1:0", created: { a: "1:0" } };
+    expect(forModel("render", {}, small)).toBe(small);
+  });
+
+  it("hands over whole layers up to a budget, and the ids of the rest", () => {
+    const big = (id: string) => ({ id, html: "x".repeat(15_000) });
+    const out = forModel("get_selection", {}, { html: [big("1:1"), big("1:2"), big("1:3")] }) as any;
+    expect(out.html.map((h: any) => h.id)).toEqual(["1:1", "1:2"]);
+    expect(out.omitted).toMatch(/1 more layer.*ids 1:3/);
+    // One layer larger than the budget: its head.
+    const huge = forModel("get_selection", {}, { html: [{ id: "2:1", html: "y".repeat(90_000) }] }) as any;
+    expect(huge.html[0].html.length).toBeLessThan(MAX_SELECTION_RESULT_CHARS + 200);
+    expect(huge.omitted).toBeUndefined();
   });
 
   it("writes shared schema parts once, under a name that is not itself a cost", () => {

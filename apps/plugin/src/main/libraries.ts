@@ -72,32 +72,73 @@ export async function libraryVariable(name: string, type: VariableResolvedDataTy
   }
 }
 
-/** Library components the file already uses, with their properties, as "lib:<key>" ids. */
-export async function libraryComponentsInUse(): Promise<LibraryComponent[]> {
-  await figma.loadAllPagesAsync();
+/** Main components resolved at once: parallel enough to hide the round trips, small enough not to flood Figma. */
+const BATCH = 100;
+/**
+ * The library components in use, kept briefly: get_design_context is called again and again in one
+ * turn, and on a large file resolving thousands of instances takes seconds. A render or an update
+ * drops it (forgetLibraryComponentsInUse), since that is how a new library instance arrives.
+ */
+const IN_USE_TTL_MS = 10_000;
+let inUse: { at: number; list: Promise<LibraryComponent[]> } | null = null;
+
+export function forgetLibraryComponentsInUse() {
+  inUse = null;
+}
+
+/**
+ * Library components the file already uses, with their properties, as "lib:<key>" ids. `scan` is the
+ * document's instances when the caller already listed them (all pages loaded); otherwise they are listed here.
+ */
+export function libraryComponentsInUse(scan?: () => InstanceNode[]): Promise<LibraryComponent[]> {
+  if (inUse && Date.now() - inUse.at < IN_USE_TTL_MS) return inUse.list;
+  const entry = { at: Date.now(), list: findLibraryComponentsInUse(scan) };
+  inUse = entry;
+  // A failed scan is not kept.
+  entry.list.catch(() => {
+    if (inUse === entry) inUse = null;
+  });
+  return entry.list;
+}
+
+async function findLibraryComponentsInUse(scan?: () => InstanceNode[]): Promise<LibraryComponent[]> {
+  let instances: InstanceNode[];
+  if (scan) instances = scan();
+  else {
+    await figma.loadAllPagesAsync();
+    instances = figma.root.findAllWithCriteria({ types: ["INSTANCE"] });
+  }
+  // Instances inside instances ("I…;…" ids) show the components their outer instance's main already uses.
+  instances = instances.filter((i) => !i.id.startsWith("I")).slice(0, MAX_INSTANCES);
+
   const out = new Map<string, LibraryComponent>();
-  const instances = figma.root.findAllWithCriteria({ types: ["INSTANCE"] }).slice(0, MAX_INSTANCES);
-  for (const instance of instances) {
-    if (out.size >= MAX_COMPONENTS) break;
-    const main = await instance.getMainComponentAsync().catch(() => null);
-    if (!main || !main.remote) continue;
-    const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
-    const id = LIB + owner.key;
-    if (out.has(id)) continue;
-    let properties: Record<string, unknown> = {};
-    try {
-      properties = Object.fromEntries(
-        Object.entries(owner.componentPropertyDefinitions).map(([key, def]) => [
-          key,
-          def.type === "VARIANT"
-            ? { type: def.type, options: def.variantOptions, default: def.defaultValue }
-            : { type: def.type, default: def.defaultValue },
-        ]),
-      );
-    } catch {
-      // A broken set: listed without properties.
+  const seen = new Set<string>(); // main component ids already looked at
+  for (let i = 0; i < instances.length && out.size < MAX_COMPONENTS; i += BATCH) {
+    const mains = await Promise.all(
+      instances.slice(i, i + BATCH).map((instance) => instance.getMainComponentAsync().catch(() => null)),
+    );
+    for (const main of mains) {
+      if (out.size >= MAX_COMPONENTS) break;
+      if (!main || !main.remote || seen.has(main.id)) continue;
+      seen.add(main.id);
+      const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
+      const id = LIB + owner.key;
+      if (out.has(id)) continue;
+      let properties: Record<string, unknown> = {};
+      try {
+        properties = Object.fromEntries(
+          Object.entries(owner.componentPropertyDefinitions).map(([key, def]) => [
+            key,
+            def.type === "VARIANT"
+              ? { type: def.type, options: def.variantOptions, default: def.defaultValue }
+              : { type: def.type, default: def.defaultValue },
+          ]),
+        );
+      } catch {
+        // A broken set: listed without properties.
+      }
+      out.set(id, { id, name: owner.name, properties });
     }
-    out.set(id, { id, name: owner.name, properties });
   }
   return [...out.values()];
 }
@@ -119,11 +160,20 @@ export async function importLibraryComponent(id: string): Promise<ComponentNode 
   return main;
 }
 
-/** A library style by "lib:<key>" (text, paint or effect), imported. */
-export async function importLibraryStyle(id: string): Promise<BaseStyle | null> {
-  try {
-    return await figma.importStyleByKeyAsync(id.slice(LIB.length));
-  } catch {
-    return null;
-  }
+const styles = new Map<string, Promise<BaseStyle | null>>();
+
+/**
+ * A library style by "lib:<key>" (text, paint or effect), imported once per key: every text layer of a
+ * render names its style, and each import is a round trip. A failed import is tried again next time.
+ */
+export function importLibraryStyle(id: string): Promise<BaseStyle | null> {
+  const key = id.slice(LIB.length);
+  const known = styles.get(key);
+  if (known) return known;
+  const style = figma.importStyleByKeyAsync(key).catch(() => null);
+  styles.set(key, style);
+  void style.then((s) => {
+    if (!s && styles.get(key) === style) styles.delete(key);
+  });
+  return style;
 }

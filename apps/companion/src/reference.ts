@@ -235,7 +235,8 @@ export interface ReferenceOptions {
 
 const IDLE_MS = 3 * 60_000;
 const NAV_TIMEOUT_MS = 25_000;
-const MAX_SHOT_WIDTH = 1024;
+/** Reference shots stay in the conversation for the rest of the session: ~800 px keeps layouts readable at ~60% of the tokens of 1024. */
+const MAX_SHOT_WIDTH = 800;
 const READ_CHARS = 6_000;
 const WATCH_FRAMES = 4;
 const WATCH_GAP_MS = 450;

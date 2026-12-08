@@ -287,7 +287,7 @@ export class ReviewRunner {
         REVIEW_LOCAL_TOOLS,
         second?.reviewer ?? (await this.conn.routine(model)),
         false,
-        { ephemeral: true, canvasTools: REVIEW_CANVAS_TOOLS, label: second?.label ?? "Reviewer" },
+        { ephemeral: true, reviewer: true, canvasTools: REVIEW_CANVAS_TOOLS, label: second?.label ?? "Reviewer" },
       );
     } finally {
       this.turnActive = false;

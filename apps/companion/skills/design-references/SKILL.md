@@ -27,7 +27,7 @@ If `browse_reference` is not among your tools or it fails twice, go on from your
 
 1. **Breadth over one model.** For each kind of block or page that matters (the hero, the pricing table, a dashboard, the onboarding), look at 2-3 *different* references, not one. Sources from other domains are welcome: a booking flow can learn from a banking app.
 2. **Search first.** `browse_reference` with `action: "search"` (`find: "pricing comparison table"`, `find: "fitness app"`) looks up the local library in text, without a browser. Choose from the titles, then `open` only the few worth seeing. `read` of a section is text and cheap.
-3. **A budget.** Before the first drawing of a turn, at most 16 browser actions (`open`, `click`, `scroll`, `back`, `watch`); the tool refuses more. Stop as soon as another reference would not change a decision.
+3. **A budget.** Before the first drawing of a turn, at most 10 browser actions (`open`, `click`, `scroll`, `back`, `watch`); the tool refuses more. Stop as soon as another reference would not change a decision.
 4. **Write principles, not layouts.** For each reference, note what makes it good as an abstract principle you can apply in your own direction: "the hero leads with one oversized number, everything else small", "the recommended tier stands out by contrast, not a border", "one accent color carries every action". Put up to 5 of them, each with its source (the page's URL or title), in the plan's `learned` field (`plan_design` or `plan_flow`): the user sees them on the plan card.
 5. **Build from your direction plus those principles.** Never reproduce a reference's layout, section order, copy or imagery. If a block starts to look like one of the references, change its structure until it is yours.
 

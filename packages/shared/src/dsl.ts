@@ -1069,6 +1069,11 @@ export const INTERNAL_TOOL_INPUTS = {
   link_flow: LinkFlowInput,
   /** Interactive components: State=Default variants change to their Hover / Pressed siblings on hover / press. */
   wire_states: z.object({ setIds: z.array(z.string()).max(60) }),
+  /**
+   * Edit tracking: the frames changed since the last ask, and forgets them (`UserEdits`). Without
+   * `agent`, the ones the user edited by hand; with it, the ones the agent's tools changed.
+   */
+  user_edits: z.object({ agent: z.boolean().optional() }),
   /** Self-test: what Figma stored on a node (reactions, annotations, bound variables, fills). */
   inspect_node: z.object({ id: z.string() }),
   /** Self-test: go back to the page the user was on and remove the scratch page (only pages named "9design · Self-test…"). */
@@ -1106,6 +1111,15 @@ export const INTERNAL_TOOL_INPUTS = {
 } as const;
 
 export type InternalToolName = keyof typeof INTERNAL_TOOL_INPUTS;
+
+/**
+ * `user_edits`: ids of the changed nodes and every ancestor up to the page (the tracked frames are
+ * among them), or `all` when a change could not be placed (a deleted layer has no parent left).
+ */
+export interface UserEdits {
+  ids: string[];
+  all: boolean;
+}
 
 /** Tools executed by the plugin on the canvas. */
 export const TOOL_INPUTS = {

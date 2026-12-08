@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { WebSocket } from "ws";
 import {
   isApiProvider,
@@ -57,6 +57,7 @@ import { runCliTurn } from "./cli-turn";
 import { runCommand } from "./commands";
 import { DesignSystems } from "./design-system";
 import {
+  changedFrames,
   designerEdits,
   editTracking,
   responsiveNotes,
@@ -98,7 +99,13 @@ export interface TurnOptions {
   label?: string;
   /** References compare with work already drawn (a review's fix round): no research budget. */
   secondOpinion?: boolean;
+  /** The reviewer: a short system prompt of its own instead of the designer's (API models). */
+  reviewer?: boolean;
 }
+
+/** In place of the selected layers' HTML when the thread already has them, unchanged. */
+const SELECTION_UNCHANGED =
+  "<!-- Unchanged since the <selected_layers> of an earlier message in this conversation: use that HTML. -->";
 
 /**
  * One connected Figma plugin: pairing, messages, model turns and the jobs that follow them.
@@ -136,6 +143,8 @@ export class Connection {
 
   /** Frames the current design turn rendered (review targets), and the session it ran in. */
   renderedRoots: string[] = [];
+  /** Of those, the new designs (not edits of existing work): an automatic review runs only for these. */
+  private newRoots = new Set<string>();
   currentSessionId: string | null = null;
   /** Set by /review: what to review once the command returns. */
   pendingReview: string[] | null = null;
@@ -452,6 +461,7 @@ export class Connection {
     this.pendingReview = null;
     this.pendingSecondOpinion = null;
     this.renderedRoots = [];
+    this.newRoots.clear();
     this.promptText = msg.text;
     // A new session (/clear, New, the first prompt) starts empty: nothing attached to the last one carries over.
     if (msg.sessionId === null) {
@@ -499,14 +509,16 @@ export class Connection {
           note: SECOND_OPINION_NOTE,
         });
       else await this.reviews.run(msg.sessionId, ids, msg.text, model, 2);
-    } else if (finished && this.autoReview() && this.renderedRoots.length) {
+    } else if (finished && this.autoReview() && this.newRoots.size) {
+      // Only after a new design: an edit of existing work is the user's own iteration, and each review
+      // is several more model turns. One fix round (plus one more for P0/P1 issues left open).
       const plan = this.plans.forReview();
       await this.reviews.run(
         this.currentSessionId,
         [...this.renderedRoots],
         msg.text,
         model,
-        2,
+        1,
         plan ? planContext(plan) : undefined,
       );
     }
@@ -631,10 +643,21 @@ export class Connection {
     const thread: Thread = opts.ephemeral
       ? { provider: ref.provider, model: ref.model, messages: [], logIndex: session.log.length }
       : threadFor(session, ref);
-    if (!opts.ephemeral) this.renderedRoots = [];
+    if (!opts.ephemeral) {
+      this.renderedRoots = [];
+      this.newRoots.clear();
+    }
 
     this.turnModel = ref;
-    const request = await this.userMessage(session, modelText, context, withSelection, !!opts.ephemeral, ref);
+    const { text: request, full: fullRequest } = await this.userMessage(
+      session,
+      thread,
+      modelText,
+      context,
+      withSelection,
+      !!opts.ephemeral,
+      ref,
+    );
     const recorder = new Recorder(session.log, opts.label ? `${opts.label} · ${modelLabel(ref)}` : modelLabel(ref));
     // The log as it was before this prompt: what a recap for it may cover.
     const asked = session.log.length;
@@ -649,9 +672,11 @@ export class Connection {
           ref: { ...ref, provider: ref.provider },
           thread,
           request,
+          fullRequest,
           asked,
           limit,
           ephemeral: !!opts.ephemeral,
+          reviewer: !!opts.reviewer,
           localTools,
           ...(opts.canvasTools ? { canvasTools: opts.canvasTools } : {}),
           recorder,
@@ -666,7 +691,11 @@ export class Connection {
         : await runCliTurn(
             this,
             thread,
-            joinParts(threadOpening(session, thread, asked, !!opts.ephemeral), request),
+            // A CLI session that does not exist yet has seen nothing of this thread.
+            joinParts(
+              threadOpening(session, thread, asked, !!opts.ephemeral),
+              thread.cliSessionId ? request : fullRequest,
+            ),
             localTools,
             recorder,
             turn.signal,
@@ -691,30 +720,57 @@ export class Connection {
    */
   private async userMessage(
     session: Session,
+    thread: Thread,
     modelText: string,
     context: PromptContext,
     withSelection: boolean,
     ephemeral: boolean,
     ref: ModelRef,
-  ): Promise<string> {
-    if (ephemeral) return formatUserMessage(modelText, context);
+  ): Promise<{ text: string; full: string }> {
+    if (ephemeral) {
+      const text = formatUserMessage(modelText, context);
+      return { text, full: text };
+    }
     const illustrations = [
       illustrationContext(illustrationMode(ref.provider)),
       ...((this.promptStockPhotos ?? (await projectStockPhotos(this.projectId))) ? [] : [NO_STOCK_PHOTOS_CONTEXT]),
     ].join("\n");
 
     // A normal prompt with a selection carries the selected layers, so the model can edit them right away.
-    const selection = withSelection && context.selection.length ? await selectionSnapshot(this.agentCall) : undefined;
-    const edits = editTracking() ? await designerEdits(this.agentCall, session) : "";
+    const snapshot = withSelection && context.selection.length ? await selectionSnapshot(this.agentCall) : undefined;
+    // The same layers, unchanged, as the thread last saw them: up to 24k chars a prompt that every
+    // later step would re-send. Any edit (by the user or the model) changes the hash and sends them again.
+    const hash = snapshot ? createHash("sha256").update(snapshot).digest("hex").slice(0, 16) : undefined;
+    const seen = !!snapshot && hash === thread.selectionHash;
+    if (hash) thread.selectionHash = hash;
+    const edits = editTracking() ? await designerEdits(this.agentCall, session, await this.userChangedFrames()) : "";
     // Selected versions of a responsive design: their shared source, so edits reach every width.
-    const responsive = selection
+    const responsive = snapshot
       ? await responsiveNotes(
           this.projectId,
           context.selection.map((n) => n.id),
         )
       : "";
-    return joinParts(edits, responsive, formatUserMessage(modelText, context, selection, illustrations));
+    const message = (selection?: string) =>
+      joinParts(edits, responsive, formatUserMessage(modelText, context, selection, illustrations));
+    // `full` is for a thread that never saw them (one that compaction or an overflow starts mid-turn).
+    const full = message(snapshot);
+    return { text: seen ? message(SELECTION_UNCHANGED) : full, full };
   }
+
+  /**
+   * The frames the user edited since the last prompt. The first ask of a connection reads every
+   * tracked frame (edits made while the plugin was closed), and so does a plugin that cannot tell.
+   */
+  private async userChangedFrames(): Promise<Set<string> | null> {
+    const changed = await changedFrames(this.agentCall, false);
+    if (!this.editsSeenSinceOpen) {
+      this.editsSeenSinceOpen = true;
+      return null;
+    }
+    return changed;
+  }
+  private editsSeenSinceOpen = false;
 
   /** Errors for unusual stop reasons, the turn's cost in the monthly ledger, and the turn_end message. */
   private async reportTurn(ref: ModelRef, result: TurnResult): Promise<TurnEnd> {
@@ -761,8 +817,9 @@ export class Connection {
     if (thread.messages.length) delete thread.summary;
 
     if (!opts.ephemeral && editTracking()) {
-      // Refresh every tracked frame too: the model's own updates this turn are not the designer's edits.
-      const tracked = Object.keys(session.snapshots ?? {});
+      // Refresh the tracked frames the agent changed this turn: its own updates are not the designer's edits.
+      const agentChanged = await changedFrames(this.agentCall, true);
+      const tracked = Object.keys(session.snapshots ?? {}).filter((id) => !agentChanged || agentChanged.has(id));
       // The versions of a selected responsive design too, so a later hand edit can be synced.
       const selectedGroups = await selectedGroupFrames(
         this.projectId,
@@ -980,6 +1037,11 @@ export class Connection {
       this.renderedRoots = this.renderedRoots.map((id) => (id === replaced ? rootId : id));
     }
     if (!this.renderedRoots.includes(rootId)) this.renderedRoots.push(rootId);
+    // A new design, or a redraw of one made this turn, is new; a restyle of existing work is an edit.
+    if (!replaced || this.newRoots.has(replaced)) {
+      if (replaced) this.newRoots.delete(replaced);
+      this.newRoots.add(rootId);
+    }
     if (this.job) {
       // The root's layer name comes with the render: the recap names frames without asking the plugin.
       const nodes = (input as { nodes?: { parent?: string; name?: string }[] }).nodes ?? [];

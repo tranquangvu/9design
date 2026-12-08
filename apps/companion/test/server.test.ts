@@ -652,6 +652,7 @@ describe("agent turn", () => {
       model: null,
       context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "5:1", name: "Hero", type: "FRAME" }] },
     });
+    const { session } = await p.next("session");
     await p.next("turn_end");
 
     expect(calls[0]).toMatchObject({ name: "get_selection" });
@@ -669,6 +670,20 @@ describe("agent turn", () => {
       expect(calls[2]!.input.replaceId).toBe("5:1");
       expect(calls[2]!.input.nodes[0]).toMatchObject({ width: 960, name: "Hero" });
     }
+
+    // The next prompt on the same selection, unchanged: the thread has its HTML already.
+    api.script({ blocks: [{ type: "text", text: "Sure." }] });
+    p.send({
+      type: "prompt",
+      sessionId: session.id,
+      text: "and the subtitle?",
+      model: null,
+      context: { fileName: "Demo", pageName: "Page 1", selection: [{ id: "5:1", name: "Hero", type: "FRAME" }] },
+    });
+    await p.next("turn_end");
+    const again = JSON.stringify(api.requests.at(-1)!.messages.at(-1));
+    expect(again).toContain("Unchanged since the <selected_layers>");
+    expect(again).not.toContain("Ship faster");
     p.close();
   });
 
@@ -680,6 +695,8 @@ describe("agent turn", () => {
         blocks: [
           { type: "tool_use", name: "load_skill", input: { name: "mobile-app" } },
           { type: "tool_use", name: "remember", input: { scope: "project", text: "Primary color is teal" } },
+          // Loaded again in the same conversation: not its text a second time.
+          { type: "tool_use", name: "load_skill", input: { name: "mobile-app" } },
         ],
       },
       { blocks: [{ type: "text", text: "Noted." }] },
@@ -690,6 +707,7 @@ describe("agent turn", () => {
 
     const results = api.requests.at(-1)!.messages.at(-1).content;
     expect(results[0].content).toContain("# Skill: mobile-app");
+    expect(results[2].content).toMatch(/already loaded earlier in this conversation/);
     expect(await readMemory("project", "proj-local")).toEqual([expect.stringMatching(/^Primary color is teal/)]);
 
     // Memory now appears in the system prompt of the next turn.
@@ -1817,6 +1835,63 @@ describe("learning from the designer's edits", () => {
       process.env.NINEDESIGN_EDIT_TRACKING = "off";
     }
   });
+
+  it("reads only the frames the plugin saw change, and none when nothing did", async () => {
+    process.env.NINEDESIGN_EDIT_TRACKING = "on";
+    try {
+      let padding = 24;
+      let userIds: string[] = [];
+      let agentIds = ["6:1"];
+      const reads: string[] = [];
+      const p = new FakePlugin("null", (name, input) => {
+        if (name === "render") return { ...rendered(input), rootId: "6:1" };
+        if (name === "user_edits") return { ids: input.agent ? agentIds : userIds, all: false };
+        if (name === "get_selection") {
+          reads.push(String(input.ids?.[0]));
+          return {
+            nodes: [
+              { id: "6:1", parent: null, name: "Card", type: "frame", padding },
+              { id: "6:2", parent: "6:1", name: "Title", type: "text", text: "Hello" },
+            ],
+          };
+        }
+        return { ok: true };
+      });
+      await p.pair("proj-edits-changed");
+      api.script(
+        {
+          blocks: [
+            { type: "tool_use", name: "render", input: { nodes: [{ id: "root", type: "frame", name: "Card" }] } },
+          ],
+        },
+        { blocks: [{ type: "text", text: "Drew a card." }] },
+      );
+      p.prompt("Design a card");
+      const { session } = await p.next("session");
+      await p.next("turn_end");
+
+      // The user touched nothing, nor did the model: no frame is read, before the prompt or after it.
+      reads.length = 0;
+      agentIds = [];
+      api.script({ blocks: [{ type: "text", text: "Ok." }] });
+      p.prompt("Thoughts?", session.id);
+      await p.next("turn_end");
+      expect(JSON.stringify(api.requests.at(-1)!.messages.at(-1))).not.toContain("<designer_edits>");
+      expect(reads).toEqual([]);
+
+      // The user edited the card: it is read and the edit reported.
+      padding = 32;
+      userIds = ["6:2", "6:1"];
+      api.script({ blocks: [{ type: "text", text: "Noted." }] });
+      p.prompt("Now a second card", session.id);
+      await p.next("turn_end");
+      const last = JSON.stringify(api.requests.at(-1)!.messages.at(-1));
+      expect(last).toContain('Card: \\"Card\\" padding: 24 → 32');
+      p.close();
+    } finally {
+      process.env.NINEDESIGN_EDIT_TRACKING = "off";
+    }
+  });
 });
 
 describe("/responsive sync of copy edits", () => {
@@ -2185,10 +2260,8 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
         issues: [{ severity: "P1", problem: "The tab bar covers the photos", fix: "Add bottom padding" }],
       }),
       fixed,
-      ...verdict("unresolved"),
-      fixed,
       ...verdict("partial"),
-      // Two planned fix rounds are used up with the P1 still open: one extra round.
+      // The planned fix round (one for an automatic review) is used up with the P1 still open: one extra round.
       fixed,
       ...verdict("unresolved"),
       // "Fix remaining issues".
@@ -2200,7 +2273,7 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     let review;
     do review = (await p.next("review")).review;
     while (review?.status !== "done");
-    expect(review.history.map((h: any) => h.round)).toEqual([1, 2, 3, 4]);
+    expect(review.history.map((h: any) => h.round)).toEqual([1, 2, 3]);
     expect(review.issues.map((i: any) => i.status)).toEqual(["unresolved"]);
     expect(review.disposition).toBe("fix");
     await p.next("summary");
@@ -2208,14 +2281,14 @@ describe("design review: fresh-context reviewer, fixes, verdict pass", () => {
     p.send({ type: "fix_review", context: { fileName: "Demo", pageName: "Page 1", selection: [] } });
     do review = (await p.next("review")).review;
     while (review?.status !== "done");
-    expect(review.history.map((h: any) => h.round)).toEqual([1, 2, 3, 4, 5]);
+    expect(review.history.map((h: any) => h.round)).toEqual([1, 2, 3, 4]);
     expect(review.issues.map((i: any) => i.status)).toEqual(["resolved"]);
     expect(review.disposition).toBe("ship");
     // The extra fix got the open issue, in the designer's thread.
     const fixReqs = api.requests
       .slice(start)
       .filter((r: any) => JSON.stringify(r.messages.at(-1)).includes("A design review of"));
-    expect(fixReqs.length).toBe(4);
+    expect(fixReqs.length).toBe(3);
     expect(JSON.stringify(fixReqs.at(-1).messages.at(-1))).toContain("The tab bar covers the photos");
 
     // Nothing open any more: the request is refused.
@@ -3136,12 +3209,15 @@ describe("switching models within a session (Anthropic → OpenAI → Gemini →
     const [o1, o2] = openai.requests.slice(-2);
     expect(o1!.model).toBe("gpt-test-2");
     expect(o1!.reasoning_effort).toBe("high");
+    // One cache key for the thread's requests, so OpenAI routes them to the same prompt cache.
+    expect(o1!.prompt_cache_key).toMatch(/^[0-9a-f]{32}$/);
     expect(o1!.messages[0]).toMatchObject({ role: "system", content: expect.stringContaining("You are 9design") });
     expect(o1!.messages[1].content).toContain("User: Design a hero");
     expect(o1!.messages[1].content).toContain("Claude drew a hero.");
     expect(o1!.tools.map((t: any) => t.function.name)).toContain("render");
     expect(o2!.messages.map((m: any) => m.role)).toEqual(["system", "user", "assistant", "tool"]);
     expect(o2!.messages[3].content).toContain("5:5");
+    expect(o2!.prompt_cache_key).toBe(o1!.prompt_cache_key);
 
     // 3) Gemini: screenshot comes back as a multimodal function response; the thought signature is preserved.
     gemini.script({ tool: { name: "screenshot", args: {} } }, { text: "Gemini reviewed it." });
@@ -3332,6 +3408,9 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     expect(run.cwd).toContain(join("projects", "proj-cc"));
     expect(run.sawApiKey).toBe(false); // the companion's API keys never reach the CLI
     expect(run.system).toContain("You are 9design");
+    // The system prompt stays the same all chat long; the workspace opens the session's first prompt.
+    expect(run.system).not.toContain("# Design system");
+    expect(run.prompt).toMatch(/^<workspace>[\s\S]*# Design system[\s\S]*<\/workspace>/);
     expect(run.prompt).toContain("<context>");
     const auth = run.mcp.mcpServers["9design"].headers.Authorization as string;
     expect(auth).not.toContain(config.token); // never the long-lived pairing token
@@ -3358,6 +3437,9 @@ describe("CLI providers (the user's own Claude Code / Codex, run headless)", () 
     expect(second.args[second.args.indexOf("--resume") + 1]).toBe(firstId);
     expect(second.args[second.args.indexOf("--model") + 1]).toBe("sonnet");
     expect(second.prompt).not.toContain("<conversation_so_far>");
+    // Nothing changed in the workspace: the resumed session already has it.
+    expect(second.prompt).not.toContain("<workspace>");
+    expect(second.system).toBe(run.system);
 
     // Then Codex in the same session: it gets a recap, the token via env, and no API keys.
     p.prompt("DRAW it for mobile", session.id, { provider: "codex", model: "default" });

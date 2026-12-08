@@ -14,7 +14,6 @@ import {
   type PlannedDesignSystem,
 } from "@9design/shared";
 import { z } from "zod";
-import { STYLE_CHOICES } from "./design/kit";
 
 /**
  * Plans: before a new screen (plan_design) or a flow (plan_flow) is drawn, the model writes down
@@ -54,7 +53,9 @@ export const PlannedDesignSystemInput = z
     headingFont: z.string().nullable().optional().describe("Heading font when it differs from the body font"),
     radius: z.number().min(0).max(1.5).describe("rem, e.g. 0.625"),
     mode: z.enum(["light", "dark"]),
-    style: z.enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]]).describe(STYLE_CHOICES),
+    style: z
+      .enum(STYLE_PRESETS.map((s) => s.id) as [string, ...string[]])
+      .describe("Kit style id (web pages); what each looks like is in set_design_system's style"),
     baseColor: z.enum(BASE_COLOR_IDS as [string, ...string[]]).describe("Neutral family of surfaces, text and borders"),
     icons: z.enum(ICON_LIBRARIES.map((i) => i.id) as [string, ...string[]]),
     overrides: z

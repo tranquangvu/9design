@@ -7,7 +7,7 @@
  */
 
 /** Browser actions a turn may take before it draws anything. */
-export const RESEARCH_BROWSER_ACTIONS = 16;
+export const RESEARCH_BROWSER_ACTIONS = 10;
 
 const BROWSER_ACTIONS = new Set(["open", "click", "scroll", "back", "watch"]);
 

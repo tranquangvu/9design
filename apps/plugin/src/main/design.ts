@@ -1,7 +1,7 @@
 import type { ApplyDesignSystemInput, FileDesignSummary, SwapComponentsInput } from "@9design/shared";
 import { parseHex } from "./color";
 import { resolveFont } from "./fonts";
-import { libraryVariables } from "./libraries";
+import { forgetLibraryComponentsInUse, libraryVariables } from "./libraries";
 
 /**
  * Writes a design system into the file: one variable collection (colors with a
@@ -289,10 +289,9 @@ export async function fileDesignSystem(): Promise<FileDesignSummary> {
   // Library components are not listed anywhere; instances on the current page show which are in use.
   const library = new Set<string>();
   const instances = figma.currentPage.findAllWithCriteria({ types: ["INSTANCE"] }).slice(0, 300);
-  for (const instance of instances) {
-    const main = await instance.getMainComponentAsync().catch(() => null);
+  const mains = await Promise.all(instances.map((i) => i.getMainComponentAsync().catch(() => null)));
+  for (const main of mains)
     if (main?.remote) library.add(main.parent?.type === "COMPONENT_SET" ? main.parent.key : main.key);
-  }
 
   // Colors of the team libraries enabled for this file count too: a team that works from a library keeps it.
   const libraryColors = (await libraryVariables()).filter((v) => v.type === "COLOR").length;
@@ -465,34 +464,39 @@ function matchVariant(set: ComponentSetNode, oldName: string): ComponentNode {
 }
 
 export async function swapComponents(input: SwapComponentsInput) {
-  await figma.loadAllPagesAsync();
   const load = async (ids: string[]) =>
     (await Promise.all(ids.map((id) => figma.getNodeByIdAsync(id)))).filter(
       (n): n is ComponentSetNode | ComponentNode => !!n && (n.type === "COMPONENT_SET" || n.type === "COMPONENT"),
     );
   const olds = await load(input.from);
   const byName = new Map((await load(input.to)).map((n) => [n.name, n]));
-  const oldIds = new Set(
-    olds.flatMap((o) => (o.type === "COMPONENT_SET" ? [o.id, ...o.children.map((c) => c.id)] : [o.id])),
-  );
+
+  // The old components list their own instances: on a large file that is far less than resolving the
+  // main component of every instance in the document.
+  const mains = olds.flatMap((o) => (o.type === "COMPONENT_SET" ? (o.children as ComponentNode[]) : [o]));
+  // With dynamic-page access, instances on pages not loaded yet may be missing from the lists: load
+  // them once (cheap next to resolving every instance's main component, which this no longer does).
+  await figma.loadAllPagesAsync();
+  const found = await Promise.all(mains.map((m) => m.getInstancesAsync().catch(() => [] as InstanceNode[])));
   let swapped = 0;
-  for (const inst of figma.root.findAllWithCriteria({ types: ["INSTANCE"] })) {
-    // Instances inside other instances ("I…;…" ids) follow their main component, which is swapped on its own;
-    // swapping an outer instance also rebuilds them, so their ids may be gone by the time the loop gets there.
-    if (inst.removed || inst.id.startsWith("I")) continue;
-    try {
-      const main = await inst.getMainComponentAsync();
-      if (!main || !oldIds.has(main.id)) continue;
-      const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
-      const target = byName.get(owner.name);
-      if (!target) continue;
-      const variant = target.type === "COMPONENT_SET" ? matchVariant(target, main.name) : target;
-      inst.swapComponent(variant);
-      swapped++;
-    } catch {
-      // A node that changed under us; the rest still move over.
+  mains.forEach((main, i) => {
+    const owner = main.parent?.type === "COMPONENT_SET" ? main.parent : main;
+    const target = byName.get(owner.name);
+    if (!target) return;
+    const variant = target.type === "COMPONENT_SET" ? matchVariant(target, main.name) : target;
+    for (const inst of found[i]!) {
+      // Instances inside other instances ("I…;…" ids) follow their main component, which is swapped on its own;
+      // swapping an outer instance also rebuilds them, so they may be gone by the time the loop gets there.
+      if (inst.removed || inst.id.startsWith("I")) continue;
+      try {
+        inst.swapComponent(variant);
+        swapped++;
+      } catch {
+        // A node that changed under us; the rest still move over.
+      }
     }
-  }
+  });
+  if (swapped) forgetLibraryComponentsInUse();
   let removed = 0;
   for (const node of [...olds, ...(await Promise.all(input.removeIds.map((id) => figma.getNodeByIdAsync(id))))]) {
     if (node && !node.removed && node.type !== "DOCUMENT" && node.type !== "PAGE") {

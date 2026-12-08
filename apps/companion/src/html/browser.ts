@@ -454,6 +454,51 @@ function fontUrls(family: string): string[] {
   ];
 }
 
+/** Google Fonts responses (CSS and font files) by URL, oldest first; a family's unknown variants (400) too. */
+const fontCache = new Map<string, Promise<FontResponse>>();
+const FONT_CACHE_MAX = 300;
+const FONT_FETCH_TIMEOUT_MS = 10_000;
+interface FontResponse {
+  status: number;
+  contentType: string;
+  headers: Record<string, string>;
+  body: Buffer;
+}
+
+/**
+ * A Google Fonts request answered from memory, fetched once per URL. Only fonts.googleapis.com and
+ * fonts.gstatic.com reach here (the sandbox is unchanged: the same two hosts, https). The CSS depends
+ * on the browser (woff2 for Chrome), so the page's user agent goes with the request.
+ */
+function googleFont(url: string, userAgent: string): Promise<FontResponse> {
+  let hit = fontCache.get(url);
+  if (hit) {
+    fontCache.delete(url);
+    fontCache.set(url, hit);
+    return hit;
+  }
+  hit = (async () => {
+    const res = await fetch(url, {
+      headers: userAgent ? { "user-agent": userAgent } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(FONT_FETCH_TIMEOUT_MS),
+    });
+    if (res.status >= 500) throw new Error(`fonts: ${res.status}`);
+    return {
+      status: res.status,
+      contentType: res.headers.get("content-type") ?? "application/octet-stream",
+      // Font files are fetched cross-origin from the CSS.
+      headers: { "access-control-allow-origin": "*" },
+      body: Buffer.from(await res.arrayBuffer()),
+    };
+  })();
+  // A failure is not kept: the next layout asks again.
+  hit.catch(() => fontCache.get(url) === hit && fontCache.delete(url));
+  fontCache.set(url, hit);
+  while (fontCache.size > FONT_CACHE_MAX) fontCache.delete(fontCache.keys().next().value!);
+  return hit;
+}
+
 async function answer(req: HTTPRequest, document: string, failedImages: Set<string>, draft = false) {
   try {
     const url = req.url();
@@ -473,8 +518,11 @@ async function answer(req: HTTPRequest, document: string, failedImages: Set<stri
       parsed.protocol === "https:" &&
       FONT_HOSTS.has(parsed.hostname) &&
       (type === "stylesheet" || type === "font")
-    )
-      return await req.continue();
+    ) {
+      // From memory when this companion fetched it before: most of a layout's time was these requests.
+      const cached = await googleFont(url, req.headers()["user-agent"] ?? "").catch(() => null);
+      return cached ? await req.respond(cached) : await req.continue();
+    }
     if (type === "image" && parsed.protocol === "https:") {
       const asset = await fetchImage(url);
       if (asset.kind === "image")

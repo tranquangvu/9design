@@ -14,7 +14,7 @@ import {
 } from "../compaction";
 import { resolveKey } from "../config";
 import type { LocalToolName } from "../local-tools";
-import { systemParts } from "../prompt";
+import { reviewerSystemParts, systemParts } from "../prompt";
 import { API_ADAPTERS } from "../providers";
 import type { TurnResult } from "../providers/types";
 import { threadKey, threadRecap, type Session, type Thread } from "../sessions";
@@ -33,12 +33,16 @@ export interface ApiTurn {
   thread: Thread;
   /** The user message of this prompt, without the opening (summary, recap). */
   request: string;
+  /** The same with everything the original thread already has spelled out (the selected layers), for a new thread. */
+  fullRequest?: string;
   /** session.log.length before this prompt was pushed: what a recap for it may cover. */
   asked: number;
   /** Compact at this many tokens (0: never). */
   limit: number;
   /** A fresh thread that is not kept (the reviewer): no recap, no compaction on overflow. */
   ephemeral: boolean;
+  /** The reviewer's own short system prompt instead of the designer's. */
+  reviewer?: boolean;
   /** The tools this turn may use. */
   localTools: LocalToolName[];
   canvasTools?: ToolName[];
@@ -77,7 +81,10 @@ export function threadOpening(session: Session, thread: Thread, upTo: number, ep
  * for the model's window.
  */
 export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResult> {
-  const { session, ref, request, asked, limit, signal } = t;
+  const { session, ref, asked, limit, signal } = t;
+  // The request leans on what this thread already holds; a thread compaction starts does not hold it.
+  const original = t.thread;
+  const requestFor = (th: Thread) => (th === original ? t.request : (t.fullRequest ?? t.request));
 
   const opening = (th: Thread, upTo: number) => threadOpening(session, th, upTo, t.ephemeral);
   const extra = zeroUsage();
@@ -97,7 +104,7 @@ export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResu
     adapterTurn(conn, ref.provider, t.thread, text, { ...t, ...tools }, contextLimit || undefined);
 
   // Nearly full already, or it will be with this request: compact before sending it.
-  if (limit > 0 && t.thread.contextTokens && t.thread.contextTokens + estimateTokens(request) > limit)
+  if (limit > 0 && t.thread.contextTokens && t.thread.contextTokens + estimateTokens(t.request) > limit)
     t.thread = await compact(false);
 
   const started = t.thread.messages.length;
@@ -105,7 +112,7 @@ export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResu
   try {
     result = signal.aborted
       ? { stopReason: "aborted", usage: zeroUsage() }
-      : await run(joinParts(opening(t.thread, asked), request), limit);
+      : await run(joinParts(opening(t.thread, asked), requestFor(t.thread)), limit);
   } catch (err) {
     // Tool calls or text since the prompt: the turn was under way when it failed.
     const progressed = session.log.length > asked + 1;
@@ -114,7 +121,7 @@ export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResu
 
     // The provider says the thread does not fit after all (it reported no window, or not the one it enforces).
     // No summary can be asked for on a transcript that is refused, so the new thread starts from the chat's text.
-    conn.catalog.noteOverflow(ref, (t.thread.contextTokens ?? 0) + estimateTokens(request));
+    conn.catalog.noteOverflow(ref, (t.thread.contextTokens ?? 0) + estimateTokens(t.request));
     t.thread = { provider: ref.provider, model: ref.model, messages: [], logIndex: 0 };
     session.threads[threadKey(ref)] = t.thread;
     conn.notify(
@@ -122,8 +129,8 @@ export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResu
     );
     result = await run(
       progressed
-        ? joinParts(opening(t.thread, session.log.length), CONTINUE_NOTE, request)
-        : joinParts(opening(t.thread, asked), request),
+        ? joinParts(opening(t.thread, session.log.length), CONTINUE_NOTE, requestFor(t.thread))
+        : joinParts(opening(t.thread, asked), requestFor(t.thread)),
       limit,
     );
   }
@@ -136,7 +143,7 @@ export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResu
       break;
     }
     const next = await run(
-      joinParts(opening(t.thread, session.log.length), CONTINUE_NOTE, request),
+      joinParts(opening(t.thread, session.log.length), CONTINUE_NOTE, requestFor(t.thread)),
       n < MAX_COMPACTIONS_PER_TURN ? limit : 0,
     );
     addUsage(next.usage, result.usage);
@@ -153,20 +160,20 @@ async function adapterTurn(
   provider: ApiProviderId,
   thread: Thread,
   userText: string,
-  t: Pick<ApiTurn, "localTools" | "canvasTools" | "recorder" | "signal"> & SentTools,
+  t: Pick<ApiTurn, "localTools" | "canvasTools" | "recorder" | "signal" | "reviewer"> & SentTools,
   contextLimit?: number,
 ): Promise<TurnResult> {
   const draft = draftPreview(conn);
   try {
     return await API_ADAPTERS[provider]({
-      ...(await adapterBase(conn, provider, thread.model)),
+      ...(await adapterBase(conn, provider, thread.model, t.reviewer)),
       ...(contextLimit ? { contextLimit } : {}),
       messages: thread.messages,
       userText,
       tools: toolSpecs(t.sentLocal, t.sentCanvas),
       toolContext: {
         callTool: (name, input) => conn.callTool(name, input, "agent"),
-        local: conn.toolContext("agent"),
+        local: { ...conn.toolContext("agent"), loadedSkills: (thread.loadedSkills ??= []) },
         allowedLocal: t.localTools,
         ...(t.canvasTools ? { allowedCanvas: t.canvasTools } : {}),
         signal: t.signal,
@@ -188,8 +195,11 @@ async function adapterTurn(
 }
 
 /** What every request of a provider's adapter needs, whatever it asks. */
-async function adapterBase(conn: Connection, provider: ApiProviderId, model: string) {
-  const [apiKey, system] = await Promise.all([resolveKey(conn.config, provider), systemParts(conn.projectId)]);
+async function adapterBase(conn: Connection, provider: ApiProviderId, model: string, reviewer = false) {
+  const [apiKey, system] = await Promise.all([
+    resolveKey(conn.config, provider),
+    reviewer ? reviewerSystemParts(conn.projectId) : systemParts(conn.projectId),
+  ]);
   return {
     apiKey: apiKey ?? "",
     ...(provider === "compatible" && conn.config.compatibleBaseUrl ? { baseUrl: conn.config.compatibleBaseUrl } : {}),

@@ -56,6 +56,7 @@ export const INTERNAL_TOOL_NAMES = [
   "node_info",
   "link_flow",
   "wire_states",
+  "user_edits",
   "inspect_node",
   "selftest_cleanup",
   "kit_read",

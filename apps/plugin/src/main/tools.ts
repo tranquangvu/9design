@@ -255,8 +255,17 @@ async function designContext({ includeComponents = true, animation = false }: Ge
   }));
 
   // Team libraries: variables of the enabled libraries, and library components the file already uses.
+  // One pass over the whole document serves both component lists (dynamic-page access: other pages
+  // are not loaded by default).
+  let scanned: (ComponentSetNode | ComponentNode | InstanceNode)[] = [];
+  if (includeComponents) {
+    await figma.loadAllPagesAsync();
+    scanned = figma.root.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT", "INSTANCE"] });
+  }
   const libVars = await libraryVariables();
-  const libComponents = includeComponents ? await libraryComponentsInUse() : [];
+  const libComponents = includeComponents
+    ? await libraryComponentsInUse(() => scanned.filter((n): n is InstanceNode => n.type === "INSTANCE"))
+    : [];
   const library =
     libVars.length || libComponents.length
       ? {
@@ -272,7 +281,9 @@ async function designContext({ includeComponents = true, animation = false }: Ge
         }
       : undefined;
 
-  const made = includeComponents ? await components() : undefined;
+  const made = includeComponents
+    ? components(scanned.filter((n): n is ComponentSetNode | ComponentNode => n.type !== "INSTANCE"))
+    : undefined;
   return {
     colorVariables,
     paintStyles,
@@ -298,9 +309,7 @@ async function designContext({ includeComponents = true, animation = false }: Ge
   };
 }
 
-async function components() {
-  await figma.loadAllPagesAsync(); // dynamic-page access: other pages are not loaded by default
-  const found = figma.root.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] });
+function components(found: (ComponentSetNode | ComponentNode)[]) {
   const out: unknown[] = [];
   let icons = 0;
   for (const c of found) {

@@ -14,6 +14,9 @@ const nextId = () => `${++counter}:${counter}`;
 
 export const MIXED = Symbol("figma.mixed") as unknown as symbol;
 
+/** Set by installFakeFigma: nodes made outside it (clones, instances) are registered by id too. */
+let registerNode: (node: FakeNode) => void = () => {};
+
 class FakeNode {
   id = nextId();
   name = "Node";
@@ -126,6 +129,26 @@ class FakeNode {
   }
   setExplicitVariableModeForCollection() {}
 
+  /** A deep copy with new ids, placed right after the original in its parent, as Figma does. */
+  clone(): this {
+    const copy = this.copy();
+    const parent = this.parent as FakeContainer | null;
+    if (parent) parent.insertChild(parent.children.indexOf(this) + 1, copy);
+    return copy;
+  }
+  private copy(): this {
+    const Ctor = this.constructor as new (type: string) => this;
+    const copy = new Ctor(this.type);
+    const kids = this.children;
+    for (const [key, value] of Object.entries(this)) {
+      if (key === "id" || key === "parent") continue;
+      (copy as Record<string, unknown>)[key] = value instanceof Map ? new Map(value) : structuredCopy(value);
+    }
+    registerNode(copy);
+    for (const child of kids) (copy as unknown as FakeContainer).appendChild(child.copy());
+    return copy;
+  }
+
   /** Containers override this; a leaf has no children, so `"children" in node` stays false for them. */
   get children(): FakeNode[] {
     return [];
@@ -236,6 +259,44 @@ class FakeContainer extends FakeNode {
   setGridStyleIdAsync(id: string) {
     this.gridStyleId = id;
     return Promise.resolve();
+  }
+}
+
+/** Plain data (paints, bound variables) copied; nodes and functions shared, as a clone's references are. */
+function structuredCopy(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(structuredCopy);
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, structuredCopy(v)]));
+  return value;
+}
+
+/**
+ * A main component (`figma.createComponent`): it makes instances and lists them. An instance is a
+ * plain frame of type INSTANCE that knows its main component and can be swapped to another.
+ */
+class FakeComponent extends FakeContainer {
+  instances: FakeContainer[] = [];
+  componentPropertyDefinitions: Record<string, unknown> = {};
+  remote = false;
+  key = "";
+  createInstance() {
+    const instance = new FakeContainer("INSTANCE");
+    instance.name = this.name;
+    registerNode(instance);
+    const state = { main: this as FakeComponent };
+    this.instances.push(instance);
+    Object.assign(instance, {
+      getMainComponentAsync: () => Promise.resolve(state.main),
+      swapComponent: (next: FakeComponent) => {
+        state.main.instances = state.main.instances.filter((i) => i !== instance);
+        state.main = next;
+        next.instances.push(instance);
+      },
+    });
+    return instance;
+  }
+  getInstancesAsync() {
+    return Promise.resolve(this.instances.filter((i) => !i.removed));
   }
 }
 
@@ -396,6 +457,7 @@ export function installFakeFigma(): FakeFigma {
     return node;
   };
 
+  registerNode = register;
   const page = register(new FakePage()) as FakePage;
   const pages: FakePage[] = [page];
   /** Figma puts every node it creates on the current page until something re-parents it. */
@@ -527,7 +589,7 @@ export function installFakeFigma(): FakeFigma {
     },
 
     createFrame: () => spawn(new FakeContainer("FRAME")),
-    createComponent: () => spawn(new FakeContainer("COMPONENT")),
+    createComponent: () => spawn(new FakeComponent("COMPONENT")),
     createText: () => spawn(new FakeText()),
     createRectangle: () => spawn(new FakeNode("RECTANGLE")),
     createEllipse: () => spawn(new FakeNode("ELLIPSE")),
@@ -548,10 +610,10 @@ export function installFakeFigma(): FakeFigma {
       Promise.resolve({ hash: `image-${nextId()}`, getSizeAsync: () => ({ width: 1, height: 1 }) }),
     createNodeFromSvg: (markup: string) => {
       if (!markup.includes("<svg")) throw new Error("not an svg");
-      return register(new FakeContainer("FRAME"));
+      return spawn(new FakeContainer("FRAME"));
     },
     createComponentFromNode: (node: FakeNode) => {
-      const component = register(new FakeContainer("COMPONENT"));
+      const component = register(new FakeComponent("COMPONENT"));
       component.name = node.name;
       const parent = node.parent as FakeContainer | null;
       if (parent) parent.insertChild(parent.children.indexOf(node), component);

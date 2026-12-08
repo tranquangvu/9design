@@ -20,7 +20,7 @@ import { applyMode, boundOpacitiesOf, matchMainOpacities, restoreOpacitiesOf, us
 import { appendToGrid, applyGridTracks, planGrids, type GridPlan } from "./grid";
 import { nodeImage, placeBeside } from "./canvas";
 import { fitSection, LINK_KEY, placeInSection } from "./flow";
-import { importLibraryComponent, LIB } from "./libraries";
+import { forgetLibraryComponentsInUse, importLibraryComponent, LIB } from "./libraries";
 import { captureProto, restoreProto, type ProtoSnapshot } from "./keep-proto";
 import { setPaints } from "./tokens";
 
@@ -37,6 +37,9 @@ const FIT = { fill: "FILL", fit: "FIT", crop: "CROP" } as const;
 export async function render(input: RenderInput, assets: AssetMap = {}): Promise<RenderResult> {
   const ctx = newCtx(assets);
   validateTree(input.nodes);
+  ctx.svgs = repeatedSvgs(input.nodes, assets);
+  // A new library instance changes which library components the file uses.
+  forgetLibraryComponentsInUse();
   if (input.page) await usePage(input.page);
 
   const created = new Map<string, SceneNode>();
@@ -82,6 +85,8 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
     applyFixed(input.nodes, created, ctx);
   } catch (err) {
     root?.remove();
+    // Icons made for uses the render never reached.
+    for (const { node } of ctx.svgs?.values() ?? []) if (node && !node.removed) node.remove();
     throw err;
   }
 
@@ -113,9 +118,17 @@ export async function render(input: RenderInput, assets: AssetMap = {}): Promise
   return {
     rootId: root!.id,
     created: Object.fromEntries([...created].map(([id, n]) => [id, n.id])),
-    warnings: ctx.warnings,
+    warnings: capped(ctx.warnings),
     ...(components.length ? { components } : {}),
   };
+}
+
+/** Warnings sent back with a render: a tree that goes wrong the same way everywhere says so once, not 200 times. */
+const MAX_WARNINGS = 30;
+
+function capped(warnings: string[]): string[] {
+  if (warnings.length <= MAX_WARNINGS) return warnings;
+  return [...warnings.slice(0, MAX_WARNINGS), `(+${warnings.length - MAX_WARNINGS} more)`];
 }
 
 /** Main components and variant sets for frames marked `component`, with their text, swap and toggle properties. */
@@ -452,6 +465,33 @@ async function recolorVectors(node: SceneNode & ChildrenMixin, color: string, ct
   }
 }
 
+/** SVG markup (inline or a downloaded icon) that more than one node of the tree uses, with its use count. */
+function repeatedSvgs(nodes: DslNode[], assets: AssetMap): Map<string, { node: FrameNode | null; uses: number }> {
+  const counts = new Map<string, number>();
+  for (const n of nodes) {
+    const asset = n.type === "icon" ? assets[iconAssetKey(n.icon)] : undefined;
+    const markup = n.type === "svg" ? n.svg : asset?.kind === "svg" ? asset.svg : undefined;
+    if (markup) counts.set(markup, (counts.get(markup) ?? 0) + 1);
+  }
+  const out = new Map<string, { node: FrameNode | null; uses: number }>();
+  for (const [markup, uses] of counts) if (uses > 1) out.set(markup, { node: null, uses });
+  return out;
+}
+
+/**
+ * The node for one use of SVG markup. Parsing an SVG is the slow part of an icon and a screen repeats
+ * the same few icons many times, so repeated markup is parsed once: every use but the last gets a clone
+ * of the untouched original, the last use the original itself (so nothing is left over).
+ */
+function svgNode(markup: string, ctx: Ctx): FrameNode {
+  const shared = ctx.svgs?.get(markup);
+  if (!shared) return figma.createNodeFromSvg(markup);
+  if (!shared.node) shared.node = figma.createNodeFromSvg(markup);
+  if (--shared.uses > 0) return shared.node.clone();
+  ctx.svgs!.delete(markup);
+  return shared.node;
+}
+
 async function createSvg(
   markup: string,
   width: number | undefined,
@@ -462,7 +502,7 @@ async function createSvg(
 ): Promise<SceneNode> {
   let node: FrameNode;
   try {
-    node = figma.createNodeFromSvg(markup);
+    node = svgNode(markup, ctx);
   } catch {
     ctx.warnings.push(`Invalid SVG in "${id}"; inserted a placeholder.`);
     const r = figma.createRectangle();

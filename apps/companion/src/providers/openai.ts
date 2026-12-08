@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import type {
   ChatCompletionChunk,
@@ -26,6 +27,8 @@ const toTool = (t: ToolSpec): ChatCompletionTool => ({
 interface Options {
   /** Send reasoning_effort (OpenAI reasoning models). Dropped automatically if the model rejects it. */
   reasoning: boolean;
+  /** Send prompt_cache_key (OpenAI itself; other endpoints may refuse unknown parameters). */
+  cacheKey: boolean;
 }
 
 function makeAdapter(opts: Options): ApiAdapter {
@@ -51,6 +54,16 @@ function makeAdapter(opts: Options): ApiAdapter {
     let extras: Partial<ChatCompletionCreateParamsStreaming> = {
       stream_options: { include_usage: true },
       ...(opts.reasoning ? { reasoning_effort: p.effort } : {}),
+      // Requests with the same key go to the same cache: every thread of a project starts with the same
+      // system prompt, so the key follows it. Without one, OpenAI's automatic caching hits far less often.
+      ...(opts.cacheKey
+        ? {
+            prompt_cache_key: createHash("sha256")
+              .update(`${p.model}\n${String(messages[0]?.content ?? "")}`)
+              .digest("hex")
+              .slice(0, 32),
+          }
+        : {}),
     };
 
     messages.push({ role: "user", content: p.userText });
@@ -66,7 +79,7 @@ function makeAdapter(opts: Options): ApiAdapter {
         if (
           err instanceof OpenAI.BadRequestError &&
           Object.keys(extras).length &&
-          /reasoning|stream_options|unsupported|unrecognized/i.test(err.message)
+          /reasoning|stream_options|prompt_cache_key|unsupported|unrecognized/i.test(err.message)
         ) {
           extras = {};
           step--;
@@ -156,8 +169,8 @@ async function streamStep(
   return result;
 }
 
-export const runOpenAITurn = makeAdapter({ reasoning: true });
-export const runCompatibleTurn = makeAdapter({ reasoning: false });
+export const runOpenAITurn = makeAdapter({ reasoning: true, cacheKey: true });
+export const runCompatibleTurn = makeAdapter({ reasoning: false, cacheKey: false });
 
 // ---------- models ----------
 

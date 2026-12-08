@@ -1,4 +1,4 @@
-import type { PromptContext } from "@9design/shared";
+import type { PromptContext, UserEdits } from "@9design/shared";
 import type { MainToUi, UiToMain } from "../messages";
 import { runTool } from "./tools";
 
@@ -67,6 +67,7 @@ const READ_ONLY = new Set([
   "find_layers",
   "node_info",
   "nodes_exist",
+  "user_edits",
   "file_design_system",
   "survey_designs",
   "inspect_node",
@@ -83,9 +84,42 @@ const setUndo = (available: boolean) => {
   post({ type: "undo_state", available });
 };
 let watched: PageNode | null = null;
-const onNodeChange = () => {
+
+// ---------- which frames changed (edit tracking) ----------
+// The companion compares snapshots of the frames it drew with what is there now, to tell the model
+// what the designer changed by hand. Reading every tracked frame on every turn is slow, so the
+// plugin notes what changed and the companion reads only those. Ids of the node and its ancestors.
+const MAX_CHANGED = 2000;
+const changed = { user: new Set<string>(), agent: new Set<string>(), userAll: false, agentAll: false };
+function noteChanged(node: SceneNode | RemovedNode, byAgent: boolean) {
+  const set = byAgent ? changed.agent : changed.user;
+  // A removed node has no parent left: its frame is unknown, so everything counts as changed.
+  if (node.removed || set.size > MAX_CHANGED) {
+    if (byAgent) changed.agentAll = true;
+    else changed.userAll = true;
+    return;
+  }
+  for (let n: BaseNode | null = node as SceneNode; n && n.type !== "PAGE" && n.type !== "DOCUMENT"; n = n.parent)
+    set.add(n.id);
+}
+function takeChanged(agent: boolean): UserEdits {
+  const out = agent
+    ? { ids: [...changed.agent], all: changed.agentAll }
+    : { ids: [...changed.user], all: changed.userAll };
+  if (agent) {
+    changed.agent.clear();
+    changed.agentAll = false;
+  } else {
+    changed.user.clear();
+    changed.userAll = false;
+  }
+  return out;
+}
+
+const onNodeChange = (event: NodeChangeEvent) => {
   // Changes while no tool runs are the user's own edits: undoing now would undo them.
   if (!toolsRunning) setUndo(false);
+  for (const c of event.nodeChanges) noteChanged(c.node, toolsRunning > 0);
 };
 function watchPage() {
   // The page may be gone (selftest deletes its scratch page); off() on a removed node throws.
@@ -206,6 +240,11 @@ async function handleMessage(msg: UiToMain) {
       break;
     }
     case "run_tool":
+      if (msg.name === "user_edits") {
+        const result = takeChanged(!!(msg.input as { agent?: boolean } | null)?.agent);
+        post({ type: "tool_done", callId: msg.callId, ok: true, result });
+        break;
+      }
       toolsRunning++;
       if (!READ_ONLY.has(msg.name)) turnChanged = true;
       try {

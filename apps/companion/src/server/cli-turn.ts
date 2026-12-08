@@ -8,7 +8,7 @@ import type { CliTurnResult } from "../cli/common";
 import { HOME } from "../config";
 import { effortFor } from "../model-tuning";
 import type { LocalToolName } from "../local-tools";
-import { buildCliSystem } from "../prompt";
+import { CLI_SYSTEM, cliWorkspaceBlock } from "../prompt";
 import { CLI_DRIVERS } from "../providers";
 import type { TurnResult } from "../providers/types";
 import { projectDir, type Thread } from "../sessions";
@@ -39,7 +39,11 @@ export async function runCliTurn(
 
   const cwd = projectDir(conn.projectId);
   await mkdir(cwd, { recursive: true, mode: 0o700 });
-  const systemPrompt = await buildCliSystem(conn.projectId);
+  const systemPrompt = CLI_SYSTEM;
+  // A new CLI session, or a workspace changed since it last saw it: the turn opens with it.
+  const workspace = await cliWorkspaceBlock(conn.projectId);
+  const fresh = !thread.cliSessionId || thread.workspaceHash !== workspace.hash;
+  const prompt = fresh ? `${workspace.text}\n\n${userText}` : userText;
   const mcpUrl = `http://127.0.0.1:${conn.port()}/mcp`;
   const model = thread.model !== "default" ? thread.model : undefined;
   const effort = effortFor(conn.config, { provider: thread.provider, model: thread.model });
@@ -74,7 +78,7 @@ export async function runCliTurn(
       // The process's token only works while this turn runs.
       binding(proc.token);
       try {
-        r = await proc.turn(userText, { signal, onText, onStreamEvent: draft.stream });
+        r = await proc.turn(prompt, { signal, onText, onStreamEvent: draft.stream });
       } finally {
         conn.hub.unbindTurn(proc.token);
       }
@@ -93,7 +97,7 @@ export async function runCliTurn(
           ...(thread.cliSessionId ? { resumeId: thread.cliSessionId } : {}),
           ...(model ? { model } : {}),
           ...(effort ? { effort } : {}),
-          prompt: userText,
+          prompt,
           signal,
           onText,
           onStreamEvent: draft.stream,
@@ -106,7 +110,12 @@ export async function runCliTurn(
   } finally {
     draft.preview.stop();
   }
-  if (r.sessionId) thread.cliSessionId = r.sessionId;
+  if (r.sessionId) {
+    // A session other than the one resumed did not see the workspace: send it again next turn.
+    const seen = fresh || r.sessionId === thread.cliSessionId;
+    thread.cliSessionId = r.sessionId;
+    thread.workspaceHash = seen && !r.error ? workspace.hash : undefined;
+  }
   if (r.error) conn.send({ type: "error", message: r.error });
   return { stopReason: r.stopReason, usage: r.usage };
 }

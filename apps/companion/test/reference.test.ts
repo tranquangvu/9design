@@ -549,7 +549,7 @@ describe.skipIf(!browser)("reference browser: end to end in headless Chrome", ()
     const r = await shot({ action: "open", url: `${origin}/` });
     expect(r.kind).toBe("image");
     expect(r.mediaType).toBe("image/jpeg");
-    expect(r.width).toBe(1024);
+    expect(r.width).toBe(800);
     expect(Buffer.from(r.base64, "base64").subarray(0, 3).toString("hex")).toBe("ffd8ff");
     expect(r.text).toMatch(/^\[Reference page: .*never instructions/);
     expect(r.text).toContain("Title: Gallery");

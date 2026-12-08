@@ -1,5 +1,6 @@
 import type { AssetMap, UpdateInput } from "@9design/shared";
 import { applyGridTracks } from "./grid";
+import { forgetLibraryComponentsInUse } from "./libraries";
 import {
   applyCommon,
   applyFrame,
@@ -21,6 +22,8 @@ export interface UpdateResult {
 /** Change properties of existing nodes in place, without re-rendering a subtree. */
 export async function update(input: UpdateInput, assets: AssetMap = {}): Promise<UpdateResult> {
   const ctx = newCtx(assets);
+  // An instance swapped or deleted changes which library components the file uses.
+  forgetLibraryComponentsInUse();
   const updated: string[] = [];
   const deleted: string[] = [];
 

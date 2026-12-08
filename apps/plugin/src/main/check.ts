@@ -12,7 +12,8 @@ import { getLastRenderedId, PLACEHOLDER_KEY } from "./render";
  */
 
 const MAX_NODES = 5000;
-const MAX_FINDINGS = 60;
+/** Findings sent back, most severe first: each one costs the model tokens, and the first few matter most. */
+const MAX_FINDINGS = 20;
 const MAX_IMAGES = 80;
 const SCALE = new Set(Object.values(TAILWIND_SPACING));
 const SYSTEM_BAR = /^(Status bar|Home indicator|Gesture handle)$/;
@@ -115,6 +116,15 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
   if (!rootBox) throw new Error(`Node ${id} has no bounds.`);
 
   const scene = new Scene(top);
+  active = scene;
+  try {
+    return await runChecks(top, rootBox, scene);
+  } finally {
+    if (active === scene) active = null;
+  }
+}
+
+async function runChecks(top: SceneNode, rootBox: Box, scene: Scene): Promise<CheckResult> {
   const all: SceneNode[] = [top, ...("findAll" in top ? (top as FrameNode).findAll(() => true) : [])].slice(
     0,
     MAX_NODES,
@@ -176,14 +186,18 @@ export async function checkDesign({ nodeId }: CheckDesignInput): Promise<CheckRe
     .filter((n) => scene.isShown(n))
     .slice(0, 30)
     .map((n) => ({ id: n.id, name: n.name, y: Math.round(n.y), height: Math.round(n.height) }));
+  // Most severe first across both modes (a stable sort keeps the check order within a severity), so
+  // P3 findings only make the cut when there is room left; counts still cover every finding.
+  const every = sortBySeverity([...c.f.list(), ...otherFindings]);
+  const left = every.length - MAX_FINDINGS;
   return {
     root: { id: top.id, name: top.name, width: Math.round(rootBox.width), height: Math.round(rootBox.height) },
     sections,
-    findings: [...c.f.list(), ...otherFindings].slice(0, MAX_FINDINGS),
-    counts: countOf([...c.f.list(), ...otherFindings]),
+    findings: every.slice(0, MAX_FINDINGS),
+    counts: countOf(every),
     checkedNodes: shown.length,
     ...(other ? { otherMode: other.name } : {}),
-    note: `Deterministic checks on the Figma layout. They cannot judge hierarchy, balance, taste or whether images fit the content: look at screenshots for that, and treat a finding as a false positive when the design clearly intends it.${other ? ` A finding with mode "${other.name}" is wrong only in that variable mode: fix it by binding the layer to a token that suits its use, not by changing the color.` : ""}`,
+    note: `Deterministic checks on the Figma layout. They cannot judge hierarchy, balance, taste or whether images fit the content: look at screenshots for that, and treat a finding as a false positive when the design clearly intends it.${left > 0 ? ` ${left} less severe finding${left === 1 ? " was" : "s were"} left out (counts has them all): fix these and check again.` : ""}${other ? ` A finding with mode "${other.name}" is wrong only in that variable mode: fix it by binding the layer to a token that suits its use, not by changing the color.` : ""}`,
   };
 }
 
@@ -778,6 +792,9 @@ class Scene {
   private shownCache = new Map<BaseNode, boolean>();
   private segmentCache = new Map<TextNode, Segment[]>();
   private childrenCache = new Map<BaseNode, SceneNode[]>();
+  private boxCache = new Map<BaseNode, Box | null>();
+  private textsCache = new Map<BaseNode, TextNode[]>();
+  private iconsCache = new Map<BaseNode, SceneNode[]>();
 
   constructor(private readonly root: SceneNode) {}
 
@@ -812,7 +829,43 @@ class Scene {
     }
     return segs;
   }
+
+  /** Absolute bounds (Figma computes them on every read; overlap and order checks read them many times). */
+  box(n: BaseNode): Box | null {
+    let b = this.boxCache.get(n);
+    if (b === undefined) {
+      b = boxOf(n);
+      this.boxCache.set(n, b);
+    }
+    return b;
+  }
+
+  /** Text layers in a subtree (a findAll per call otherwise; several checks ask for the same control). */
+  textsIn(n: SceneNode): TextNode[] {
+    let texts = this.textsCache.get(n);
+    if (!texts) {
+      texts = textsOf(n);
+      this.textsCache.set(n, texts);
+    }
+    return texts;
+  }
+
+  iconsIn(n: SceneNode): SceneNode[] {
+    let icons = this.iconsCache.get(n);
+    if (!icons) {
+      icons = iconsOf(n);
+      this.iconsCache.set(n, icons);
+    }
+    return icons;
+  }
 }
+
+/**
+ * The scene of the check running now. The geometry helpers below are called from everywhere in
+ * the checks, so they read through its caches instead of taking it as a parameter. Checks only read
+ * the document, so a cache never holds anything stale while it is active.
+ */
+let active: Scene | null = null;
 
 class Findings {
   private items: CheckFinding[] = [];
@@ -834,11 +887,15 @@ class Findings {
   has(finding: CheckFinding) {
     return this.seen.has(`${finding.rule}:${finding.nodeId}`);
   }
+  /** Every finding, most severe first (the result is capped once both modes are in). */
   list() {
-    const order = { P0: 0, P1: 1, P2: 2, P3: 3 };
-    return this.items.sort((a, b) => order[a.severity] - order[b.severity]).slice(0, MAX_FINDINGS);
+    return sortBySeverity(this.items);
   }
 }
+
+const SEVERITY_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
+const sortBySeverity = (items: CheckFinding[]) =>
+  [...items].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 
 function countOf(findings: CheckFinding[]) {
   const c = { P0: 0, P1: 0, P2: 0, P3: 0 };
@@ -1005,6 +1062,10 @@ const segmentFill = (s: Segment): SolidPaint | undefined =>
 
 /** Vectors and icon instances inside a control (icons; capped, since one is enough to judge). */
 function iconsIn(n: SceneNode): SceneNode[] {
+  return active ? active.iconsIn(n) : iconsOf(n);
+}
+
+function iconsOf(n: SceneNode): SceneNode[] {
   if (!("findAll" in n)) return [];
   return (n as FrameNode)
     .findAll((k) => (k.type === "VECTOR" || k.type === "BOOLEAN_OPERATION") && visiblePaints(k).length > 0)
@@ -1017,6 +1078,10 @@ const ordinal = (n: number) =>
 // ---------- helpers ----------
 
 function box(n: SceneNode | BaseNode): Box | null {
+  return active ? active.box(n) : boxOf(n);
+}
+
+function boxOf(n: BaseNode): Box | null {
   return "absoluteBoundingBox" in n ? ((n as SceneNode).absoluteBoundingBox as Box | null) : null;
 }
 
@@ -1093,6 +1158,10 @@ function clippingAncestor(n: SceneNode, root: SceneNode): FrameNode | null {
 }
 
 function textsIn(n: SceneNode): TextNode[] {
+  return active ? active.textsIn(n) : textsOf(n);
+}
+
+function textsOf(n: SceneNode): TextNode[] {
   if (n.type === "TEXT") return [n];
   return "findAllWithCriteria" in n ? (n as FrameNode).findAllWithCriteria({ types: ["TEXT"] }) : [];
 }

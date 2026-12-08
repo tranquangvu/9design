@@ -6,6 +6,7 @@
 const HIDDEN = new Set([
   "inspect_node",
   "nodes_exist",
+  "user_edits",
   "file_design_system",
   "survey_designs",
   "node_info",

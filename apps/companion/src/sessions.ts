@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import {
@@ -45,6 +45,12 @@ export interface Thread {
   contextTokens?: number;
   /** The model's summary of the thread this one replaced (compaction). It opens the thread's first message. */
   summary?: string;
+  /** Hash of the selected layers' HTML this thread was last sent, so an unchanged selection is not sent again. */
+  selectionHash?: string;
+  /** Skills loaded on this thread (load_skill), so a repeat is answered without their text again. */
+  loadedSkills?: string[];
+  /** CLI providers: hash of the workspace block the CLI session was last sent (`cliWorkspaceBlock`). */
+  workspaceHash?: string;
 }
 
 export interface Session extends SessionSummary {
@@ -137,6 +143,8 @@ const blobsDir = (projectId: string) => join(sessionsDir(projectId), "blobs");
  * a count alone would let it hold gigabytes of screenshots that no session uses any more.
  */
 const stored = new Map<string, string>();
+/** The same, by hash: loading the session again (every turn) reads only blobs not seen in this run. */
+const storedByHash = new Map<string, string>();
 const STORED_MAX_CHARS = 64 * 1024 * 1024;
 let storedChars = 0;
 
@@ -144,9 +152,11 @@ function remember(content: string, hash: string) {
   if (stored.has(content)) return;
   if (storedChars + content.length > STORED_MAX_CHARS) {
     stored.clear();
+    storedByHash.clear();
     storedChars = 0;
   }
   stored.set(content, hash);
+  storedByHash.set(hash, content);
   storedChars += content.length;
 }
 
@@ -218,7 +228,13 @@ async function rehydrate(value: unknown, dir: string): Promise<unknown> {
   const worker = async () => {
     while (next < hashes.length) {
       const hash = hashes[next++]!;
-      blobs.set(hash, await readFile(join(dir, hash), "utf8"));
+      // Blobs are named by their content's hash, so one held in memory is the file's content: the
+      // file only has to still be there (a session is loaded again on every turn).
+      const known = storedByHash.get(hash);
+      if (known !== undefined) {
+        await access(join(dir, hash));
+        blobs.set(hash, known);
+      } else blobs.set(hash, await readFile(join(dir, hash), "utf8"));
     }
   };
   await Promise.all(Array.from({ length: Math.min(BLOB_READS, hashes.length) }, worker));

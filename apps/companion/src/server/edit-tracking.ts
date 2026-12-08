@@ -1,4 +1,4 @@
-import type { CanvasToolName } from "@9design/shared";
+import type { CanvasToolName, UserEdits } from "@9design/shared";
 
 import { describeEdits, EDITS_NOTE, trimSnapshot, type Snap } from "../edits";
 import {
@@ -80,15 +80,40 @@ export async function snapshotRoots(call: CanvasCall, session: Session, roots: s
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SNAPSHOTS))) delete session.snapshots[k];
 }
 
-/** What the designer changed by hand since the frames were drawn, as a prompt block (and refresh the snapshots). */
-export async function designerEdits(call: CanvasCall, session: Session): Promise<string> {
+/**
+ * The frames (with every ancestor) the plugin saw change since the last ask, by the user's hand or
+ * by the agent's tools; null when every tracked frame must be read: a change it could not place,
+ * or a plugin that does not report changes.
+ */
+export async function changedFrames(call: CanvasCall, agent: boolean): Promise<Set<string> | null> {
+  try {
+    const r = (await withTimeout(call("user_edits", agent ? { agent } : {}), SELECTION_TIMEOUT_MS)) as UserEdits;
+    return r.all || !Array.isArray(r.ids) ? null : new Set(r.ids);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the designer changed by hand since the frames were drawn, as a prompt block (and refresh the snapshots).
+ * `changed`: the frames the plugin saw the user edit (`changedFrames`); only those are read. Null: all of them.
+ */
+export async function designerEdits(
+  call: CanvasCall,
+  session: Session,
+  changed: Set<string> | null = null,
+): Promise<string> {
   const snaps = session.snapshots;
   if (!snaps || !Object.keys(snaps).length) return "";
-  const read = await readRoots(call, Object.keys(snaps));
+  // Each read serializes a whole frame in the plugin: frames nobody touched are not read.
+  const ids = Object.keys(snaps).filter((id) => !changed || changed.has(id));
+  if (!ids.length) return "";
+  const read = await readRoots(call, ids);
   if (!read) return "";
 
   const lines: string[] = [];
   for (const [id, before] of Object.entries(snaps)) {
+    if (!ids.includes(id)) continue;
     if (read.truncated.has(id)) {
       delete snaps[id]; // grew past what can be compared
       continue;
