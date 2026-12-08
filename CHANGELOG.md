@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1 (2026-12-08)
+
+- **Fewer tokens per turn.** An unchanged selection is not sent again, `load_skill` does not repeat a skill already loaded, and long tool results (`get_selection`, `render` ids, `check_design` findings, render warnings) are capped. Claude Code and Codex keep one system prompt for every project, so their cache holds; the workspace goes into the conversation and again only when it changes. OpenAI requests carry a prompt cache key.
+- **A lighter review.** The automatic review runs once, only after a new design (not after edits or the design system rebuilding its own sheets), with a slim reviewer prompt.
+- **Faster layout and canvas tools.** Google Fonts are cached by the companion, breakpoints are laid out in parallel, images download once and the cache stays bounded. Designer edits are read only from the frames that changed. The plugin scans the document once per tool, caches library lookups, swaps components with `getInstancesAsync` and reuses drawn SVGs.
+- **Shared rows keep their icons and layout.** A `flex-1` label fills its row instead of turning into a different gap on every row, each instance keeps its own icon, and an existing shared component is reused only while the copies keep its layout. Settings lists and other repeated rows are no longer drawn twice.
+- **Smaller references.** Reference screenshots are at most 800 px wide, and research uses at most 10 browser actions.
+
 ## 0.8.0 (2026-12-08)
 
 - **The design system is chosen for the product.** There is no neutral default: the model picks every part (style, base and brand color, fonts, icons, radius, light or dark) for the product from the curated lists, the plan shows it with the reason, and a new screen without one is refused until it is set.
