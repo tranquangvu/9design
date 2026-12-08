@@ -375,6 +375,47 @@ export function uncuratedFonts(nodes: DslRecord[]): string[] {
   return [...new Set(families.filter((f): f is string => typeof f === "string" && !CURATED_FONTS.has(f)))];
 }
 
+/** CSS generic families and the like: never a font to check. */
+const GENERIC_FONTS = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-sans-serif",
+  "ui-serif",
+  "ui-monospace",
+  "inherit",
+  "initial",
+  "unset",
+]);
+
+/**
+ * Font families named in a graphic's HTML (font-['X'] classes, font-family declarations) that are not
+ * curated: caught before the page is laid out, so a wrong font costs no browser pass. The DSL check
+ * after conversion still catches the rest (fonts set through @theme or variables).
+ */
+export function uncuratedHtmlFonts(html: string): string[] {
+  const named = [
+    // font-[500] is a weight and font-[family-name:var(--x)] a variable: only names are fonts.
+    ...[...html.matchAll(/font-\[['"]?([^\]'"]+)['"]?\]/g)].map(
+      (m) =>
+        m[1]!
+          .replace(/^family-name:/, "")
+          .replace(/_/g, " ")
+          .split(",")[0]!,
+    ),
+    ...[...html.matchAll(/font-family\s*:\s*([^;"}]+)/gi)].map((m) => m[1]!.split(",")[0]!),
+  ].map((f) => f.trim().replace(/^['"]|['"]$/g, ""));
+  const isName = (f: string) => /[a-z]/i.test(f) && !f.startsWith("var(") && !GENERIC_FONTS.has(f.toLowerCase());
+  return [...new Set(named.filter((f) => isName(f) && !CURATED_FONTS.has(f)))];
+}
+
+/** Refusal for a graphic in fonts outside the curated list (nothing is drawn). */
+const uncuratedFontsError = (outside: string[]) =>
+  `${outside.join(", ")} ${outside.length > 1 ? "are" : "is"} not among the curated fonts, so nothing was drawn. Pick the closest from: ${FONTS.map((f) => f.family).join(", ")}`;
+
 /** The choices a project's first design system must make itself (there is no default to fall back on). */
 export function missingChoices(c: Partial<Record<keyof DesignSystem, unknown>>): string[] {
   const required = ["baseColor", "font", "radius", "mode", "style", "icons"] as const;
@@ -407,6 +448,10 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
   // A new screen in a project without a design system gets one first, so it binds to tokens.
   // A graphic (banner, poster, …) is a one-off piece with a palette of its own: it needs none.
   const graphic = input.kind === "graphic";
+  if (graphic) {
+    const outside = uncuratedHtmlFonts(input.html);
+    if (outside.length) throw new Error(uncuratedFontsError(outside));
+  }
   const autoSystem = replaceId || graphic ? null : ((await ctx.ensureDesignSystem?.()) ?? null);
   // A graphic in a project with a design system follows it like any design.
   const ds = await loadDesignSystem(ctx.projectId);
@@ -430,10 +475,7 @@ async function renderHtmlOnce(input: RenderHtmlInput, ctx: LocalToolContext) {
   // A graphic chooses its own type, still from the curated fonts (they load in Figma and stay varied).
   if (graphic) {
     const outside = uncuratedFonts(nodes);
-    if (outside.length)
-      throw new Error(
-        `${outside.join(", ")} ${outside.length > 1 ? "are" : "is"} not among the curated fonts, so nothing was drawn. Pick the closest from: ${FONTS.map((f) => f.family).join(", ")}`,
-      );
+    if (outside.length) throw new Error(uncuratedFontsError(outside));
   }
   // Buttons with icons: the icons become components (once) and are swapped into the Button's slots.
   // The user asked for drawn imagery: refuse before anything is fetched or drawn, so the model redraws.

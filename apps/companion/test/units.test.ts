@@ -13,7 +13,7 @@ import {
 } from "../src/plan";
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
-import { LOCAL_TOOLS, missingChoices, type LocalToolContext } from "../src/local-tools";
+import { LOCAL_TOOLS, missingChoices, uncuratedHtmlFonts, type LocalToolContext } from "../src/local-tools";
 import { droppedKeys, forModel, jsonSchema, toolSpecs } from "../src/tools";
 import { DEFAULT_LOCAL_TOOLS } from "../src/local-tools";
 import { chatCanvasTools, JOB_TOOLS } from "../src/tool-scope";
@@ -490,6 +490,15 @@ describe("flows: plans", () => {
     expect(journeyProblems(flow, ["list>cart"])).toEqual([]);
     // An older plugin reports no edges: only missing pages count.
     expect(journeyProblems(flow)).toEqual([]);
+  });
+});
+
+describe("graphics: curated fonts", () => {
+  it("names the uncurated fonts of the HTML before any layout, never weights, variables or generic families", () => {
+    const html = `<div class="font-['Playfair_Display'] font-[500] font-[family-name:var(--font-x)]">
+      <p style="font-family: 'Comic Sans MS', cursive">a</p><p style="font-family: var(--font-sans)">b</p>
+      <p class="font-[Inter,sans-serif]" style="font-family: serif">c</p></div>`;
+    expect(uncuratedHtmlFonts(html)).toEqual(["Comic Sans MS"]);
   });
 });
 

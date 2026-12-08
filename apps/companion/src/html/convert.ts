@@ -206,7 +206,7 @@ class Converter {
     const warnings = [...this.notes].map(([text, n]) => (n > 1 ? `${text} (${n}×)` : text));
     return {
       nodes: this.nodes as DslNode[],
-      warnings: [...warnings, ...this.drawnKitWarning()],
+      warnings: [...warnings, ...this.drawnKitWarning(), ...this.offTokenWarning()],
       ids: this.ids,
       checks: this.checks,
       photos: this.photos,
@@ -403,6 +403,39 @@ class Converter {
     const list = [...counts].map(([k, n]) => `${k} ×${n}`).join(", ");
     return [
       `Drawn, not components: ${list}. Put data-shared="<Name>" on each (the same name for blocks of the same kind) so they become instances of a component.`,
+    ];
+  }
+
+  /**
+   * Solid colors that did not bind to a token while the file has a design system. They look close
+   * enough in the screenshot but drift from the theme and break in the other mode, so the model is
+   * told. Imagery keeps its own paint (svg and image nodes are skipped), gradients are atmosphere,
+   * and pure black/white are left out: the device chrome draws with them.
+   */
+  private offTokenWarning(): string[] {
+    const theme = new Set(Object.values(this.opts.tokens ?? {}).map((h) => h.toUpperCase().slice(0, 7)));
+    if (!theme.size) return [];
+    const off = new Set<string>();
+    // A theme color left unbound on purpose (no token of that use, e.g. ring-foreground/5) is not off-system.
+    const raw = (v: unknown) => {
+      if (typeof v !== "string" || !v.startsWith("#")) return;
+      const key = v.toUpperCase();
+      if (key.length === 9 && key.endsWith("00")) return;
+      if (/^#(000000|FFFFFF)(FF)?$/.test(key) || theme.has(key.slice(0, 7))) return;
+      off.add(key);
+    };
+    const paints = (v: unknown) => (Array.isArray(v) ? v.forEach(raw) : raw(v));
+    for (const n of this.nodes) {
+      if (n.type === "svg" || n.type === "image") continue;
+      paints(n.fill);
+      raw(n.color);
+      raw((n.stroke as { color?: unknown } | undefined)?.color);
+      if (Array.isArray(n.spans)) for (const s of n.spans as Record<string, unknown>[]) raw(s.color);
+    }
+    if (!off.size) return [];
+    const list = [...off].slice(0, 6).join(", ");
+    return [
+      `Colors outside the design system: ${list}${off.size > 6 ? ` (+${off.size - 6})` : ""}. They stay unbound and break in the other mode: use the semantic classes (bg-primary, text-muted-foreground, border-border, bg-primary/10, …) instead of palette colors or hex.`,
     ];
   }
 

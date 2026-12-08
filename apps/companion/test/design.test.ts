@@ -746,6 +746,22 @@ describe("design system: binding converted layers to tokens", () => {
     expect(nodes.find((n) => n.type === "text")).toMatchObject({ color: "$primary-foreground", textStyle: "Label" });
   });
 
+  it("warns about solid colors that bind to no token, but not about black, white or imagery", () => {
+    const tokens = { background: "#FFFFFF", foreground: "#0A0A0A", primary: "#171717" };
+    const body = el(S({ "background-color": "rgb(255, 255, 255)" }), {}, [
+      el(S({ "background-color": "rgb(37, 99, 235)" }), { "data-name": "Blue" }, [text("rgb(0, 0, 0)")], 0),
+      el(S({ "background-color": "rgb(23, 23, 23)" }), { "data-name": "Primary" }, [], 50),
+    ]);
+    body.h = 100;
+    const { warnings } = convert(body, { width: 200, tokens });
+    expect(warnings.filter((w) => w.startsWith("Colors outside the design system"))).toEqual([
+      expect.stringContaining("#2563EB"),
+    ]);
+    expect(warnings.join(" ")).not.toContain("#000000");
+    // No design system: nothing to bind to, nothing to warn about.
+    expect(convert(body, { width: 200 }).warnings.join(" ")).not.toContain("outside the design system");
+  });
+
   it("binds popover, sidebar and tooltip surfaces by their kit class, not to background", () => {
     // In light mode background, card, popover and sidebar can all be white: only the class tells them apart.
     const tokens = {
