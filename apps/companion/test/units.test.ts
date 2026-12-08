@@ -14,9 +14,9 @@ import {
 import { ReferenceBudget, RESEARCH_BROWSER_ACTIONS } from "../src/reference-budget";
 import { hostPlatforms, hostsFor, isMobileDevice, mentionsMobileApp } from "../src/reference-platform";
 import { LOCAL_TOOLS, missingChoices, uncuratedHtmlFonts, type LocalToolContext } from "../src/local-tools";
-import { droppedKeys, forModel, jsonSchema, toolSpecs } from "../src/tools";
+import { droppedKeys, executeTool, forModel, jsonSchema, toolSpecs } from "../src/tools";
 import { DEFAULT_LOCAL_TOOLS } from "../src/local-tools";
-import { chatCanvasTools, JOB_TOOLS } from "../src/tool-scope";
+import { chatCanvasTools, JOB_TOOLS, sentTools } from "../src/tool-scope";
 import { estimateTokens } from "../src/compaction";
 import { Binder } from "../src/html/convert-binder";
 import { analyzeBrand } from "../src/brand";
@@ -28,7 +28,14 @@ import { chartHtml, niceScale } from "../src/chart";
 import { diagramHtml, diagramLayout, layers } from "../src/diagram";
 import { cleanHtml, componentName, htmlToJsx, reactComponent } from "../src/export-code";
 import { normalizeBaseUrl } from "../src/providers";
-import { cleanSummary, compactLimit, FALLBACK_COMPACT_AT, isContextOverflow, summaryBlock } from "../src/compaction";
+import {
+  cleanSummary,
+  compactLimit,
+  DEFAULT_COMPACT_AT,
+  FALLBACK_COMPACT_AT,
+  isContextOverflow,
+  summaryBlock,
+} from "../src/compaction";
 import { fetchImage, isPrivateAddress, resolveAssets } from "../src/assets";
 import { addMemory, deleteMemory, readMemory } from "../src/memory";
 import { formatUserMessage } from "../src/prompt";
@@ -359,19 +366,21 @@ describe("providers", () => {
 });
 
 describe("compaction", () => {
-  it("compacts at 80% of the window, earlier where that leaves no room for a reply, never under half", () => {
-    expect(compactLimit(1_000_000)).toBe(800_000);
-    expect(compactLimit(400_000)).toBe(320_000);
+  it("compacts at 200k by default, below 80% of the window and room for a reply, never under half", () => {
+    // Large windows: the default cap, since every step re-sends the whole thread.
+    expect(compactLimit(1_000_000)).toBe(DEFAULT_COMPACT_AT);
+    expect(compactLimit(400_000)).toBe(DEFAULT_COMPACT_AT);
+    expect(compactLimit(undefined)).toBe(DEFAULT_COMPACT_AT);
+    expect(DEFAULT_COMPACT_AT).toBe(200_000);
     // 200k: a 64k reply and a step's tool results must still fit.
     expect(compactLimit(200_000)).toBe(120_000);
     expect(compactLimit(128_000)).toBe(64_000);
     expect(compactLimit(32_000)).toBe(16_000);
-    // No window reported.
-    expect(compactLimit(undefined)).toBe(FALLBACK_COMPACT_AT);
-    expect(FALLBACK_COMPACT_AT).toBe(500_000);
-    expect(compactLimit(undefined, 250_000)).toBe(250_000);
-    // The user's own limit only lowers it; 0 switches compaction off.
-    expect(compactLimit(1_000_000, 250_000)).toBe(250_000);
+    // The user's own limit replaces the default, up to what the window allows; 0 switches compaction off.
+    expect(compactLimit(1_000_000, 600_000)).toBe(600_000);
+    expect(compactLimit(1_000_000, 2_000_000)).toBe(800_000);
+    expect(compactLimit(undefined, 700_000)).toBe(FALLBACK_COMPACT_AT);
+    expect(compactLimit(1_000_000, 100_000)).toBe(100_000);
     expect(compactLimit(200_000, 250_000)).toBe(120_000);
     expect(compactLimit(1_000_000, 0)).toBe(0);
   });
@@ -1258,7 +1267,7 @@ describe("the tools a turn is given", () => {
     expect(chatCanvasTools(undefined)).toEqual(chatCanvasTools("figma"));
   });
 
-  it("gives a page turn the tools its prompt asks for, and about half the schema", () => {
+  it("scopes a page turn to the tools its prompt asks for", () => {
     // The flow and job prompts say: call render_html once, check it with a screenshot, fix problems.
     expect(JOB_TOOLS.local).toContain("render_html");
     expect(JOB_TOOLS.canvas).toEqual(expect.arrayContaining(["render", "update", "screenshot", "check_design"]));
@@ -1268,12 +1277,34 @@ describe("the tools a turn is given", () => {
       expect(JOB_TOOLS.local, gone).not.toContain(gone);
 
     const full = cost(toolSpecs(DEFAULT_LOCAL_TOOLS));
-    const job = cost(toolSpecs(JOB_TOOLS.local, JOB_TOOLS.canvas));
-    // The whole set is the largest fixed cost of a turn (~19k today), re-sent on every step. Both
-    // bounds are deliberately loose, and the saving is a share rather than a token count: making these
-    // schemas smaller is the point of this work, and a threshold at today's measurement would turn the
-    // next trim into a failing test.
+    // The whole set is the largest fixed cost of a turn (~19k today), re-sent on every step.
     expect(full).toBeGreaterThan(12_000);
-    expect(full - job).toBeGreaterThan(full * 0.4); // what a page turn no longer pays, per page
+  });
+
+  it("sends a kept thread the chat's tool list on every turn, and a fresh thread only its own", () => {
+    // A different list would re-write the whole conversation in the provider's cache.
+    const job = { localTools: JOB_TOOLS.local, canvasTools: JOB_TOOLS.canvas };
+    const kept = sentTools(job, true, "figma");
+    expect(kept).toEqual({ localTools: DEFAULT_LOCAL_TOOLS, canvasTools: chatCanvasTools("figma") });
+    expect(sentTools({ localTools: [...DEFAULT_LOCAL_TOOLS, "reply_comment"] }, true, "figma").localTools).toEqual([
+      ...DEFAULT_LOCAL_TOOLS,
+      "reply_comment",
+    ]);
+    expect(sentTools(job, false, "figma")).toBe(job);
+  });
+
+  it("refuses a tool outside the turn's scope even though its schema was sent", async () => {
+    const out = await executeTool(
+      "plan_design",
+      {},
+      {
+        callTool: async () => ({}),
+        local: { projectId: "scope", notify: () => {}, workspaceChanged: () => {}, callTool: async () => ({}) },
+        allowedLocal: JOB_TOOLS.local,
+        allowedCanvas: JOB_TOOLS.canvas,
+        signal: new AbortController().signal,
+      },
+    );
+    expect(out).toEqual({ ok: false, error: "plan_design is not one of this turn's tools." });
   });
 });

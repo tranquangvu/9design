@@ -15,6 +15,13 @@ import OpenAI from "openai";
  * thread then follows what fit (`Catalog.noteOverflow`).
  */
 export const FALLBACK_COMPACT_AT = 500_000;
+/**
+ * Where a thread is compacted unless the user sets compactAtTokens. Every step re-sends the whole
+ * thread: at 600k tokens a step costs ~60k even fully cached, and all of it on a miss (an expired
+ * cache, a model switch). The summary carries the work forward, so a large window is no reason to
+ * fill it. The user can raise it up to the window's own limit.
+ */
+export const DEFAULT_COMPACT_AT = 200_000;
 /** Room kept free below the window: a full reply (the Anthropic adapter asks for up to 64k) plus one step's tool results. */
 const RESERVE = 80_000;
 /** Above this share of the window a thread counts as nearly full. */
@@ -28,8 +35,8 @@ export const MAX_COMPACTIONS_PER_TURN = 2;
 
 /**
  * How many tokens a thread may hold before it is compacted: 80% of the window, less on windows
- * where that leaves no room for a reply, never under half. `cap` is the user's own lower limit
- * (`compactAtTokens`); 0 switches compaction off.
+ * where that leaves no room for a reply, never under half, and at most `cap`: the user's own limit
+ * (`compactAtTokens`, up to the window's), else DEFAULT_COMPACT_AT. 0 switches compaction off.
  */
 export function compactLimit(window: number | undefined, cap?: number): number {
   if (cap !== undefined && cap <= 0) return 0;
@@ -37,7 +44,7 @@ export function compactLimit(window: number | undefined, cap?: number): number {
     window && window > 0
       ? Math.max(Math.floor(window / 2), Math.min(Math.floor(window * NEARLY_FULL), window - RESERVE))
       : FALLBACK_COMPACT_AT;
-  return cap ? Math.min(byWindow, cap) : byWindow;
+  return Math.min(byWindow, cap ?? DEFAULT_COMPACT_AT);
 }
 
 /** A rough token count for text that has not been sent yet (dense HTML runs under four characters a token). */

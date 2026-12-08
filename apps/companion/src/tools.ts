@@ -13,6 +13,8 @@ import { LOCAL_TOOLS, type LocalToolContext, type LocalToolName } from "./local-
  * actions, one step each) plus the plan, the drawing and its checks; a turn that is done ends earlier.
  */
 export const MAX_STEPS = 40;
+/** How much of an invalid input an error repeats back (the call itself is in the transcript). */
+const INPUT_ECHO_CHARS = 300;
 
 export const PLUGIN_TOOL_DESCRIPTIONS: Record<ToolName, string> = {
   render:
@@ -185,8 +187,13 @@ export async function executeTool(name: string, input: unknown, ctx: ToolContext
   }
 
   const parsed = schema.safeParse(input);
-  if (!parsed.success)
-    return { ok: false, error: JSON.stringify({ INVALID_INPUT: z.prettifyError(parsed.error), input }) };
+  // The full input is already in the transcript as the tool call: echoing a 50k-char render_html back
+  // would add it a second time for every later step. The error names the paths; a short head is enough.
+  if (!parsed.success) {
+    const head = JSON.stringify(input) ?? "";
+    const inputHead = head.length > INPUT_ECHO_CHARS ? `${head.slice(0, INPUT_ECHO_CHARS)}…` : head;
+    return { ok: false, error: JSON.stringify({ INVALID_INPUT: z.prettifyError(parsed.error), inputHead }) };
+  }
 
   // A plan waiting for the user's approval: the turn that made it may look but not draw.
   const blocked = ctx.local.blocked?.(name, parsed.data);

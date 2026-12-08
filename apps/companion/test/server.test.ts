@@ -393,6 +393,9 @@ describe("agent turn", () => {
       is_error: true,
       content: expect.stringContaining("INVALID_INPUT"),
     });
+    // The call is already in the transcript: the error repeats only a short head of it.
+    expect(result.content).toContain('"inputHead"');
+    expect(result.content.length).toBeLessThan(2000);
     p.close();
   });
 
@@ -1538,19 +1541,18 @@ describe("flows: plan an app, build every page, link the prototype", () => {
     ]);
     expect(flow.linked).toBe(2);
 
-    // The planning turn gets every tool. Each page turn is told to draw one page and check it, so
-    // it is sent only the tools for that: about 9k tokens of schema less, once per page.
+    // Every turn on the session's thread — planning and each page — is sent the same tool list, so the
+    // page turns read the whole conversation from the provider's cache; their scope is enforced instead.
     const names = (r: any) => r.tools.map((t: any) => t.name) as string[];
-    const planning = api.requests.find((r: any) => names(r).includes("plan_flow"))!;
-    const building = api.requests.filter((r: any) => !names(r).includes("plan_flow"));
-    expect(building.length).toBeGreaterThanOrEqual(3);
+    const kept = api.requests.filter((r: any) => !names(r).includes("submit_review"));
+    const planning = kept[0]!;
+    // A page turn's request: the page prompt is in its messages (the first page's carries the setup note).
+    const building = kept.filter((r: any) =>
+      JSON.stringify(r.messages).includes("This project has no design system yet. Before render_html"),
+    );
+    expect(building.length).toBeGreaterThanOrEqual(1);
     expect(names(planning)).toEqual(expect.arrayContaining(["prototype", "browse_reference", "annotate"]));
-    for (const r of building) {
-      expect(names(r)).toEqual(expect.arrayContaining(["render_html", "render", "update", "screenshot"]));
-      for (const gone of ["prototype", "motion", "browse_reference", "annotate", "plan_design", "organize"])
-        expect(names(r), gone).not.toContain(gone);
-    }
-    expect(names(building[0]!).length).toBeLessThan(names(planning).length / 2);
+    for (const r of kept) expect(names(r)).toEqual(names(planning));
     // The plan put the design system off until approval: with none yet, the first page turn sets it up
     // from the user's materials instead of letting its render apply the neutral default.
     expect(names(building[0]!)).toEqual(expect.arrayContaining(["set_design_system", "write_project_brief"]));

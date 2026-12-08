@@ -1,6 +1,6 @@
 import type { ToolName } from "@9design/shared";
 
-import type { LocalToolName } from "./local-tools";
+import { DEFAULT_LOCAL_TOOLS, type LocalToolName } from "./local-tools";
 
 /**
  * Which tools a turn is given.
@@ -10,8 +10,11 @@ import type { LocalToolName } from "./local-tools";
  * largest fixed cost of a turn, and a flow pays it once per page of the app it builds.
  *
  * A turn whose prompt 9design writes (a flow page, /states, /responsive, /explore, /dark) has a
- * scope we decided: it is told to call render_html once and check the result, so it is given the
- * tools for that and nothing else. A free-form chat turn keeps everything the editor can run: what
+ * scope we decided: it is told to call render_html once and check the result, so it may use the
+ * tools for that and nothing else. On a kept thread that scope is enforced, not sent: the provider's
+ * cache prefix starts with the tool list, so a different list would re-write the whole conversation
+ * (a miss on 100k tokens costs far more than ~1k of cached schema a step). Only a fresh thread
+ * (the reviewer, the tester) is sent its own small list (`sentTools`). A free-form chat turn keeps everything the editor can run: what
  * the user asks for next is not ours to predict, and a missing tool there costs more than it saves.
  */
 
@@ -93,3 +96,19 @@ const CANVAS_TOOL_ORDER: Record<ToolName, true> = {
   sticky_notes: true,
   check_design: true,
 };
+
+/**
+ * The tool list sent with a turn. A kept thread always gets the chat's list (plus any tool its
+ * turn adds, like reply_comment), so every turn on it — chat, flow page, review fix — shares one
+ * cached prefix; executeTool still refuses what the turn may not use. A fresh thread gets its own.
+ */
+export function sentTools(
+  scope: { localTools: LocalToolName[]; canvasTools?: ToolName[] },
+  keptThread: boolean,
+  editor: "figma" | "figjam" | "slides" | undefined,
+): { localTools: LocalToolName[]; canvasTools?: ToolName[] } {
+  if (!keptThread) return scope;
+  const extra = scope.localTools.filter((name) => !DEFAULT_LOCAL_TOOLS.includes(name));
+  const canvas = chatCanvasTools(editor);
+  return { localTools: [...DEFAULT_LOCAL_TOOLS, ...extra], ...(canvas ? { canvasTools: canvas } : {}) };
+}

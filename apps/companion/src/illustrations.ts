@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { GoogleGenAI, Modality } from "@google/genai";
 import OpenAI from "openai";
 import type { ProviderId } from "@9design/shared";
@@ -47,9 +47,11 @@ export function illustrationContext(mode: IllustrationMode): string {
 const STYLE_HINT =
   "Clean digital illustration for a product interface, no text, no letters, no watermark, plain or transparent background unless the description says otherwise.";
 
+/** The OpenAI image size for a box: the closest of its three. */
+const openaiSize = (w: number, h: number) => (w / h > 1.2 ? "1536x1024" : w / h < 0.83 ? "1024x1536" : "1024x1024");
+
 async function openaiImage(key: string, prompt: string, w: number, h: number): Promise<Buffer> {
-  const ratio = w / h;
-  const size = ratio > 1.2 ? "1536x1024" : ratio < 0.83 ? "1024x1536" : "1024x1024";
+  const size = openaiSize(w, h);
   const client = new OpenAI({ apiKey: key });
   const res = await client.images.generate({
     model: OPENAI_MODEL,
@@ -78,10 +80,8 @@ async function geminiImageModel(ai: GoogleGenAI): Promise<string | null> {
   return geminiModel;
 }
 
-async function geminiImage(key: string, prompt: string, w: number, h: number): Promise<Buffer> {
-  const ai = new GoogleGenAI({ apiKey: key });
-  const model = await geminiImageModel(ai);
-  if (!model) throw new Error("no Gemini image model is available for this key");
+/** The Gemini aspect ratio closest to a box's. */
+function geminiRatio(w: number, h: number): string {
   const ratios: [string, number][] = [
     ["1:1", 1],
     ["3:2", 1.5],
@@ -92,9 +92,14 @@ async function geminiImage(key: string, prompt: string, w: number, h: number): P
     ["9:16", 9 / 16],
     ["21:9", 21 / 9],
   ];
-  const aspectRatio = ratios.sort(
-    (a, b) => Math.abs(Math.log(a[1] / (w / h))) - Math.abs(Math.log(b[1] / (w / h))),
-  )[0]![0];
+  return ratios.sort((a, b) => Math.abs(Math.log(a[1] / (w / h))) - Math.abs(Math.log(b[1] / (w / h))))[0]![0];
+}
+
+async function geminiImage(key: string, prompt: string, w: number, h: number): Promise<Buffer> {
+  const ai = new GoogleGenAI({ apiKey: key });
+  const model = await geminiImageModel(ai);
+  if (!model) throw new Error("no Gemini image model is available for this key");
+  const aspectRatio = geminiRatio(w, h);
   const res = await ai.models.generateContent({
     model,
     contents: `${prompt}\n${STYLE_HINT}`,
@@ -103,6 +108,23 @@ async function geminiImage(key: string, prompt: string, w: number, h: number): P
   const part = res.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
   if (!part?.inlineData?.data) throw new Error("the image model returned no image");
   return Buffer.from(part.inlineData.data, "base64");
+}
+
+/** Generated images by provider, shape and description, most recently used last (in flight too). */
+const generated = new Map<string, Promise<Buffer>>();
+const GENERATED_MAX = 16;
+
+/** The image for this key, made at most once while it stays among the recent ones; a failure is not kept. */
+function generatedOnce(key: string, make: () => Promise<Buffer>): Promise<Buffer> {
+  let image = generated.get(key);
+  if (image) generated.delete(key);
+  else {
+    image = make();
+    image.catch(() => generated.get(key) === image && generated.delete(key));
+  }
+  generated.set(key, image);
+  while (generated.size > GENERATED_MAX) generated.delete(generated.keys().next().value!);
+  return image;
 }
 
 /** One image per request, in order (null where none could be made). */
@@ -119,27 +141,32 @@ export async function generateIllustrations(
     return { urls: requests.map(() => null), warnings };
   }
   const provider = keys.openai ? "OpenAI" : "Gemini";
-  const urls: (string | null)[] = [];
-  for (const [i, r] of requests.entries()) {
-    if (i >= MAX_PER_RENDER) {
-      urls.push(null);
-      if (i === MAX_PER_RENDER)
-        warnings.push(
-          `Only the first ${MAX_PER_RENDER} illustrations of a design are generated; the rest are placeholders.`,
+  if (requests.length > MAX_PER_RENDER)
+    warnings.push(
+      `Only the first ${MAX_PER_RENDER} illustrations of a design are generated; the rest are placeholders.`,
+    );
+  // Each image model call takes seconds: run them together, and reuse one made for the same
+  // description and shape (every width of a responsive design, a redraw of the same screen).
+  const urls = await Promise.all(
+    requests.map(async (r, i) => {
+      if (i >= MAX_PER_RENDER) return null;
+      const shape = keys.openai ? openaiSize(r.width, r.height) : geminiRatio(r.width, r.height);
+      const key = `${provider}|${shape}|${r.query}`;
+      try {
+        const bytes = await generatedOnce(key, () =>
+          keys.openai
+            ? openaiImage(keys.openai, r.query, r.width, r.height)
+            : geminiImage(keys.gemini!, r.query, r.width, r.height),
         );
-      continue;
-    }
-    try {
-      const bytes = keys.openai
-        ? await openaiImage(keys.openai, r.query, r.width, r.height)
-        : await geminiImage(keys.gemini!, r.query, r.width, r.height);
-      const url = `${ILLUSTRATION_PREFIX}${randomUUID()}.png`;
-      cacheImage(url, { kind: "image", base64: bytes.toString("base64"), mime: "image/png" });
-      urls.push(url);
-    } catch (err) {
-      urls.push(null);
-      warnings.push(`Illustration "${r.query.slice(0, 40)}…" failed: ${err instanceof Error ? err.message : err}`);
-    }
-  }
+        const url = `${ILLUSTRATION_PREFIX}${createHash("sha256").update(key).digest("hex").slice(0, 32)}.png`;
+        // Cached again on every use: the image cache may have let it go since it was made.
+        cacheImage(url, { kind: "image", base64: bytes.toString("base64"), mime: "image/png" });
+        return url;
+      } catch (err) {
+        warnings.push(`Illustration "${r.query.slice(0, 40)}…" failed: ${err instanceof Error ? err.message : err}`);
+        return null;
+      }
+    }),
+  );
   return { urls, warnings, provider };
 }

@@ -30,7 +30,7 @@ node apps/companion/dist/9design.mjs convert page.html  # print the DSL render_h
 | `modelEffort` | — | Effort per model (`"provider/model": "low"`), set under Models → Thinking effort. Overrides `effort`; also Gemini's thinking level and Codex's `model_reasoning_effort`, which otherwise keep their own default. |
 | `port` | `7777` | Must match `networkAccess` in `apps/plugin/manifest.json`. |
 | `onboarding` | — | The version of the first-run steps (model, photo keys, Figma token) you finished. Delete it to see them again. |
-| `compactAtTokens` | none | A conversation is compacted automatically when it nears the model's context window (about 80% of it): the model summarizes it and continues from the summary, in the same chat. Set a number to compact earlier (long threads cost more on every step); `0` never compacts. |
+| `compactAtTokens` | 200000 | A conversation is compacted automatically at this many tokens, or earlier when it nears the model's context window (about 80% of it): the model summarizes it and continues from the summary, in the same chat. Long threads cost more on every step; raise it to keep more of the conversation verbatim (up to the window's limit). `0` never compacts. |
 
 Files the agent reads (all optional, plain Markdown, editable by hand or from the Project panel):
 

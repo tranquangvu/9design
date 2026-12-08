@@ -192,8 +192,9 @@ export class FlowRunner {
         : jobPrompt(flow, page, page.sourceId ? await this.conn.nodeHtml(page.sourceId) : undefined);
     // States and responsive versions follow an existing design: the routine model is enough.
     const turnModel = kind === "states" || kind === "responsive" ? await this.conn.routine(model) : model;
-    // The prompt tells this turn to draw one page and check it, so it gets the tools for that and
-    // not the other ~9k tokens of schema (planning, prototyping, handoff, references) it cannot use.
+    // The prompt tells this turn to draw one page and check it, so it may use only the tools for that
+    // (planning, prototyping, handoff and references are refused). The thread is still sent the chat's
+    // tool list, so the page turns read the conversation from the cache (sentTools).
     const end = await this.conn.modelTurn(
       sessionId,
       `${PAGE_LABELS[kind]} ${index}/${flow.pages.length} · ${page.name}`,

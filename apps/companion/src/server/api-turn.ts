@@ -19,6 +19,7 @@ import { API_ADAPTERS } from "../providers";
 import type { TurnResult } from "../providers/types";
 import { threadKey, threadRecap, type Session, type Thread } from "../sessions";
 import { toolSpecs } from "../tools";
+import { sentTools } from "../tool-scope";
 import type { Connection } from "./connection";
 import { draftPreview } from "./draft";
 import type { Recorder } from "./recorder";
@@ -38,15 +39,20 @@ export interface ApiTurn {
   limit: number;
   /** A fresh thread that is not kept (the reviewer): no recap, no compaction on overflow. */
   ephemeral: boolean;
+  /** The tools this turn may use. */
   localTools: LocalToolName[];
   canvasTools?: ToolName[];
   recorder: Recorder;
   signal: AbortSignal;
 }
 
-interface CompactOptions {
-  localTools: LocalToolName[];
-  canvasTools?: ToolName[];
+/** The tools whose schemas are sent (`sentTools`): on a kept thread, the same list on every turn. */
+interface SentTools {
+  sentLocal: LocalToolName[];
+  sentCanvas?: ToolName[];
+}
+
+interface CompactOptions extends SentTools {
   signal: AbortSignal;
   /** Summary requests are paid for like any other: their usage is added here. */
   usage: Usage;
@@ -75,16 +81,20 @@ export async function runApiTurn(conn: Connection, t: ApiTurn): Promise<TurnResu
 
   const opening = (th: Thread, upTo: number) => threadOpening(session, th, upTo, t.ephemeral);
   const extra = zeroUsage();
+  const sent = sentTools(t, !t.ephemeral, conn.context.editor);
+  const tools: SentTools = {
+    sentLocal: sent.localTools,
+    ...(sent.canvasTools ? { sentCanvas: sent.canvasTools } : {}),
+  };
   const compact = (midTurn: boolean) =>
     compactThread(conn, session, ref, t.thread, {
-      localTools: t.localTools,
-      ...(t.canvasTools ? { canvasTools: t.canvasTools } : {}),
+      ...tools,
       signal,
       usage: extra,
       midTurn,
     });
   const run = (text: string, contextLimit: number) =>
-    adapterTurn(conn, ref.provider, t.thread, text, t, contextLimit || undefined);
+    adapterTurn(conn, ref.provider, t.thread, text, { ...t, ...tools }, contextLimit || undefined);
 
   // Nearly full already, or it will be with this request: compact before sending it.
   if (limit > 0 && t.thread.contextTokens && t.thread.contextTokens + estimateTokens(request) > limit)
@@ -143,7 +153,7 @@ async function adapterTurn(
   provider: ApiProviderId,
   thread: Thread,
   userText: string,
-  t: Pick<ApiTurn, "localTools" | "canvasTools" | "recorder" | "signal">,
+  t: Pick<ApiTurn, "localTools" | "canvasTools" | "recorder" | "signal"> & SentTools,
   contextLimit?: number,
 ): Promise<TurnResult> {
   const draft = draftPreview(conn);
@@ -153,7 +163,7 @@ async function adapterTurn(
       ...(contextLimit ? { contextLimit } : {}),
       messages: thread.messages,
       userText,
-      tools: toolSpecs(t.localTools, t.canvasTools),
+      tools: toolSpecs(t.sentLocal, t.sentCanvas),
       toolContext: {
         callTool: (name, input) => conn.callTool(name, input, "agent"),
         local: conn.toolContext("agent"),
@@ -244,7 +254,7 @@ async function summarize(conn: Connection, provider: ApiProviderId, thread: Thre
     ...(await adapterBase(conn, provider, thread.model)),
     messages: [...thread.messages],
     userText: summaryPrompt(o.midTurn),
-    tools: toolSpecs(o.localTools, o.canvasTools),
+    tools: toolSpecs(o.sentLocal, o.sentCanvas),
     toolContext: {
       callTool: () => Promise.reject(new Error(SUMMARY_NO_TOOLS)),
       local: conn.toolContext("agent"),
