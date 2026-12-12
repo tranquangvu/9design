@@ -89,33 +89,37 @@ export function TerminalShot() {
   );
 }
 
+/** Figma desktop's menu, open at Plugins → Development, with the import item highlighted. */
 export function FigmaMenuShot() {
+  const menu = "w-[176px] shrink-0 rounded-lg border border-line bg-paper p-1 shadow-sm";
+  const item = "flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5";
   return (
-    <Stage label="The 9design page on the Figma Community, with Open in and Save">
-      <div className="w-full max-w-[520px] overflow-hidden rounded-xl border border-line bg-paper text-[12px] leading-normal text-ink">
-        <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-muted">
-          <span className="font-medium text-ink">Community</span>
-          <ChevronRight className="size-3" /> Plugins
-          <ChevronRight className="size-3" /> 9design
-        </div>
-        <div className="flex items-start gap-3 p-4">
-          <Logo className="size-12 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-semibold">9design</p>
-            <p className="text-muted">AI design agent: screens, full flows and apps on your design system.</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <span className="rounded-md bg-brand px-3 py-1.5 font-medium text-white">Open in…</span>
-              <span className="rounded-md border border-line px-3 py-1.5">Save</span>
+    <Stage label="Figma desktop's menu open at Plugins, Development, Import plugin from manifest">
+      <div className="flex w-full max-w-[560px] items-start gap-1 overflow-x-auto text-[12px] leading-normal text-ink">
+        <div className={menu}>
+          {["File", "Edit", "View", "Object", "Text"].map((t) => (
+            <div key={t} className={`${item} text-muted`}>
+              {t} <ChevronRight className="size-3" />
             </div>
+          ))}
+          <div className={`${item} bg-soft font-medium`}>
+            Plugins <ChevronRight className="size-3" />
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2 border-t border-line p-3">
-          {/* One word each, so all three stay on one line in the narrow phone columns. */}
-          {["Screens", "Flows", "Systems"].map((t) => (
-            <span key={t} className="truncate rounded-md bg-soft px-2 py-3 text-center text-muted">
-              {t}
+        <div className={`${menu} mt-[150px]`}>
+          <div className={`${item} text-muted`}>Manage plugins…</div>
+          <div className={`${item} bg-soft font-medium`}>
+            Development <ChevronRight className="size-3" />
+          </div>
+        </div>
+        <div className={`${menu} mt-[180px] w-[200px]`}>
+          <div className={`${item} bg-brand font-medium text-white`}>Import plugin from manifest…</div>
+          <div className={`${item} text-muted`}>New plugin…</div>
+          <div className={`${item} text-muted`}>
+            <span className="flex items-center gap-1.5">
+              <Logo className="size-3.5" /> 9design
             </span>
-          ))}
+          </div>
         </div>
       </div>
     </Stage>

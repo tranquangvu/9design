@@ -25,7 +25,17 @@ AI design agent that draws directly on the Figma canvas. You describe a screen o
 
 Full list: [docs/features.md](docs/features.md).
 
-The site is at <https://9design.vercel.app> (get started, docs, [privacy](https://9design.vercel.app/privacy)). The plugin is on the Figma Community as [9design](https://www.figma.com/community/plugin/1710959209351547653/9design). Figma is still reviewing it, so the page is private until it is approved; until then, build it from source as below.
+The site is at <https://9design.vercel.app> (get started, docs, [privacy](https://9design.vercel.app/privacy)). 9design is not on the Figma Community: Figma did not approve it (its review guidelines turn down bring-your-own-key AI chat plugins and plugins that expose an MCP server). Build the plugin from this repository and import it in Figma desktop as a development plugin; the companion comes from npm. The [setup guide](https://9design.vercel.app/setup) walks through it:
+
+```bash
+git clone https://github.com/tranquangvu/9design.git && cd 9design
+corepack enable && pnpm install
+pnpm --filter @9design/plugin build   # then in Figma desktop: Plugins → Development → Import plugin from manifest… → apps/plugin/manifest.json
+npm i -g @9design/companion
+9design                               # the companion; keep it running and type the code it shows into the plugin
+```
+
+To update, `git pull && pnpm install && pnpm --filter @9design/plugin build` and `npm i -g @9design/companion@latest`: the plugin and the companion must be on the same release.
 
 ## Requirements
 

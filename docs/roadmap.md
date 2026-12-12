@@ -146,7 +146,7 @@
 - ✅ `networkAccess` limited to `localhost:7777`, with a reasoning for review
 - ✅ The companion on npm: `@9design/companion` (0.8.1), public (`npm i -g @9design/companion`, then `9design`)
 - ✅ The landing site on Vercel (https://9design.vercel.app), with the privacy policy at /privacy
-- ⬜ Publish the plugin to Figma Community: submitted on 2026-12-05 under the id Figma issued ([listing](https://www.figma.com/community/plugin/1710959209351547653/9design)), waiting for Figma's review (up to two weeks)
+- ❌ Publish the plugin to Figma Community: submitted on 2026-12-05, not approved (Figma's AI guidelines turn down bring-your-own-key AI chat and plugins that expose an MCP server). The plugin is built from the repository and imported as a development plugin; the setup guide on the site says how
 - ⬜ Signed/notarized standalone binaries (Node SEA or similar), Windows/Linux autostart
 - ⬜ Tray icon with status and quick actions
 

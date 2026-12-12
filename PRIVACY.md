@@ -2,8 +2,8 @@
 
 Last updated 5 December 2026.
 
-> The published copy of this policy is <https://9design.vercel.app/privacy> (`apps/landing/src/app/privacy/page.tsx`), which is the URL the
-> Figma Community listing and its data security form point to. The two say the same thing: change both.
+> The published copy of this policy is <https://9design.vercel.app/privacy> (`apps/landing/src/app/privacy/page.tsx`), . The two say the same
+> thing: change both.
 
 9design has two parts: a Figma plugin, and the 9design companion app that runs on your own computer. There is no 9design server and no 9design account. We collect nothing.
 

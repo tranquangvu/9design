@@ -1,5 +1,7 @@
 # Publishing the plugin to the Figma Community
 
+> **Status:** Figma did not approve 9design (December 2026). Its review guidelines generally turn down general-purpose AI chat with the user's own API key and plugins that expose an MCP server or programmatic AI access to Figma files. Until the product changes, people build the plugin from the repository and import it as a development plugin (see the [setup guide](https://9design.vercel.app/setup)). Publishing privately to an organization (Organization or Enterprise plan) skips the Community review. The rest of this page is kept for a future submission.
+
 Figma shows a development plugin (imported from `manifest.json`) with a placeholder `</>` icon in the Tools list and on the plugin window, and the manifest has no field for an icon. The icon and the cover image are set in Figma's publish dialog. This page is the checklist and the copy for that dialog.
 
 Publishing is done by the owner, from the Figma desktop app, with two-factor authentication on the Figma account. On the Starter and Professional plans a plugin can only be published to the Community (public, reviewed by Figma; the review can take up to two weeks). Sharing privately inside an organization needs the Organization or Enterprise plan.

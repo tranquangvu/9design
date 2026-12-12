@@ -12,6 +12,10 @@ const QUESTIONS = [
     a: "No. There is no 9design account or server. The companion on your computer talks to the model you choose, with your own key or your signed-in Claude Code or Codex.",
   },
   {
+    q: "Why isn't 9design on the Figma Community?",
+    a: "Figma did not approve it. Its review guidelines generally turn down AI chat plugins that run a model with your own key, and that is how 9design works. So you build the plugin from the open-source repository and import it in Figma desktop, once; it is the same plugin. The setup guide walks through it.",
+  },
+  {
     q: "Which models can I use?",
     a: "Claude, GPT and Gemini with an API key, anything behind an OpenAI-compatible endpoint (OpenRouter, DeepSeek, Groq, Ollama, LM Studio…), or your own Claude Code or Codex plan. You pick the model for each prompt.",
   },

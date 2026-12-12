@@ -50,7 +50,7 @@ compatible endpoint · iconify      └─ calls back: POST /mcp with a per-turn
 
 **Why the UI owns the socket.** Only the iframe has network access, and only the main thread can touch the document. So the UI is a relay: it receives `tool_call`, validates the input with the shared Zod schema, forwards it with any downloaded assets to the main thread, and sends the result back.
 
-**Why the companion downloads assets.** The sandbox has no network. Fetching in the companion also keeps the plugin's `networkAccess` down to `localhost:7777`, which matters for Figma Community review.
+**Why the companion downloads assets.** The sandbox has no network. Fetching in the companion also keeps the plugin's `networkAccess` down to `localhost:7777`, the smallest network access a plugin can declare.
 
 ## Tools
 
@@ -425,6 +425,6 @@ The companion holds an API key, listens on localhost and fetches URLs chosen by 
 - CLI providers start a new process per message (a few seconds of startup) and depend on each CLI's headless flags. Claude Code also loads the user's own settings and hooks; Codex runs with `--ignore-user-config`.
 - Switching models mid-session hands over text recaps, not the other model's tool results or screenshots. Models re-read the canvas when they need details.
 - Tool calling quality on OpenAI-compatible endpoints depends on the model and the server.
-- `networkAccess.allowedDomains` lists `localhost:7777`. Figma's docs suggest this is allowed with a `reasoning`, but Community review has not been tried yet.
+- The plugin is not on the Figma Community: Figma's review turned it down (12/2026), so people build it from the repository and import it as a development plugin, and update it by hand alongside the companion.
 - No progressive rendering yet: a render appears when its tool input is complete.
 - `render_html` needs a Chrome-family browser; without one, the companion downloads Chrome Headless Shell once ([html.md](html.md#browser)). Its conversion is approximate where CSS and auto layout differ: uneven gaps become spacers, wrapped flows become rows, transforms and pseudo-elements are dropped, and Figma may wrap a line differently from Chrome.

@@ -119,6 +119,14 @@ function UpdateNotice() {
           </code>
           , then restart it.
         </p>
+        {/* The plugin is built from the repository (it is not on the Figma Community), so it updates by hand too. */}
+        <p>
+          Then update the plugin in the folder you cloned:{" "}
+          <code className="rounded bg-muted px-1 font-mono text-xs">
+            git pull && pnpm install && pnpm --filter @9design/plugin build
+          </code>
+          , and reopen it.
+        </p>
       </AlertDescription>
     </Alert>
   );

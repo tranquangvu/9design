@@ -14,24 +14,32 @@ import {
 } from "@/components/setup/shots";
 import { Code } from "@/components/prose";
 import { Outline } from "@/components/outline";
-import { ArrowUpRight } from "lucide-react";
-import { ButtonLink } from "@/components/button";
-import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, GITHUB_URL, PRIVACY_URL, externalProps } from "@/lib/site";
+import {
+  COMPANION_INSTALL,
+  GITHUB_URL,
+  PLUGIN_BUILD,
+  PLUGIN_MANIFEST,
+  PLUGIN_UPDATE,
+  PRIVACY_URL,
+  externalProps,
+} from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Setup",
-  description: "Set up 9design step by step: install the companion, add the Figma plugin, connect a model and design.",
+  description:
+    "Set up 9design step by step: install the companion, build the Figma plugin and import it, connect a model and design.",
 };
 
 const STEPS = [
   { id: "requirements", label: "0. Before you start" },
   { id: "install", label: "1. Install the companion" },
-  { id: "plugin", label: "2. Add the Figma plugin" },
+  { id: "plugin", label: "2. Build the Figma plugin" },
   { id: "pair", label: "3. Pair with the plugin" },
   { id: "model", label: "4. First-run steps" },
   { id: "system", label: "5. Set up the project" },
   { id: "design", label: "6. Describe a design" },
   { id: "refine", label: "7. Refine and ship" },
+  { id: "update", label: "8. Keep it up to date" },
 ] as const;
 
 /** Setup to first design, one step per section, each with an illustration of what you will see. */
@@ -48,8 +56,8 @@ export default function GetStartedPage() {
               From install to your first design
             </h1>
             <p className="mt-4 max-w-[60ch] text-lg text-muted">
-              About ten minutes. You install a small companion app on your computer, add the plugin in Figma, connect
-              the model you want to use, and describe what to design.
+              About ten minutes. You install a small companion app on your computer, build the plugin and import it in
+              Figma, connect the model you want to use, and describe what to design.
             </p>
 
             <Step id="requirements" title="Before you start">
@@ -66,8 +74,20 @@ export default function GetStartedPage() {
                   and run it; nothing else to set up.
                 </li>
                 <li>
-                  <b className="text-ink">Figma desktop</b>. After the first setup the plugin also runs in Figma on the
-                  web.
+                  <b className="text-ink">Git</b>, to download the plugin&apos;s source. macOS asks to install it the
+                  first time you type <Code>git</Code>; on Windows, get it from{" "}
+                  <a
+                    href="https://git-scm.com"
+                    className="text-brand underline-offset-4 hover:underline"
+                    {...externalProps("https://git-scm.com")}
+                  >
+                    git-scm.com
+                  </a>
+                  .
+                </li>
+                <li>
+                  <b className="text-ink">Figma desktop</b>, to import the plugin. After the first setup the plugin also
+                  runs in Figma on the web.
                 </li>
                 <li>
                   <b className="text-ink">Nothing else to install for layout.</b> 9design lays designs out in the
@@ -104,32 +124,45 @@ export default function GetStartedPage() {
               </p>
             </Step>
 
-            <Step id="plugin" title="Add the Figma plugin">
+            <Step id="plugin" title="Build the Figma plugin">
               <p>
-                Open 9design on the Figma Community and choose <b className="text-ink">Open in…</b> with any design
-                file, or search for 9design under <b className="text-ink">Actions → Plugins</b> inside Figma. Save it to
-                run it from the plugins menu next time.
-              </p>
-              <p className="mt-5">
-                <ButtonLink href={FIGMA_COMMUNITY_URL}>
-                  Open in Figma Community <ArrowUpRight />
-                </ButtonLink>
-              </p>
-              <p className="mt-4 text-[15px]">
-                Figma is still reviewing the listing, so that link opens only for its author until the review is
-                through. Until then, clone the{" "}
+                9design is not on the Figma Community: Figma did not approve it, so you build the plugin yourself from
+                the{" "}
                 <a
                   href={GITHUB_URL}
                   className="text-brand underline-offset-4 hover:underline"
                   {...externalProps(GITHUB_URL)}
                 >
-                  repository
-                </a>
-                , run <Code>pnpm build</Code>, and in Figma desktop choose{" "}
-                <b className="text-ink">Plugins → Development → Import plugin from manifest…</b> with{" "}
-                <Code>apps/plugin/manifest.json</Code>.
+                  open-source repository
+                </a>{" "}
+                and add it to Figma as a development plugin. It is the same plugin, and it takes about a minute.
               </p>
+              <p className="mt-5">
+                Open a second terminal window (the first one keeps the companion running) and paste these lines. They
+                download the plugin into a <Code>9design</Code> folder in your home folder and build it.{" "}
+                <Code>corepack enable</Code> turns on pnpm, which comes with Node.js; if it asks for permission, run it
+                again with <Code>sudo</Code> on macOS, or in a PowerShell opened as administrator on Windows.
+              </p>
+              <CodeBlock lines={PLUGIN_BUILD} />
+              <p className="mt-5">Then import it, once:</p>
+              <ol className="mt-3 list-decimal space-y-2 pl-5 marker:text-faint">
+                <li>Open any design file in Figma desktop.</li>
+                <li>
+                  In the Figma menu choose{" "}
+                  <b className="text-ink">Plugins → Development → Import plugin from manifest…</b>
+                </li>
+                <li>
+                  Pick <Code>{PLUGIN_MANIFEST}</Code> in the folder you cloned.
+                </li>
+              </ol>
               <FigmaMenuShot />
+              <p className="mt-5">
+                9design now sits under <b className="text-ink">Plugins → Development</b>, and in{" "}
+                <b className="text-ink">Actions → Plugins</b> when you search for it. Keep the folder where it is: Figma
+                loads the plugin from it. Once imported, the plugin also runs in Figma in the browser, signed in to the
+                same account. Figma marks development plugins with a <Code>&lt;/&gt;</Code> icon instead of the 9design
+                logo; that is expected.
+              </p>
             </Step>
 
             <Step id="pair" title="Pair with the plugin">
@@ -258,6 +291,19 @@ export default function GetStartedPage() {
                   Every AI turn is one undo step, and <b className="text-ink">Undo AI changes</b> reverts the last one.
                 </li>
               </ul>
+            </Step>
+
+            <Step id="update" title="Keep it up to date">
+              <p>
+                The plugin and the companion talk a protocol that changes between releases, so update them together. In
+                a terminal:
+              </p>
+              <CodeBlock lines={[`cd ${PLUGIN_MANIFEST.split("/")[0]}`, ...PLUGIN_UPDATE]} />
+              <p className="mt-5">
+                Then restart <Code>9design</Code> and reopen the plugin; Figma picks up the new build by itself. Do this
+                when the plugin shows <b className="text-ink">9design … is available</b>, or a{" "}
+                <b className="text-ink">Protocol mismatch</b> error.
+              </p>
             </Step>
 
             <Step id="next" title="Next steps">

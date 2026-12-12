@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Download, Frame as FrameIcon, KeyRound } from "lucide-react";
+import { ArrowRight, Download, Frame as FrameIcon, KeyRound } from "lucide-react";
 import type { ReactNode } from "react";
-import { siClaude, siDeepseek, siFigma, siGooglegemini, siQwen, type SimpleIcon } from "simple-icons";
+import { siClaude, siDeepseek, siGithub, siGooglegemini, siQwen, type SimpleIcon } from "simple-icons";
 import { OPENAI_MARK } from "@/lib/brand-marks";
-import { COMPANION_INSTALL, FIGMA_COMMUNITY_URL, externalProps } from "@/lib/site";
+import { COMPANION_INSTALL } from "@/lib/site";
 import { ButtonLink } from "../button";
 import { CodeBlock } from "../code-block";
 import { Frame } from "../frame";
@@ -23,15 +23,15 @@ const MARKS: { name: string; icon: Pick<SimpleIcon, "path" | "hex"> }[] = [
 ];
 
 /**
- * How to get 9design: the companion from npm on your computer, the plugin from the Figma
- * Community, then a model. Three equal cards, each ending in its action.
+ * How to get 9design: the companion from npm on your computer, the plugin built from the
+ * repository and imported in Figma desktop, then a model. Three equal cards, each ending in its action.
  */
 export function GetSection() {
   return (
     <Frame id="get" label="Get 9design" meta="3 steps">
       <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-        <SectionHeading kicker="Get 9design" title="Up and running in five minutes">
-          Install the companion, add the plugin in Figma and connect the model you already use.
+        <SectionHeading kicker="Get 9design" title="Up and running in ten minutes">
+          Install the companion, build the plugin and import it in Figma, then connect the model you already use.
         </SectionHeading>
         <Reveal delay={0.1} className="flex shrink-0 gap-3">
           <ButtonLink href="/setup">
@@ -57,28 +57,27 @@ export function GetSection() {
         <Card
           n={2}
           Icon={FrameIcon}
-          title="Add the Figma plugin"
-          text="Open 9design from the Figma Community in any design file and type the pairing code the companion shows."
-          note="Figma desktop and Figma in the browser"
+          title="Build the Figma plugin"
+          text="Build it from the repository, then in Figma desktop: Plugins → Development → Import plugin from manifest…"
+          note="Import once in Figma desktop · then also on the web"
           delay={0.08}
         >
-          {/* Shaped like step 1's command box, so the three actions read as one set. */}
+          {/* The commands are too wide for this card; the setup guide has them, with a copy button. */}
           <Link
-            href={FIGMA_COMMUNITY_URL}
-            {...externalProps(FIGMA_COMMUNITY_URL)}
+            href="/setup#plugin"
             className="group mt-4 flex items-center gap-3 rounded-xl border border-line bg-soft p-3 transition-colors hover:border-brand"
           >
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-paper">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-paper text-ink">
               <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
-                <path d={siFigma.path} fill={`#${siFigma.hex}`} />
+                <path d={siGithub.path} fill="currentColor" />
               </svg>
             </span>
             <span className="min-w-0 flex-1 leading-tight">
-              <span className="block text-sm font-medium text-ink">Open in Figma</span>
-              <span className="block truncate text-[13px] text-faint">Figma Community</span>
+              <span className="block text-sm font-medium text-ink">Build from source</span>
+              <span className="block truncate text-[13px] text-faint">Setup guide, step 2</span>
             </span>
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-line bg-paper text-muted transition-colors group-hover:text-brand">
-              <ArrowUpRight className="size-4" />
+              <ArrowRight className="size-4" />
             </span>
           </Link>
         </Card>

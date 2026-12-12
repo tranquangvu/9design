@@ -4,8 +4,8 @@ import { Bullets, Code, DocSection, Ext, Note, SubHeading } from "@/components/p
 import { GITHUB_URL } from "@/lib/site";
 
 /**
- * The published privacy policy: the public URL the Figma Community listing and its data security
- * form ask for. PRIVACY.md in the repository is the same text and points here; change both.
+ * The published privacy policy, at a public URL. PRIVACY.md in the repository is the same text and
+ * points here; change both.
  */
 
 export const metadata: Metadata = {
