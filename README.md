@@ -5,89 +5,80 @@
   </picture>
 </h1>
 
-AI design agent that draws directly on the Figma canvas. You describe a screen or a change in a Figma plugin. A companion app on your own machine runs the model you pick for each prompt (Claude, GPT, Gemini, any OpenAI-compatible model, or your own signed-in Claude Code or Codex), and the plugin renders the result as real, editable Figma layers: auto layout, text, icons, images, and instances of your own components.
+**An AI design agent for Figma.** Describe a screen, a flow or a whole app, and 9design builds it as real, editable Figma layers on your design system: auto layout, variables, text styles and instances of your own components.
+
+[Website](https://9design.vercel.app) · [Setup guide](https://9design.vercel.app/setup) · [Docs](docs) · [Privacy](https://9design.vercel.app/privacy)
+
+## Features
+
+- **Any model, your keys.** Claude, GPT, Gemini, any OpenAI-compatible endpoint, or your signed-in Claude Code or Codex. Pick per prompt. Keys stay in your OS keychain; there is no 9design server or account.
+- **Real layers.** The model designs in HTML + Tailwind, and the companion converts the layout into auto layout bound to your tokens and components.
+- **Design system first.** Colors, type, spacing and 25 component sets written into the file, or learned from your existing screens.
+- **Whole flows.** Multi-page apps wired as a clickable prototype, plus responsive breakpoints, states, dark mode and motion.
+- **Reviewed before it's done.** A second pass measures the real layout and fixes what it finds.
+
+See [docs/features.md](docs/features.md) for the full list.
+
+## How it works
 
 ```
-┌──────────── Figma (web or desktop) ─────────────┐          ┌──────── your machine ─────────┐
-│  Plugin UI (React)   ⇄  Plugin main thread       │  ws://   │  Companion (Node)             │
-│  chat, model picker     renderer DSL → nodes     │◄────────►│  provider adapters, CLIs      │──► model APIs
-│                         canvas tools             │ localhost│  skills, memory, sessions     │──► icons / images
-└──────────────────────────────────────────────────┘          └───────────────────────────────┘
+Figma plugin (UI + canvas renderer)  ⇄  ws://localhost  ⇄  Companion on your machine  →  model APIs, icons, images
 ```
 
-- **Any model, per prompt**: Claude, GPT, Gemini, any OpenAI-compatible endpoint, or your own Claude Code / Codex plan. Switching models keeps the conversation.
-- **Your keys, your machine**: keys live in the OS keychain, CLIs use your own login, and there is no 9design server. Read the [terms note](docs/models.md#claude-code-and-codex-your-own-plan) before distributing a build that runs the CLIs.
-- **HTML in, real layers out**: the model designs in HTML + Tailwind; the companion lays it out in headless Chrome and converts it to editable auto layout bound to your tokens and components.
-- **Design system first**: shadcn-style styles, colors, fonts and components written into the file as variables, text styles and component sets.
-- **Whole flows**: plans a user journey, builds every screen in one language and wires them as a clickable prototype; responsive breakpoints, device screens, states, dark mode and motion.
-- **Reviewed before it's done**: a fresh-eyed reviewer measures the real layout, scores it against a rubric, and the designer fixes what it finds.
-- **Per-project, like Claude Code**: brief, memory, skills (`SKILL.md`) and sessions per Figma file; every AI turn is one undo step.
+The plugin only renders and reads the canvas. All model calls, files and network access happen in the companion, a local Node app. Details in [docs/architecture.md](docs/architecture.md).
 
-Full list: [docs/features.md](docs/features.md).
+## Installation
 
-The site is at <https://9design.vercel.app> (get started, docs, [privacy](https://9design.vercel.app/privacy)). 9design is not on the Figma Community: Figma did not approve it (its review guidelines turn down bring-your-own-key AI chat plugins and plugins that expose an MCP server). Build the plugin from this repository and import it in Figma desktop as a development plugin; the companion comes from npm. The [setup guide](https://9design.vercel.app/setup) walks through it:
+9design is not on the Figma Community (Figma did not approve it), so you build the plugin from source and import it as a development plugin.
+
+**Requirements:** Node.js 22+, Git, Figma desktop, and an API key or a signed-in Claude Code / Codex.
 
 ```bash
+# 1. The companion: keep it running
+npm i -g @9design/companion
+9design
+```
+
+```bash
+# 2. The plugin, in a second terminal
 git clone https://github.com/tranquangvu/9design.git && cd 9design
 corepack enable && pnpm install
-pnpm --filter @9design/plugin build   # then in Figma desktop: Plugins → Development → Import plugin from manifest… → apps/plugin/manifest.json
-npm i -g @9design/companion
-9design                               # the companion; keep it running and type the code it shows into the plugin
+pnpm --filter @9design/plugin build
 ```
 
-To update, `git pull && pnpm install && pnpm --filter @9design/plugin build` and `npm i -g @9design/companion@latest`: the plugin and the companion must be on the same release.
+3. In Figma desktop: **Plugins → Development → Import plugin from manifest…** and pick `apps/plugin/manifest.json`.
+4. Open the plugin, enter the pairing code the companion shows, and connect a model.
+5. Run `/init` once per file, then describe what to design.
 
-## Requirements
+To update, run `git pull && pnpm install && pnpm --filter @9design/plugin build` and `npm i -g @9design/companion@latest`. The plugin and companion must be on the same release. The [setup guide](https://9design.vercel.app/setup) covers every step in detail.
 
-- Node.js 22+ and pnpm 10+
-- Figma desktop (to load a development plugin; it then also runs in Figma on the web)
-- An API key (Anthropic, OpenAI, Gemini or OpenAI-compatible), or Claude Code / Codex signed in
-- Nothing else: `render_html` uses Chrome, Chromium, Edge or Brave if you have one, and otherwise downloads Chrome Headless Shell once (about 100 MB, into `~/.9design/browsers`)
-
-## Quick start
-
-```bash
-pnpm install
-pnpm dev:companion   # starts the companion; it shows a pairing code the first time the plugin connects
-pnpm dev:plugin      # builds the plugin in watch mode
-```
-
-In Figma desktop:
-
-1. **Plugins → Development → Import plugin from manifest…** → `apps/plugin/manifest.json`.
-2. Run **9design** (or `npx @9design/companion`), open the plugin and type the six-digit code the companion shows in its terminal.
-3. Connect a model in **Models** ([docs/models.md](docs/models.md)).
-4. Run `/init` once per file, then prompt, e.g. *"A pricing page for a note-taking app with three tiers"*. `/help` lists the commands.
+> Running Claude Code or Codex headless is not explicitly covered by those vendors' terms. Read the [note](docs/models.md#claude-code-and-codex-your-own-plan) before distributing a build that uses them.
 
 ## Development
 
 ```bash
-pnpm check           # format check, lint, typecheck and tests (run before every commit)
-pnpm format          # Prettier
-pnpm lint:fix        # ESLint with fixes
-pnpm build           # plugin + bundled companion CLI
+pnpm install
+pnpm dev:companion   # companion in watch mode
+pnpm dev:plugin      # plugin in watch mode
+pnpm check           # format, lint, typecheck and tests; run before every commit
 ```
 
-Code map, conventions and testing: [docs/development.md](docs/development.md). Rules for AI coding agents: [AGENTS.md](AGENTS.md).
-
-| Path | What it is |
+| Path | Contents |
 | --- | --- |
-| `apps/plugin` | Figma plugin: `src/main` runs in Figma's sandbox (renderer, canvas tools), `src/ui` is the React UI |
-| `apps/companion` | Local Node server and CLI: model providers, MCP endpoint, HTML → DSL, local tools, sessions, skills |
-| `packages/shared` | The contract: DSL and tool schemas (Zod), protocol, design-system choices |
+| `apps/plugin` | Figma plugin: sandbox renderer (`src/main`) and React UI (`src/ui`) |
+| `apps/companion` | Local server and CLI: providers, MCP endpoint, HTML → Figma, sessions, skills |
+| `apps/landing` | The website |
+| `packages/shared` | The contract: DSL and tool schemas, protocol, design-system choices |
+
+Start with [docs/development.md](docs/development.md). AI coding agents follow [AGENTS.md](AGENTS.md).
 
 ## Documentation
 
-| Doc | Covers |
-| --- | --- |
-| [Features](docs/features.md) | Everything the agent does, and the commands |
-| [Models](docs/models.md) | Providers, keys, Claude Code / Codex, driving 9design from a terminal |
-| [Configuration](docs/configuration.md) | `config.json`, environment variables, the `9design` CLI and background service |
-| [Architecture](docs/architecture.md) | Components, agent loop, tools, caching, security model |
-| [Development](docs/development.md) | Code map, conventions, testing |
-| [DSL](docs/dsl.md) · [HTML → Figma](docs/html.md) · [Design system](docs/design-system.md) | The rendering contract and how designs are built |
-| [Protocol](docs/protocol.md) · [Data layout](docs/data.md) | Plugin ⇄ companion messages, what is stored where |
-| [Publishing](docs/publishing.md) · [QA checklist](docs/qa-checklist.md) · [Roadmap](docs/roadmap.md) | Shipping and what's next |
+- [Features](docs/features.md) and [Models](docs/models.md)
+- [Configuration](docs/configuration.md): `config.json`, environment variables, the CLI
+- [Architecture](docs/architecture.md), [Protocol](docs/protocol.md), [Data layout](docs/data.md)
+- [DSL](docs/dsl.md), [HTML → Figma](docs/html.md), [Design system](docs/design-system.md)
+- [Roadmap](docs/roadmap.md)
 
 ## License
 
